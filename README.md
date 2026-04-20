@@ -1,3 +1,4 @@
+```text
 farm-commerce-platform/
 ├── docker-compose.yml           # MySQL, Redis, App 컨테이너 일괄 관리
 ├── README.md                    # 프로젝트 문서
@@ -49,3 +50,4 @@ farm-commerce-platform/
     ├── Dockerfile
     ├── tailwind.config.ts
     └── package.json
+```
