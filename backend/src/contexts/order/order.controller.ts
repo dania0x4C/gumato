@@ -1,0 +1,37 @@
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { OrderService } from './order.service';
+import { CreateOrderDto } from './dto/create-order.dto';
+import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
+import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
+
+@Controller('api/orders')
+@UseGuards(JwtAuthGuard)
+export class OrderController {
+  constructor(private readonly orderService: OrderService) {}
+
+  @Post()
+  async create(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: CreateOrderDto,
+  ): Promise<OrderResponseDto> {
+    const order = await this.orderService.createOrder(currentUser.userId, dto);
+    return toOrderResponseDto(order);
+  }
+
+  @Get()
+  async findAll(@CurrentUser() currentUser: AuthenticatedUser): Promise<OrderResponseDto[]> {
+    const orders = await this.orderService.findAllForUser(currentUser.userId);
+    return orders.map(toOrderResponseDto);
+  }
+
+  @Get(':id')
+  async findOne(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<OrderResponseDto> {
+    const order = await this.orderService.findByIdForUser(currentUser.userId, id);
+    return toOrderResponseDto(order);
+  }
+}

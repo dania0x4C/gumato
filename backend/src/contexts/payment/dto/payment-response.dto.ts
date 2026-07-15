@@ -1,0 +1,27 @@
+import { Payment } from '../domain/payment.entity';
+import { PaymentMethod } from '../domain/payment-method.enum';
+import { PaymentStatus } from '../domain/payment-status.enum';
+import { BankConfig } from '../../../core/config/bank.config';
+
+export interface PaymentResponseDto {
+  id: string;
+  orderId: string;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  amount: number;
+  depositorName: string;
+  bankAccount?: BankConfig;
+}
+
+export const toPaymentResponseDto = (
+  payment: Payment,
+  bankAccount?: BankConfig,
+): PaymentResponseDto => ({
+  id: payment.id,
+  orderId: payment.order.id,
+  method: payment.method,
+  status: payment.status,
+  amount: Number(payment.amount),
+  depositorName: payment.depositorName,
+  bankAccount: payment.method === PaymentMethod.BANK_TRANSFER ? bankAccount : undefined,
+});
