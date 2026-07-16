@@ -17,9 +17,13 @@ export class Order {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => User, { eager: true })
+  // 비회원 주문은 user가 없습니다. 이 경우 orderNumber + recipientPhone으로 본인 확인을 합니다.
+  @ManyToOne(() => User, { eager: true, nullable: true })
   @JoinColumn({ name: 'user_id' })
-  user: User;
+  user: User | null;
+
+  @Column({ unique: true })
+  orderNumber: string;
 
   @Column({ type: 'enum', enum: OrderStatus, default: OrderStatus.PENDING_PAYMENT })
   status: OrderStatus;
@@ -35,6 +39,23 @@ export class Order {
 
   @Column()
   shippingAddress: string;
+
+  @Column({ type: 'varchar', nullable: true })
+  cancelReason: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  canceledAt: Date | null;
+
+  // 택배사 API 계약 전까지는 관리자가 직접 입력하는 수동 등록 방식입니다.
+  @Column({ type: 'varchar', nullable: true })
+  courier: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  trackingNumber: string | null;
+
+  // 무통장입금 대기 주문이 이 시각을 넘기면 자동으로 취소되고 재고가 복구됩니다.
+  @Column({ type: 'timestamp', nullable: true })
+  paymentDueAt: Date | null;
 
   @OneToMany(() => OrderItem, (item) => item.order, { cascade: true, eager: true })
   items: OrderItem[];

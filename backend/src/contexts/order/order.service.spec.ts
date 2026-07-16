@@ -1,0 +1,412 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import { OrderService } from './order.service';
+import { Order } from './domain/order.entity';
+import { OrderItem } from './domain/order-item.entity';
+import { OrderStatus } from './domain/order-status.enum';
+import { OrderStatusHistory } from './domain/order-status-history.entity';
+import { ProductOption } from '../product/domain/product-option.entity';
+import { NotificationService } from '../../core/notification/notification.interface';
+
+describe('OrderService', () => {
+  const buildOrder = (status: OrderStatus, overrides: Partial<Order> = {}): Order =>
+    ({
+      id: 'order-1',
+      status,
+      user: { email: 'customer@example.com' },
+      items: [],
+      courier: null,
+      trackingNumber: null,
+      paymentDueAt: null,
+      ...overrides,
+    }) as unknown as Order;
+
+  let orderRepository: jest.Mocked<Pick<Repository<Order>, 'findOne' | 'find'>>;
+  let dataSource: { transaction: jest.Mock };
+  let managerMock: jest.Mocked<Pick<EntityManager, 'save' | 'create' | 'createQueryBuilder'>>;
+  let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
+  let notificationService: jest.Mocked<NotificationService>;
+  let service: OrderService;
+
+  beforeEach(() => {
+    managerMock = {
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+      createQueryBuilder: jest.fn().mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      }),
+    } as unknown as jest.Mocked<Pick<EntityManager, 'save' | 'create' | 'createQueryBuilder'>>;
+    dataSource = {
+      transaction: jest
+        .fn()
+        .mockImplementation((cb) => cb(managerMock as unknown as EntityManager)),
+    };
+    orderRepository = { findOne: jest.fn(), find: jest.fn() };
+    configService = { get: jest.fn().mockReturnValue(24) };
+    notificationService = { send: jest.fn().mockResolvedValue(undefined) };
+
+    service = new OrderService(
+      orderRepository as unknown as Repository<Order>,
+      {} as unknown as Repository<OrderStatusHistory>,
+      dataSource as unknown as DataSource,
+      configService as unknown as ConfigService,
+      notificationService,
+    );
+  });
+
+  describe('registerShipment', () => {
+    it('PREPARING 상태 주문에 송장을 등록하면 SHIPPED로 전이하고 배송 정보를 저장한다', async () => {
+      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.PREPARING));
+
+      const result = await service.registerShipment(
+        'order-1',
+        'CJ대한통운',
+        '123456789',
+        'admin@example.com',
+      );
+
+      expect(result.status).toBe(OrderStatus.SHIPPED);
+      expect(result.courier).toBe('CJ대한통운');
+      expect(result.trackingNumber).toBe('123456789');
+      // 주문 저장 1회 + 상태 이력 저장 1회
+      expect(managerMock.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('배송 준비 전 상태(PENDING_PAYMENT)에서는 송장 등록을 거부한다', async () => {
+      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.PENDING_PAYMENT));
+
+      await expect(
+        service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
+      ).rejects.toThrow(BadRequestException);
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    it('이미 배송완료(DELIVERED)된 주문에는 송장을 다시 등록할 수 없다', async () => {
+      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.DELIVERED));
+
+      await expect(
+        service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('createOrder - 입금기한 설정', () => {
+    it('설정된 시간(기본 24시간) 뒤를 입금 기한으로 저장한다', async () => {
+      const productRepoManager = {
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: 'product-1', isActive: true, stock: 10, name: '사과', price: 10000 },
+            ]),
+        }),
+        save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      };
+      dataSource.transaction.mockImplementation((cb) =>
+        cb(productRepoManager as unknown as EntityManager),
+      );
+
+      const before = Date.now();
+      const order = await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+      const after = Date.now();
+
+      const dueAt = (order.paymentDueAt as Date).getTime();
+      expect(dueAt).toBeGreaterThanOrEqual(before + 24 * 60 * 60 * 1000 - 1000);
+      expect(dueAt).toBeLessThanOrEqual(after + 24 * 60 * 60 * 1000 + 1000);
+    });
+
+    it('userId가 null이면(비회원 주문) user 없이 주문번호를 발급해 생성한다', async () => {
+      const productRepoManager = {
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: 'product-1', isActive: true, stock: 10, name: '사과', price: 10000 },
+            ]),
+        }),
+        save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      };
+      dataSource.transaction.mockImplementation((cb) =>
+        cb(productRepoManager as unknown as EntityManager),
+      );
+
+      const order = await service.createOrder(null, {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(order.user).toBeNull();
+      expect(order.orderNumber).toMatch(/^G\d{8}-[A-Z0-9]+$/);
+    });
+  });
+
+  describe('createOrder - 상품 옵션', () => {
+    // Product와 ProductOption 각각의 잠금 조회에 서로 다른 결과를 반환하도록,
+    // 엔티티 클래스별로 분기하는 createQueryBuilder mock을 구성합니다.
+    const buildOptionAwareManager = (
+      productResult: unknown[],
+      optionResult: unknown[],
+    ): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
+      createQueryBuilder: jest.fn().mockImplementation((entity: unknown) => ({
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest
+          .fn()
+          .mockResolvedValue(entity === ProductOption ? optionResult : productResult),
+      })),
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+    });
+
+    it('옵션을 선택하면 상품이 아닌 옵션의 재고를 차감하고 옵션 가격을 사용한다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 5000 };
+      const option = {
+        id: 'option-1',
+        isActive: true,
+        stock: 5,
+        name: '3kg',
+        price: 12000,
+        product: { id: 'product-1' },
+      };
+      const manager = buildOptionAwareManager([product], [option]);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      const order = await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', productOptionId: 'option-1', quantity: 2 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(option.stock).toBe(3);
+      expect(product.stock).toBe(10);
+      expect(Number(order.totalAmount)).toBe(24000);
+      expect(order.items[0].optionName).toBe('3kg');
+    });
+
+    it('옵션 재고가 부족하면 상품 재고와 무관하게 주문을 거부한다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 100, name: '당근', price: 5000 };
+      const option = {
+        id: 'option-1',
+        isActive: true,
+        stock: 1,
+        name: '3kg',
+        price: 12000,
+        product: { id: 'product-1' },
+      };
+      const manager = buildOptionAwareManager([product], [option]);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await expect(
+        service.createOrder('user-1', {
+          items: [{ productId: 'product-1', productOptionId: 'option-1', quantity: 2 }],
+          recipientName: '홍길동',
+          recipientPhone: '010-1234-5678',
+          shippingAddress: '서울',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('다른 상품에 속한 옵션 id를 지정하면 거부한다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 5000 };
+      const option = {
+        id: 'option-1',
+        isActive: true,
+        stock: 5,
+        name: '3kg',
+        price: 12000,
+        product: { id: 'other-product' },
+      };
+      const manager = buildOptionAwareManager([product], [option]);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await expect(
+        service.createOrder('user-1', {
+          items: [{ productId: 'product-1', productOptionId: 'option-1', quantity: 1 }],
+          recipientName: '홍길동',
+          recipientPhone: '010-1234-5678',
+          shippingAddress: '서울',
+        }),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('createOrder - 재고 부족 알림', () => {
+    const buildManagerForStock = (product: {
+      id: string;
+      isActive: boolean;
+      stock: number;
+      name: string;
+      price: number;
+    }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
+      createQueryBuilder: jest.fn().mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([product]),
+      }),
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+    });
+
+    beforeEach(() => {
+      configService.get.mockImplementation((key: unknown) => {
+        if (key === 'order.paymentDueHours') return 24;
+        if (key === 'inventory.lowStockThreshold') return 5;
+        if (key === 'admin.adminEmails') return ['admin@example.com'];
+        return undefined;
+      });
+    });
+
+    it('재고가 임계치 아래로 처음 떨어지면 관리자에게 알림을 보낸다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 6, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 2 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(notificationService.send).toHaveBeenCalledWith(
+        'admin@example.com',
+        expect.stringContaining('당근'),
+      );
+    });
+
+    it('이미 임계치 아래였던 상품은 추가로 판매되어도 다시 알리지 않는다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 3, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      // 주문 접수 알림(고객)만 발송되고, 재고부족 알림(관리자)은 발송되지 않아야 합니다.
+      expect(notificationService.send).toHaveBeenCalledTimes(1);
+      expect(notificationService.send).not.toHaveBeenCalledWith(
+        'admin@example.com',
+        expect.anything(),
+      );
+    });
+
+    it('임계치 이상으로 재고가 충분하면 알림을 보내지 않는다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 20, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 2 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(notificationService.send).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('cancelOrderAsAdmin - 옵션 상품 재고 복구', () => {
+    it('옵션이 선택된 주문 항목을 취소하면 상품이 아닌 옵션의 재고를 복구한다', async () => {
+      const option = { id: 'option-1', stock: 3 };
+      const productOptionManager = {
+        createQueryBuilder: jest.fn().mockImplementation((entity: unknown) => ({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getMany: jest.fn().mockResolvedValue(entity === ProductOption ? [option] : []),
+        })),
+        save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      };
+      dataSource.transaction.mockImplementation((cb) =>
+        cb(productOptionManager as unknown as EntityManager),
+      );
+
+      const order = buildOrder(OrderStatus.PENDING_PAYMENT, {
+        items: [
+          {
+            product: { id: 'product-1' },
+            productOption: { id: 'option-1' },
+            quantity: 2,
+          },
+        ] as unknown as OrderItem[],
+      });
+      orderRepository.findOne.mockResolvedValue(order);
+
+      await service.cancelOrderAsAdmin('order-1', '재고 복구 테스트', 'admin@example.com');
+
+      expect(option.stock).toBe(5);
+    });
+  });
+
+  describe('findByOrderNumberForGuest', () => {
+    it('주문번호+연락처가 일치하는 비회원 주문을 찾아 반환한다', async () => {
+      const guestOrder = buildOrder(OrderStatus.PENDING_PAYMENT, { user: null });
+      orderRepository.findOne.mockResolvedValue(guestOrder);
+
+      const result = await service.findByOrderNumberForGuest({
+        orderNumber: 'G20260716-ABC123',
+        recipientPhone: '010-1234-5678',
+      });
+
+      expect(result).toBe(guestOrder);
+    });
+
+    it('일치하는 주문이 없으면 어느 쪽이 틀렸는지 구분 없이 동일한 오류를 던진다', async () => {
+      orderRepository.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.findByOrderNumberForGuest({
+          orderNumber: 'G20260716-ABC123',
+          recipientPhone: '010-9999-9999',
+        }),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('expireOverdueOrders', () => {
+    it('입금 기한이 지난 PENDING_PAYMENT 주문을 모두 취소하고 개수를 반환한다', async () => {
+      const overdue = buildOrder(OrderStatus.PENDING_PAYMENT, {
+        paymentDueAt: new Date(Date.now() - 1000),
+        items: [],
+      });
+      orderRepository.find.mockResolvedValue([overdue]);
+
+      const count = await service.expireOverdueOrders();
+
+      expect(count).toBe(1);
+      expect(overdue.status).toBe(OrderStatus.CANCELED);
+    });
+
+    it('만료된 주문이 없으면 아무것도 취소하지 않는다', async () => {
+      orderRepository.find.mockResolvedValue([]);
+
+      const count = await service.expireOverdueOrders();
+
+      expect(count).toBe(0);
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+  });
+});

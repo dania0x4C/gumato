@@ -1,0 +1,220 @@
+import { BadRequestException } from '@nestjs/common';
+import { Repository } from 'typeorm';
+import { PaymentService } from './payment.service';
+import { Payment } from '../domain/payment.entity';
+import { PaymentMethod } from '../domain/payment-method.enum';
+import { PaymentStatus } from '../domain/payment-status.enum';
+import { PaymentStrategy } from '../domain/payment-strategy.interface';
+import { OrderService } from '../../order/order.service';
+import { OrderStatus } from '../../order/domain/order-status.enum';
+import { InitiatePaymentDto } from '../dto/initiate-payment.dto';
+import { AuditLogService } from '../../audit-log/audit-log.service';
+
+describe('PaymentService', () => {
+  const buildOrder = (
+    status: OrderStatus = OrderStatus.PENDING_PAYMENT,
+    paymentDueAt: Date | null = null,
+  ) => ({ id: 'order-1', status, totalAmount: 10000, paymentDueAt }) as never;
+
+  const buildPayment = (overrides: Partial<Payment> = {}): Payment =>
+    ({
+      id: 'payment-1',
+      order: buildOrder(),
+      method: PaymentMethod.BANK_TRANSFER,
+      status: PaymentStatus.PENDING,
+      amount: 10000,
+      depositorName: '홍길동',
+      confirmedAt: null,
+      refundedAt: null,
+      refundReason: null,
+      ...overrides,
+    }) as Payment;
+
+  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne'>>;
+  let orderService: jest.Mocked<
+    Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest'>
+  >;
+  let bankTransferStrategy: jest.Mocked<PaymentStrategy>;
+  let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
+  let service: PaymentService;
+
+  beforeEach(() => {
+    paymentRepository = { findOne: jest.fn() };
+    orderService = { findByIdForUser: jest.fn(), findByOrderNumberForGuest: jest.fn() };
+    bankTransferStrategy = {
+      method: PaymentMethod.BANK_TRANSFER,
+      initiate: jest.fn(),
+      confirm: jest.fn(),
+      refund: jest.fn(),
+    };
+    auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
+
+    service = new PaymentService(
+      [bankTransferStrategy],
+      paymentRepository as unknown as Repository<Payment>,
+      orderService as unknown as OrderService,
+      auditLogService as unknown as AuditLogService,
+    );
+  });
+
+  describe('initiate', () => {
+    const dto: InitiatePaymentDto = { orderId: 'order-1', depositorName: '홍길동' };
+
+    it('결제 대기 상태가 아닌 주문이면 거부한다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder(OrderStatus.PAID));
+
+      await expect(service.initiate('user-1', dto)).rejects.toThrow(BadRequestException);
+      expect(bankTransferStrategy.initiate).not.toHaveBeenCalled();
+    });
+
+    it('이미 PENDING 결제가 있으면 새로 만들지 않고 기존 결제를 그대로 반환한다(중복 클릭 방지)', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder());
+      const existing = buildPayment();
+      paymentRepository.findOne.mockResolvedValue(existing);
+
+      const result = await service.initiate('user-1', dto);
+
+      expect(result).toBe(existing);
+      expect(bankTransferStrategy.initiate).not.toHaveBeenCalled();
+    });
+
+    it('이미 CONFIRMED/REFUNDED 등 종결된 결제가 있으면 에러를 던진다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder());
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED }),
+      );
+
+      await expect(service.initiate('user-1', dto)).rejects.toThrow(BadRequestException);
+    });
+
+    it('결제 요청이 없으면 기본값인 무통장입금 전략으로 위임한다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder());
+      paymentRepository.findOne.mockResolvedValue(null);
+      bankTransferStrategy.initiate.mockResolvedValue(buildPayment());
+
+      await service.initiate('user-1', dto);
+
+      expect(bankTransferStrategy.initiate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'order-1' }),
+        { depositorName: '홍길동' },
+      );
+    });
+
+    it('지원하지 않는 결제수단을 요청하면 에러를 던진다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder());
+      paymentRepository.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.initiate('user-1', { ...dto, method: PaymentMethod.KAKAO_PAY }),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('initiateForGuest', () => {
+    const guestDto = {
+      orderNumber: 'G20260716-ABC123',
+      recipientPhone: '010-1234-5678',
+      depositorName: '홍길동',
+    };
+
+    it('주문번호+연락처로 찾은 비회원 주문에 대해 결제를 시작한다', async () => {
+      orderService.findByOrderNumberForGuest.mockResolvedValue(buildOrder());
+      paymentRepository.findOne.mockResolvedValue(null);
+      bankTransferStrategy.initiate.mockResolvedValue(buildPayment());
+
+      await service.initiateForGuest(guestDto);
+
+      expect(orderService.findByOrderNumberForGuest).toHaveBeenCalledWith({
+        orderNumber: guestDto.orderNumber,
+        recipientPhone: guestDto.recipientPhone,
+      });
+      expect(bankTransferStrategy.initiate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'order-1' }),
+        { depositorName: '홍길동' },
+      );
+    });
+
+    it('회원용 initiate와 동일하게 결제 대기 상태가 아니면 거부한다', async () => {
+      orderService.findByOrderNumberForGuest.mockResolvedValue(buildOrder(OrderStatus.PAID));
+
+      await expect(service.initiateForGuest(guestDto)).rejects.toThrow(BadRequestException);
+      expect(bankTransferStrategy.initiate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('confirm', () => {
+    it('PENDING 상태가 아닌 결제는 확인 처리를 거부한다', async () => {
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED }),
+      );
+
+      await expect(service.confirm('payment-1')).rejects.toThrow(BadRequestException);
+      expect(bankTransferStrategy.confirm).not.toHaveBeenCalled();
+    });
+
+    it('PENDING 상태 결제는 전략의 confirm으로 위임한다', async () => {
+      const payment = buildPayment();
+      paymentRepository.findOne.mockResolvedValue(payment);
+      bankTransferStrategy.confirm.mockResolvedValue({
+        ...payment,
+        status: PaymentStatus.CONFIRMED,
+      });
+
+      await service.confirm('payment-1');
+
+      expect(bankTransferStrategy.confirm).toHaveBeenCalledWith(payment);
+    });
+
+    it('입금 기한이 지난 주문의 결제는 확인 처리를 거부한다', async () => {
+      const overdueOrder = buildOrder(OrderStatus.PENDING_PAYMENT, new Date(Date.now() - 1000));
+      paymentRepository.findOne.mockResolvedValue(buildPayment({ order: overdueOrder }));
+
+      await expect(service.confirm('payment-1')).rejects.toThrow(BadRequestException);
+      expect(bankTransferStrategy.confirm).not.toHaveBeenCalled();
+    });
+
+    it('입금 기한 전의 주문은 정상적으로 확인 처리된다', async () => {
+      const dueSoonOrder = buildOrder(
+        OrderStatus.PENDING_PAYMENT,
+        new Date(Date.now() + 1000 * 60),
+      );
+      const payment = buildPayment({ order: dueSoonOrder });
+      paymentRepository.findOne.mockResolvedValue(payment);
+      bankTransferStrategy.confirm.mockResolvedValue({
+        ...payment,
+        status: PaymentStatus.CONFIRMED,
+      });
+
+      await service.confirm('payment-1');
+
+      expect(bankTransferStrategy.confirm).toHaveBeenCalledWith(payment);
+    });
+  });
+
+  describe('refund', () => {
+    it('CONFIRMED 상태가 아닌 결제는 환불을 거부한다', async () => {
+      paymentRepository.findOne.mockResolvedValue(buildPayment({ status: PaymentStatus.PENDING }));
+
+      await expect(service.refund('payment-1', '단순 변심', 'admin@example.com')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(bankTransferStrategy.refund).not.toHaveBeenCalled();
+    });
+
+    it('CONFIRMED 상태 결제는 전략의 refund로 위임하고 감사로그를 남긴다', async () => {
+      const payment = buildPayment({ status: PaymentStatus.CONFIRMED });
+      paymentRepository.findOne.mockResolvedValue(payment);
+      bankTransferStrategy.refund.mockResolvedValue({ ...payment, status: PaymentStatus.REFUNDED });
+
+      await service.refund('payment-1', '단순 변심', 'admin@example.com');
+
+      expect(bankTransferStrategy.refund).toHaveBeenCalledWith(payment, '단순 변심');
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'payment.refund',
+        'admin@example.com',
+        'payment-1',
+        expect.objectContaining({ reason: '단순 변심' }),
+      );
+    });
+  });
+});

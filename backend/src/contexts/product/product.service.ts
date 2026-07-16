@@ -1,18 +1,55 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsWhere, Like, Repository } from 'typeorm';
 import { Product } from './domain/product.entity';
+import { ProductOption } from './domain/product-option.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { ProductQueryDto } from './dto/product-query.dto';
+import { CreateProductOptionDto } from './dto/create-product-option.dto';
+import { UpdateProductOptionDto } from './dto/update-product-option.dto';
+import { AuditLogService } from '../audit-log/audit-log.service';
+
+export interface PaginatedProducts {
+  items: Product[];
+  total: number;
+}
 
 @Injectable()
 export class ProductService {
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
+    @InjectRepository(ProductOption)
+    private readonly productOptionRepository: Repository<ProductOption>,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
-  async findAll(): Promise<Product[]> {
+  async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
+    const baseWhere: FindOptionsWhere<Product> = { isActive: true };
+    if (query.category) {
+      baseWhere.category = query.category;
+    }
+
+    // 상품명 또는 설명에 검색어가 포함되면 매치되도록 OR 조건으로 묶습니다.
+    const where: FindOptionsWhere<Product> | FindOptionsWhere<Product>[] = query.search
+      ? [
+          { ...baseWhere, name: Like(`%${query.search}%`) },
+          { ...baseWhere, description: Like(`%${query.search}%`) },
+        ]
+      : baseWhere;
+
+    const [items, total] = await this.productRepository.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+    });
+
+    return { items, total };
+  }
+
+  async findAllForAdmin(): Promise<Product[]> {
     return this.productRepository.find({ order: { createdAt: 'DESC' } });
   }
 
@@ -24,19 +61,93 @@ export class ProductService {
     return product;
   }
 
-  async create(dto: CreateProductDto): Promise<Product> {
-    const product = this.productRepository.create(dto);
-    return this.productRepository.save(product);
+  async findActiveByIdOrFail(id: string): Promise<Product> {
+    const product = await this.productRepository.findOne({ where: { id }, relations: ['options'] });
+    if (!product || !product.isActive) {
+      throw new NotFoundException('상품을 찾을 수 없습니다.');
+    }
+    return product;
   }
 
-  async update(id: string, dto: UpdateProductDto): Promise<Product> {
+  async create(dto: CreateProductDto, actorEmail: string): Promise<Product> {
+    const product = this.productRepository.create(dto);
+    const saved = await this.productRepository.save(product);
+    await this.auditLogService.record('product.create', actorEmail, saved.id, { ...dto });
+    return saved;
+  }
+
+  async update(id: string, dto: UpdateProductDto, actorEmail: string): Promise<Product> {
     const product = await this.findByIdOrFail(id);
     Object.assign(product, dto);
-    return this.productRepository.save(product);
+    const saved = await this.productRepository.save(product);
+    await this.auditLogService.record('product.update', actorEmail, id, { ...dto });
+    return saved;
   }
 
-  async remove(id: string): Promise<void> {
-    await this.findByIdOrFail(id);
-    await this.productRepository.delete(id);
+  // 주문 이력이 있는 상품은 FK 제약으로 하드 삭제가 불가능하므로 비활성화 처리합니다.
+  async deactivate(id: string, actorEmail: string): Promise<void> {
+    const product = await this.findByIdOrFail(id);
+    product.isActive = false;
+    await this.productRepository.save(product);
+    await this.auditLogService.record('product.deactivate', actorEmail, id);
+  }
+
+  async findOptionsForProduct(productId: string): Promise<ProductOption[]> {
+    await this.findByIdOrFail(productId);
+    return this.productOptionRepository.find({
+      where: { product: { id: productId } },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  async createOption(
+    productId: string,
+    dto: CreateProductOptionDto,
+    actorEmail: string,
+  ): Promise<ProductOption> {
+    const product = await this.findByIdOrFail(productId);
+    const option = this.productOptionRepository.create({ ...dto, product });
+    const saved = await this.productOptionRepository.save(option);
+    await this.auditLogService.record('product_option.create', actorEmail, saved.id, {
+      productId,
+      ...dto,
+    });
+    return saved;
+  }
+
+  async updateOption(
+    productId: string,
+    optionId: string,
+    dto: UpdateProductOptionDto,
+    actorEmail: string,
+  ): Promise<ProductOption> {
+    const option = await this.findOptionByIdOrFail(productId, optionId);
+    Object.assign(option, dto);
+    const saved = await this.productOptionRepository.save(option);
+    await this.auditLogService.record('product_option.update', actorEmail, optionId, {
+      productId,
+      ...dto,
+    });
+    return saved;
+  }
+
+  // 주문 이력이 있는 옵션은 FK 제약으로 하드 삭제가 불가능하므로 비활성화 처리합니다.
+  async deactivateOption(productId: string, optionId: string, actorEmail: string): Promise<void> {
+    const option = await this.findOptionByIdOrFail(productId, optionId);
+    option.isActive = false;
+    await this.productOptionRepository.save(option);
+    await this.auditLogService.record('product_option.deactivate', actorEmail, optionId, {
+      productId,
+    });
+  }
+
+  private async findOptionByIdOrFail(productId: string, optionId: string): Promise<ProductOption> {
+    const option = await this.productOptionRepository.findOne({
+      where: { id: optionId, product: { id: productId } },
+    });
+    if (!option) {
+      throw new NotFoundException('상품 옵션을 찾을 수 없습니다.');
+    }
+    return option;
   }
 }

@@ -3,10 +3,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
 import { PaymentMethod } from '../domain/payment-method.enum';
+import { PaymentStatus } from '../domain/payment-status.enum';
+import { Order } from '../../order/domain/order.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
 import { PAYMENT_STRATEGIES, PaymentStrategy } from '../domain/payment-strategy.interface';
 import { InitiatePaymentDto } from '../dto/initiate-payment.dto';
+import { GuestInitiatePaymentDto } from '../dto/guest-initiate-payment.dto';
+import { AuditLogService } from '../../audit-log/audit-log.service';
 
 @Injectable()
 export class PaymentService {
@@ -16,26 +20,97 @@ export class PaymentService {
     @InjectRepository(Payment)
     private readonly paymentRepository: Repository<Payment>,
     private readonly orderService: OrderService,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
   async initiate(userId: string, dto: InitiatePaymentDto): Promise<Payment> {
     const order = await this.orderService.findByIdForUser(userId, dto.orderId);
+    return this.initiateForOrder(order, dto.depositorName, dto.method);
+  }
+
+  async initiateForGuest(dto: GuestInitiatePaymentDto): Promise<Payment> {
+    const order = await this.orderService.findByOrderNumberForGuest({
+      orderNumber: dto.orderNumber,
+      recipientPhone: dto.recipientPhone,
+    });
+    return this.initiateForOrder(order, dto.depositorName, dto.method);
+  }
+
+  private async initiateForOrder(
+    order: Order,
+    depositorName: string,
+    method: PaymentMethod | undefined,
+  ): Promise<Payment> {
     if (order.status !== OrderStatus.PENDING_PAYMENT) {
       throw new BadRequestException('결제 대기 상태의 주문이 아닙니다.');
     }
 
-    const strategy = this.resolveStrategy(PaymentMethod.BANK_TRANSFER);
-    return strategy.initiate(order, { depositorName: dto.depositorName });
+    const existingPayment = await this.paymentRepository.findOne({
+      where: { order: { id: order.id } },
+    });
+    if (existingPayment) {
+      // 중복 클릭/재시도로 같은 주문에 대해 두 번 요청된 경우, 기존 결제 요청을 그대로 돌려줍니다.
+      if (existingPayment.status === PaymentStatus.PENDING) {
+        return existingPayment;
+      }
+      throw new BadRequestException('이미 결제가 진행된 주문입니다.');
+    }
+
+    const strategy = this.resolveStrategy(method ?? PaymentMethod.BANK_TRANSFER);
+    try {
+      return await strategy.initiate(order, { depositorName });
+    } catch (error) {
+      // 동시에 두 요청이 이 지점까지 함께 도달한 경우를 대비한 DB 유니크 제약 충돌 처리
+      if (this.isDuplicateOrderPaymentError(error)) {
+        const winner = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
+        if (winner) {
+          return winner;
+        }
+      }
+      throw error;
+    }
+  }
+
+  private isDuplicateOrderPaymentError(error: unknown): boolean {
+    const code = (error as { code?: string; driverError?: { code?: string } })?.driverError?.code;
+    return code === 'ER_DUP_ENTRY';
   }
 
   async confirm(paymentId: string): Promise<Payment> {
-    const payment = await this.paymentRepository.findOne({ where: { id: paymentId } });
-    if (!payment) {
-      throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
+    const payment = await this.findByIdOrFail(paymentId);
+    if (payment.status !== PaymentStatus.PENDING) {
+      throw new BadRequestException('입금 대기 상태의 결제만 확인 처리할 수 있습니다.');
+    }
+    // 자동만료 스케줄러가 아직 돌기 전이라도, 기한이 지난 주문은 확인 처리를 막습니다.
+    if (payment.order.paymentDueAt && payment.order.paymentDueAt.getTime() < Date.now()) {
+      throw new BadRequestException('입금 기한이 지난 주문입니다.');
     }
 
     const strategy = this.resolveStrategy(payment.method);
     return strategy.confirm(payment);
+  }
+
+  async refund(paymentId: string, reason: string, actorEmail: string): Promise<Payment> {
+    const payment = await this.findByIdOrFail(paymentId);
+    if (payment.status !== PaymentStatus.CONFIRMED) {
+      throw new BadRequestException('입금 확인이 완료된 결제만 환불 처리할 수 있습니다.');
+    }
+
+    const strategy = this.resolveStrategy(payment.method);
+    const refunded = await strategy.refund(payment, reason);
+    await this.auditLogService.record('payment.refund', actorEmail, paymentId, {
+      reason,
+      amount: Number(payment.amount),
+    });
+    return refunded;
+  }
+
+  private async findByIdOrFail(paymentId: string): Promise<Payment> {
+    const payment = await this.paymentRepository.findOne({ where: { id: paymentId } });
+    if (!payment) {
+      throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
+    }
+    return payment;
   }
 
   async findAllForAdmin(): Promise<Payment[]> {

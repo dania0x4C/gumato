@@ -1,62 +1,161 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
+import { DataSource, EntityManager, IsNull, LessThan, Repository } from 'typeorm';
 import { Order } from './domain/order.entity';
 import { OrderItem } from './domain/order-item.entity';
 import { OrderStatus } from './domain/order-status.enum';
+import { OrderStatusHistory } from './domain/order-status-history.entity';
+import { isValidOrderStatusTransition } from './domain/order-status-transitions';
+import { generateOrderNumber } from './domain/order-number.util';
 import { Product } from '../product/domain/product.entity';
+import { ProductOption } from '../product/domain/product-option.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
+import {
+  NOTIFICATION_SERVICE,
+  NotificationService,
+} from '../../core/notification/notification.interface';
+
+const CANCELABLE_BY_CUSTOMER: OrderStatus[] = [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID];
 
 @Injectable()
 export class OrderService {
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
+    @InjectRepository(OrderStatusHistory)
+    private readonly orderStatusHistoryRepository: Repository<OrderStatusHistory>,
     private readonly dataSource: DataSource,
+    private readonly configService: ConfigService,
+    @Inject(NOTIFICATION_SERVICE)
+    private readonly notificationService: NotificationService,
   ) {}
 
-  async createOrder(userId: string, dto: CreateOrderDto): Promise<Order> {
-    return this.dataSource.transaction(async (manager) => {
+  async createOrder(userId: string | null, dto: CreateOrderDto): Promise<Order> {
+    const lowStockAlerts: string[] = [];
+    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+
+    const order = await this.dataSource.transaction(async (manager) => {
       const productIds = dto.items.map((item) => item.productId);
-      const products = await manager.find(Product, { where: { id: In(productIds) } });
+      // 동시 주문으로 인한 재고 초과 판매를 막기 위해 행 잠금을 걸고 조회합니다.
+      const products = await manager
+        .createQueryBuilder(Product, 'product')
+        .setLock('pessimistic_write')
+        .where('product.id IN (:...productIds)', { productIds })
+        .getMany();
+
+      const optionIds = dto.items
+        .map((item) => item.productOptionId)
+        .filter((id): id is string => Boolean(id));
+      // eager:true는 QueryBuilder에는 적용되지 않으므로 product 관계를 명시적으로 조인합니다.
+      const options = optionIds.length
+        ? await manager
+            .createQueryBuilder(ProductOption, 'option')
+            .leftJoinAndSelect('option.product', 'product')
+            .setLock('pessimistic_write')
+            .where('option.id IN (:...optionIds)', { optionIds })
+            .getMany()
+        : [];
 
       const items: OrderItem[] = [];
       let totalAmount = 0;
 
       for (const requested of dto.items) {
         const product = products.find((candidate) => candidate.id === requested.productId);
-        if (!product) {
+        if (!product || !product.isActive) {
           throw new NotFoundException(`상품을 찾을 수 없습니다: ${requested.productId}`);
         }
-        if (product.stock < requested.quantity) {
-          throw new BadRequestException(`재고가 부족합니다: ${product.name}`);
+
+        let option: ProductOption | null = null;
+        if (requested.productOptionId) {
+          option = options.find((candidate) => candidate.id === requested.productOptionId) ?? null;
+          if (!option || !option.isActive || option.product.id !== product.id) {
+            throw new NotFoundException(
+              `상품 옵션을 찾을 수 없습니다: ${requested.productOptionId}`,
+            );
+          }
         }
 
-        product.stock -= requested.quantity;
-        await manager.save(Product, product);
+        const stockHolder = option ?? product;
+        if (stockHolder.stock < requested.quantity) {
+          throw new BadRequestException(
+            `재고가 부족합니다: ${product.name}${option ? ` (${option.name})` : ''}`,
+          );
+        }
 
+        const stockBefore = stockHolder.stock;
+        stockHolder.stock -= requested.quantity;
+        if (option) {
+          await manager.save(ProductOption, option);
+        } else {
+          await manager.save(Product, product);
+        }
+
+        // 재고가 임계치 아래로 "떨어지는 순간"에만 알리도록, 이전 재고가 임계치 이상이었을 때만 기록합니다.
+        // 그렇지 않으면 이미 부족한 상품이 팔릴 때마다 매번 알림이 발송됩니다.
+        if (stockBefore >= lowStockThreshold && stockHolder.stock < lowStockThreshold) {
+          const label = option ? `${product.name} (${option.name})` : product.name;
+          lowStockAlerts.push(`- ${label}: 남은 재고 ${stockHolder.stock}개`);
+        }
+
+        const unitPrice = option ? option.price : product.price;
         const item = manager.create(OrderItem, {
           product,
+          productOption: option,
           productName: product.name,
-          unitPrice: product.price,
+          optionName: option ? option.name : null,
+          unitPrice,
           quantity: requested.quantity,
         });
         items.push(item);
-        totalAmount += Number(product.price) * requested.quantity;
+        totalAmount += Number(unitPrice) * requested.quantity;
       }
 
+      const paymentDueHours = this.configService.get<number>('order.paymentDueHours') ?? 24;
+      const paymentDueAt = new Date(Date.now() + paymentDueHours * 60 * 60 * 1000);
+
       const order = manager.create(Order, {
-        user: { id: userId } as never,
+        user: userId ? { id: userId } : null,
+        orderNumber: generateOrderNumber(),
         status: OrderStatus.PENDING_PAYMENT,
         totalAmount,
         recipientName: dto.recipientName,
         recipientPhone: dto.recipientPhone,
         shippingAddress: dto.shippingAddress,
+        paymentDueAt,
         items,
       });
+      const savedOrder = await manager.save(Order, order);
 
-      return manager.save(Order, order);
+      await manager.save(
+        OrderStatusHistory,
+        manager.create(OrderStatusHistory, {
+          order: savedOrder,
+          fromStatus: null,
+          toStatus: OrderStatus.PENDING_PAYMENT,
+          reason: null,
+          changedByEmail: null,
+        }),
+      );
+
+      return savedOrder;
     });
+
+    // 주문 생성 자체는 이미 완료됐으므로, 알림 발송 실패가 주문을 실패시키지 않도록 별도로 처리합니다.
+    void this.notificationService
+      .send(order.recipientPhone, `[Gumato] 주문이 접수되었습니다. 주문번호: ${order.orderNumber}`)
+      .catch(() => undefined);
+
+    if (lowStockAlerts.length > 0) {
+      const adminEmails = this.configService.get<string[]>('admin.adminEmails') ?? [];
+      const message = `[Gumato] 재고 부족 알림\n${lowStockAlerts.join('\n')}`;
+      for (const adminEmail of adminEmails) {
+        void this.notificationService.send(adminEmail, message).catch(() => undefined);
+      }
+    }
+
+    return order;
   }
 
   async findAllForUser(userId: string): Promise<Order[]> {
@@ -76,6 +175,24 @@ export class OrderService {
     return order;
   }
 
+  // 비회원 주문조회: user가 없는(비회원) 주문 중 주문번호+연락처가 모두 일치해야 조회됩니다.
+  // 존재 여부를 추측할 수 없도록, 어느 쪽이 틀렸는지는 구분하지 않고 동일한 오류로 응답합니다.
+  async findByOrderNumberForGuest(dto: GuestOrderLookupDto): Promise<Order> {
+    const order = await this.orderRepository.findOne({
+      where: {
+        orderNumber: dto.orderNumber,
+        recipientPhone: dto.recipientPhone,
+        user: IsNull(),
+      },
+    });
+    if (!order) {
+      throw new NotFoundException(
+        '주문 정보를 찾을 수 없습니다. 주문번호와 연락처를 확인해주세요.',
+      );
+    }
+    return order;
+  }
+
   async findAllForAdmin(): Promise<Order[]> {
     return this.orderRepository.find({ order: { createdAt: 'DESC' } });
   }
@@ -88,9 +205,164 @@ export class OrderService {
     return order;
   }
 
-  async updateStatus(orderId: string, status: OrderStatus): Promise<Order> {
+  async findHistory(orderId: string): Promise<OrderStatusHistory[]> {
+    await this.findByIdOrFail(orderId);
+    return this.orderStatusHistoryRepository.find({
+      where: { order: { id: orderId } },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  async updateStatus(orderId: string, status: OrderStatus, changedByEmail: string): Promise<Order> {
     const order = await this.findByIdOrFail(orderId);
-    order.status = status;
-    return this.orderRepository.save(order);
+    return this.transitionStatus(order, status, changedByEmail, null);
+  }
+
+  // 결제 확인처럼 다른 트랜잭션에 함께 묶여야 하는 호출을 위한 진입점입니다.
+  // 결제 상태 변경과 주문 상태 변경이 하나의 트랜잭션으로 묶이지 않으면,
+  // 주문 전이가 실패했는데 결제만 CONFIRMED로 남는 데이터 불일치가 발생할 수 있습니다.
+  async markPaidWithinTransaction(
+    manager: EntityManager,
+    orderId: string,
+    changedByEmail: string,
+  ): Promise<Order> {
+    const order = await manager.findOne(Order, { where: { id: orderId } });
+    if (!order) {
+      throw new NotFoundException('주문을 찾을 수 없습니다.');
+    }
+    return this.transitionStatus(order, OrderStatus.PAID, changedByEmail, null, manager);
+  }
+
+  async cancelOrder(userId: string, orderId: string, reason: string): Promise<Order> {
+    const order = await this.findByIdForUser(userId, orderId);
+    if (!CANCELABLE_BY_CUSTOMER.includes(order.status)) {
+      throw new BadRequestException('배송 준비가 시작된 주문은 직접 취소할 수 없습니다.');
+    }
+    // findByIdForUser가 user.id === userId 조건으로 조회했으므로 user는 항상 존재합니다.
+    return this.transitionStatus(order, OrderStatus.CANCELED, order.user!.email, reason);
+  }
+
+  async cancelOrderAsAdmin(orderId: string, reason: string, adminEmail: string): Promise<Order> {
+    const order = await this.findByIdOrFail(orderId);
+    return this.transitionStatus(order, OrderStatus.CANCELED, adminEmail, reason);
+  }
+
+  // 입금 기한을 넘긴 결제대기 주문을 자동으로 취소하고 재고를 복구합니다. 스케줄러가 주기적으로 호출합니다.
+  async expireOverdueOrders(): Promise<number> {
+    const overdueOrders = await this.orderRepository.find({
+      where: { status: OrderStatus.PENDING_PAYMENT, paymentDueAt: LessThan(new Date()) },
+    });
+
+    for (const order of overdueOrders) {
+      await this.transitionStatus(
+        order,
+        OrderStatus.CANCELED,
+        'system',
+        '입금 기한 초과로 자동 취소',
+      );
+    }
+
+    return overdueOrders.length;
+  }
+
+  // 송장 등록은 배송 시작(PREPARING -> SHIPPED) 전이와 함께 이뤄집니다.
+  async registerShipment(
+    orderId: string,
+    courier: string,
+    trackingNumber: string,
+    changedByEmail: string,
+  ): Promise<Order> {
+    const order = await this.findByIdOrFail(orderId);
+    order.courier = courier;
+    order.trackingNumber = trackingNumber;
+    return this.transitionStatus(order, OrderStatus.SHIPPED, changedByEmail, null);
+  }
+
+  private async transitionStatus(
+    order: Order,
+    toStatus: OrderStatus,
+    changedByEmail: string,
+    reason: string | null,
+    externalManager?: EntityManager,
+  ): Promise<Order> {
+    if (!isValidOrderStatusTransition(order.status, toStatus)) {
+      throw new BadRequestException(
+        `'${order.status}' 상태에서 '${toStatus}'로 변경할 수 없습니다.`,
+      );
+    }
+
+    const run = async (manager: EntityManager): Promise<Order> => {
+      const fromStatus = order.status;
+
+      if (toStatus === OrderStatus.CANCELED) {
+        await this.restoreStock(manager, order);
+        order.canceledAt = new Date();
+        order.cancelReason = reason;
+      }
+
+      order.status = toStatus;
+      const savedOrder = await manager.save(Order, order);
+
+      await manager.save(
+        OrderStatusHistory,
+        manager.create(OrderStatusHistory, {
+          order: savedOrder,
+          fromStatus,
+          toStatus,
+          reason,
+          changedByEmail,
+        }),
+      );
+
+      return savedOrder;
+    };
+
+    // 결제 확인처럼 이미 트랜잭션 안에서 호출되는 경우, 새 트랜잭션을 열지 않고
+    // 전달받은 manager를 그대로 사용해 하나의 원자적 작업으로 묶습니다.
+    if (externalManager) {
+      return run(externalManager);
+    }
+    return this.dataSource.transaction(run);
+  }
+
+  private async restoreStock(manager: EntityManager, order: Order): Promise<void> {
+    const productOnlyItems = order.items.filter((item) => !item.productOption);
+    const optionItems = order.items.filter((item) => item.productOption);
+
+    if (productOnlyItems.length > 0) {
+      const productIds = productOnlyItems.map((item) => item.product.id);
+      const products = await manager
+        .createQueryBuilder(Product, 'product')
+        .setLock('pessimistic_write')
+        .where('product.id IN (:...productIds)', { productIds })
+        .getMany();
+
+      for (const item of productOnlyItems) {
+        const product = products.find((candidate) => candidate.id === item.product.id);
+        if (!product) {
+          continue;
+        }
+        product.stock += item.quantity;
+        await manager.save(Product, product);
+      }
+    }
+
+    if (optionItems.length > 0) {
+      const optionIds = optionItems.map((item) => item.productOption!.id);
+      const options = await manager
+        .createQueryBuilder(ProductOption, 'option')
+        .setLock('pessimistic_write')
+        .where('option.id IN (:...optionIds)', { optionIds })
+        .getMany();
+
+      for (const item of optionItems) {
+        const option = options.find((candidate) => candidate.id === item.productOption!.id);
+        if (!option) {
+          continue;
+        }
+        option.stock += item.quantity;
+        await manager.save(ProductOption, option);
+      }
+    }
   }
 }

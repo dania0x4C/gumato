@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { CancelOrderDto } from './dto/cancel-order.dto';
 import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
 import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
 import { CurrentUser } from '../../core/decorators/current-user.decorator';
@@ -32,6 +33,16 @@ export class OrderController {
     @Param('id') id: string,
   ): Promise<OrderResponseDto> {
     const order = await this.orderService.findByIdForUser(currentUser.userId, id);
+    return toOrderResponseDto(order);
+  }
+
+  @Patch(':id/cancel')
+  async cancel(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: CancelOrderDto,
+  ): Promise<OrderResponseDto> {
+    const order = await this.orderService.cancelOrder(currentUser.userId, id, dto.reason);
     return toOrderResponseDto(order);
   }
 }

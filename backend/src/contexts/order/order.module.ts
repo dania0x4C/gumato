@@ -2,15 +2,23 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Order } from './domain/order.entity';
 import { OrderItem } from './domain/order-item.entity';
+import { OrderStatusHistory } from './domain/order-status-history.entity';
 import { Product } from '../product/domain/product.entity';
+import { ProductOption } from '../product/domain/product-option.entity';
 import { OrderService } from './order.service';
 import { OrderController } from './order.controller';
 import { OrderAdminController } from './order-admin.controller';
+import { GuestOrderController } from './guest-order.controller';
+import { OrderExpirationTask } from './order-expiration.task';
+import { NotificationModule } from '../../core/notification/notification.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Order, OrderItem, Product])],
-  controllers: [OrderController, OrderAdminController],
-  providers: [OrderService],
+  imports: [
+    TypeOrmModule.forFeature([Order, OrderItem, OrderStatusHistory, Product, ProductOption]),
+    NotificationModule,
+  ],
+  controllers: [OrderController, OrderAdminController, GuestOrderController],
+  providers: [OrderService, OrderExpirationTask],
   exports: [OrderService],
 })
 export class OrderModule {}

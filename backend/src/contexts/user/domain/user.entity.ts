@@ -24,6 +24,13 @@ export class User {
   @Column({ type: 'enum', enum: UserRole, default: UserRole.CUSTOMER })
   role: UserRole;
 
+  // 원본 토큰은 알림(이메일/문자)으로만 전달되고 DB에는 해시만 저장됩니다.
+  @Column({ type: 'varchar', nullable: true })
+  passwordResetTokenHash: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  passwordResetExpiresAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

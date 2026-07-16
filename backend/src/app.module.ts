@@ -1,22 +1,42 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';
 import { appConfig } from './core/config/app.config';
 import { databaseConfig } from './core/config/database.config';
 import { jwtConfig } from './core/config/jwt.config';
 import { bankConfig } from './core/config/bank.config';
 import { adminConfig } from './core/config/admin.config';
+import { orderConfig } from './core/config/order.config';
+import { storageConfig } from './core/config/storage.config';
+import { inventoryConfig } from './core/config/inventory.config';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
 import { PaymentModule } from './contexts/payment/payment.module';
+import { ReviewModule } from './contexts/review/review.module';
+import { AuditLogModule } from './contexts/audit-log/audit-log.module';
+import { HealthController } from './core/health/health.controller';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, databaseConfig, jwtConfig, bankConfig, adminConfig],
+      load: [
+        appConfig,
+        databaseConfig,
+        jwtConfig,
+        bankConfig,
+        adminConfig,
+        orderConfig,
+        storageConfig,
+        inventoryConfig,
+      ],
     }),
+    ScheduleModule.forRoot(),
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -35,6 +55,10 @@ import { PaymentModule } from './contexts/payment/payment.module';
     ProductModule,
     OrderModule,
     PaymentModule,
+    ReviewModule,
+    AuditLogModule,
   ],
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

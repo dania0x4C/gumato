@@ -1,9 +1,12 @@
-import { Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
 import { PaymentService } from '../../application/payment.service';
 import { PaymentResponseDto, toPaymentResponseDto } from '../../dto/payment-response.dto';
+import { RefundPaymentDto } from '../../dto/refund-payment.dto';
 import { JwtAuthGuard } from '../../../../core/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../../core/guards/roles.guard';
 import { Roles } from '../../../../core/decorators/roles.decorator';
+import { CurrentUser } from '../../../../core/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../../../../core/guards/authenticated-user.interface';
 import { UserRole } from '../../../user/domain/user-role.enum';
 
 @Controller('api/admin/payments')
@@ -21,6 +24,16 @@ export class PaymentAdminController {
   @Patch(':id/confirm')
   async confirm(@Param('id') id: string): Promise<PaymentResponseDto> {
     const payment = await this.paymentService.confirm(id);
+    return toPaymentResponseDto(payment);
+  }
+
+  @Patch(':id/refund')
+  async refund(
+    @Param('id') id: string,
+    @Body() dto: RefundPaymentDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<PaymentResponseDto> {
+    const payment = await this.paymentService.refund(id, dto.reason, currentUser.email);
     return toPaymentResponseDto(payment);
   }
 }

@@ -35,6 +35,12 @@ export class Payment {
   @Column({ type: 'timestamp', nullable: true })
   confirmedAt: Date | null;
 
+  @Column({ type: 'timestamp', nullable: true })
+  refundedAt: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  refundReason: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

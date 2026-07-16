@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './core/filters/http-exception.filter';
 
@@ -8,7 +9,13 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
 
-  app.enableCors();
+  const isProduction = configService.get<string>('app.nodeEnv') === 'production';
+  if (isProduction && configService.get<string>('jwt.secret') === 'change-me') {
+    throw new Error('JWT_SECRET이 기본값입니다. 운영 환경에서는 반드시 별도의 값을 설정하세요.');
+  }
+
+  app.use(helmet());
+  app.enableCors({ origin: configService.get<string>('app.frontendUrl'), credentials: true });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

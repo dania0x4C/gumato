@@ -1,14 +1,14 @@
 import { IsEmail, IsString, MinLength } from 'class-validator';
 
 export class RegisterDto {
-  @IsEmail()
+  @IsEmail({}, { message: '올바른 이메일 형식이 아닙니다.' })
   email: string;
 
   @IsString()
-  @MinLength(8)
+  @MinLength(8, { message: '비밀번호는 8자 이상이어야 합니다.' })
   password: string;
 
   @IsString()
-  @MinLength(2)
+  @MinLength(2, { message: '이름은 2자 이상이어야 합니다.' })
   name: string;
 }

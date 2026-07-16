@@ -1,0 +1,237 @@
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
+import { AuthService } from './auth.service';
+import { UserService } from './user.service';
+import { User } from './domain/user.entity';
+import { UserRole } from './domain/user-role.enum';
+import { NotificationService } from '../../core/notification/notification.interface';
+
+describe('AuthService', () => {
+  let userService: jest.Mocked<
+    Pick<
+      UserService,
+      | 'create'
+      | 'findByEmail'
+      | 'setPasswordResetToken'
+      | 'findByValidResetTokenHash'
+      | 'resetPassword'
+    >
+  >;
+  let jwtService: jest.Mocked<Pick<JwtService, 'sign'>>;
+  let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
+  let notificationService: jest.Mocked<NotificationService>;
+  let service: AuthService;
+
+  beforeEach(() => {
+    userService = {
+      create: jest.fn(),
+      findByEmail: jest.fn(),
+      setPasswordResetToken: jest.fn(),
+      findByValidResetTokenHash: jest.fn(),
+      resetPassword: jest.fn(),
+    };
+    jwtService = { sign: jest.fn().mockReturnValue('signed-jwt-token') };
+    configService = {
+      get: jest.fn().mockImplementation((key: string) => {
+        if (key === 'app.frontendUrl') return 'http://localhost:3001';
+        return [];
+      }),
+    };
+    notificationService = { send: jest.fn().mockResolvedValue(undefined) };
+
+    service = new AuthService(
+      userService as unknown as UserService,
+      jwtService as unknown as JwtService,
+      configService as unknown as ConfigService,
+      notificationService,
+    );
+  });
+
+  describe('register', () => {
+    it('ADMIN_EMAILS에 포함되지 않은 이메일은 CUSTOMER로 가입된다', async () => {
+      configService.get.mockReturnValue(['admin@example.com']);
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+        name: '홍길동',
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      await service.register({
+        email: 'customer@example.com',
+        password: 'password123',
+        name: '홍길동',
+      });
+
+      expect(userService.create).toHaveBeenCalledWith(
+        'customer@example.com',
+        expect.any(String),
+        '홍길동',
+        UserRole.CUSTOMER,
+      );
+    });
+
+    it('ADMIN_EMAILS에 포함된 이메일은 대소문자 구분 없이 ADMIN으로 자동 승격된다', async () => {
+      configService.get.mockReturnValue(['admin@example.com']);
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'Admin@Example.com',
+        name: '관리자',
+        role: UserRole.ADMIN,
+      } as User);
+
+      await service.register({
+        email: 'Admin@Example.com',
+        password: 'password123',
+        name: '관리자',
+      });
+
+      expect(userService.create).toHaveBeenCalledWith(
+        'Admin@Example.com',
+        expect.any(String),
+        '관리자',
+        UserRole.ADMIN,
+      );
+    });
+
+    it('비밀번호는 평문이 아닌 해시로 저장을 위임한다', async () => {
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+        name: '홍길동',
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      await service.register({
+        email: 'customer@example.com',
+        password: 'plain-password',
+        name: '홍길동',
+      });
+
+      const [, passwordHash] = userService.create.mock.calls[0];
+      expect(passwordHash).not.toBe('plain-password');
+      expect(await bcrypt.compare('plain-password', passwordHash)).toBe(true);
+    });
+
+    it('가입 성공 시 JWT와 사용자 정보를 반환한다', async () => {
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+        name: '홍길동',
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      const result = await service.register({
+        email: 'customer@example.com',
+        password: 'password123',
+        name: '홍길동',
+      });
+
+      expect(result.accessToken).toBe('signed-jwt-token');
+      expect(result.user.email).toBe('customer@example.com');
+    });
+  });
+
+  describe('login', () => {
+    it('존재하지 않는 이메일이면 일반적인 오류 메시지로 거부한다', async () => {
+      userService.findByEmail.mockResolvedValue(null);
+
+      await expect(
+        service.login({ email: 'nobody@example.com', password: 'password123' }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('비밀번호가 틀리면 (이메일 존재 여부와 구분 없이) 동일한 오류로 거부한다', async () => {
+      const passwordHash = await bcrypt.hash('correct-password', 10);
+      userService.findByEmail.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+        passwordHash,
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      await expect(
+        service.login({ email: 'customer@example.com', password: 'wrong-password' }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('이메일과 비밀번호가 모두 맞으면 JWT를 발급한다', async () => {
+      const passwordHash = await bcrypt.hash('correct-password', 10);
+      userService.findByEmail.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+        passwordHash,
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      const result = await service.login({
+        email: 'customer@example.com',
+        password: 'correct-password',
+      });
+
+      expect(result.accessToken).toBe('signed-jwt-token');
+      expect(jwtService.sign).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-1', role: UserRole.CUSTOMER }),
+      );
+    });
+  });
+
+  describe('forgotPassword', () => {
+    it('가입된 이메일이면 재설정 토큰을 저장하고 알림을 발송한다', async () => {
+      userService.setPasswordResetToken.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+      } as User);
+
+      await service.forgotPassword({ email: 'customer@example.com' });
+
+      expect(userService.setPasswordResetToken).toHaveBeenCalledWith(
+        'customer@example.com',
+        expect.any(String),
+        expect.any(Date),
+      );
+      expect(notificationService.send).toHaveBeenCalledWith(
+        'customer@example.com',
+        expect.stringContaining('http://localhost:3001/reset-password?token='),
+      );
+    });
+
+    it('가입되지 않은 이메일이어도 존재 여부를 알 수 없도록 동일한 메시지를 반환한다', async () => {
+      userService.setPasswordResetToken.mockResolvedValue(null);
+
+      const result = await service.forgotPassword({ email: 'nobody@example.com' });
+
+      expect(result.message).toBe(
+        '입력하신 이메일로 가입된 계정이 있다면 재설정 링크를 보내드렸습니다.',
+      );
+      expect(notificationService.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('유효하지 않거나 만료된 토큰이면 예외를 던진다', async () => {
+      userService.findByValidResetTokenHash.mockResolvedValue(null);
+
+      await expect(
+        service.resetPassword({ token: 'invalid-token', newPassword: 'new-password123' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(userService.resetPassword).not.toHaveBeenCalled();
+    });
+
+    it('유효한 토큰이면 토큰을 해시해서 조회하고 새 비밀번호 해시로 갱신한다', async () => {
+      userService.findByValidResetTokenHash.mockResolvedValue({ id: 'user-1' } as User);
+
+      await service.resetPassword({ token: 'raw-token', newPassword: 'new-password123' });
+
+      const expectedHash = createHash('sha256').update('raw-token').digest('hex');
+      expect(userService.findByValidResetTokenHash).toHaveBeenCalledWith(expectedHash);
+
+      const [userId, passwordHash] = userService.resetPassword.mock.calls[0];
+      expect(userId).toBe('user-1');
+      expect(await bcrypt.compare('new-password123', passwordHash)).toBe(true);
+    });
+  });
+});

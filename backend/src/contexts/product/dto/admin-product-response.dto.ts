@@ -5,10 +5,12 @@ export interface AdminProductResponseDto {
   name: string;
   description: string;
   category: string;
+  origin: string | null;
   price: number;
   costPrice: number;
   stock: number;
   imageUrl: string | null;
+  isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -18,10 +20,12 @@ export const toAdminProductResponseDto = (product: Product): AdminProductRespons
   name: product.name,
   description: product.description,
   category: product.category,
+  origin: product.origin,
   price: Number(product.price),
   costPrice: Number(product.costPrice),
   stock: product.stock,
   imageUrl: product.imageUrl,
+  isActive: product.isActive,
   createdAt: product.createdAt,
   updatedAt: product.updatedAt,
 });

@@ -12,4 +12,5 @@ export interface PaymentStrategy {
   readonly method: PaymentMethod;
   initiate(order: Order, payload: InitiatePaymentPayload): Promise<Payment>;
   confirm(payment: Payment): Promise<Payment>;
+  refund(payment: Payment, reason: string): Promise<Payment>;
 }
