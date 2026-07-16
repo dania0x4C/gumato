@@ -25,4 +25,8 @@ COPY --from=builder --chown=gumato:gumato /app/.next/static ./.next/static
 USER gumato
 EXPOSE 3001
 ENV PORT=3001
+# Docker가 컨테이너 시작 시 HOSTNAME을 컨테이너 ID로 자동 설정하는데,
+# Next.js standalone 서버는 이 값으로 바인딩 주소를 결정합니다.
+# 그대로 두면 컨테이너 내부에서 localhost로 접근이 안 되므로(healthcheck 등) 명시적으로 0.0.0.0으로 고정합니다.
+ENV HOSTNAME="0.0.0.0"
 CMD ["node", "server.js"]

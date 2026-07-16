@@ -1,10 +1,25 @@
 import type { Metadata } from 'next';
-import { APP_NAME } from '@/lib/constants';
+import { APP_NAME, SITE_URL } from '@/lib/constants';
 import './globals.css';
 
+const DESCRIPTION = '산지 농가에서 소비자에게 바로 배송하는 신선 농산물 직거래 플랫폼, ' + APP_NAME;
+
 export const metadata: Metadata = {
-  title: APP_NAME,
-  description: '농산물 직거래 커머스 플랫폼',
+  metadataBase: new URL(SITE_URL),
+  title: { default: APP_NAME, template: `%s | ${APP_NAME}` },
+  description: DESCRIPTION,
+  openGraph: {
+    type: 'website',
+    locale: 'ko_KR',
+    siteName: APP_NAME,
+    title: APP_NAME,
+    description: DESCRIPTION,
+  },
+  twitter: {
+    card: 'summary',
+    title: APP_NAME,
+    description: DESCRIPTION,
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }): JSX.Element {

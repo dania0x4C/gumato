@@ -1,0 +1,206 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useCartStore } from '@/store/cart-store';
+import { apiClient } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/error-message';
+import { openDaumPostcode } from '@/lib/daum-postcode';
+
+export default function GuestOrderPage(): JSX.Element {
+  const items = useCartStore((state) => state.items);
+  const clearCart = useCartStore((state) => state.clear);
+
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [zonecode, setZonecode] = useState('');
+  const [baseAddress, setBaseAddress] = useState('');
+  const [detailAddress, setDetailAddress] = useState('');
+  const [depositorName, setDepositorName] = useState('');
+  const [agreedToPolicy, setAgreedToPolicy] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [completedOrderNumber, setCompletedOrderNumber] = useState<string | null>(null);
+
+  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+  const handleAddressSearch = async (): Promise<void> => {
+    try {
+      const result = await openDaumPostcode();
+      setZonecode(result.zonecode);
+      setBaseAddress(result.address);
+    } catch (err) {
+      setError(getErrorMessage(err, '주소 검색 서비스를 불러오지 못했습니다.'));
+    }
+  };
+
+  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const shippingAddress = `[${zonecode}] ${baseAddress} ${detailAddress}`.trim();
+      const { data: order } = await apiClient.post('/api/orders/guest', {
+        items: items.map((item) => ({
+          productId: item.productId,
+          productOptionId: item.productOptionId,
+          quantity: item.quantity,
+        })),
+        recipientName,
+        recipientPhone,
+        shippingAddress,
+      });
+      await apiClient.post('/api/payments/guest', {
+        orderNumber: order.orderNumber,
+        recipientPhone,
+        depositorName,
+      });
+      clearCart();
+      setCompletedOrderNumber(order.orderNumber);
+    } catch (err) {
+      setError(getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (completedOrderNumber) {
+    return (
+      <div className="mx-auto max-w-md text-center">
+        <h1 className="mb-4 text-xl font-bold">주문이 접수되었습니다</h1>
+        <p className="mb-2 text-sm text-gray-600">
+          아래 주문번호로 나중에 주문 상태를 조회할 수 있습니다. 꼭 저장해주세요.
+        </p>
+        <p className="mb-6 rounded border border-gray-300 bg-gray-50 py-4 text-2xl font-bold tracking-wide">
+          {completedOrderNumber}
+        </p>
+        <p className="mb-6 text-sm text-gray-500">
+          안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.
+        </p>
+        <Link href="/guest-order-lookup" className="text-brand-700 underline">
+          주문 조회하러 가기
+        </Link>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div>
+        <p className="mb-4 text-gray-600">장바구니가 비어있습니다.</p>
+        <Link href="/products" className="text-brand-700 underline">
+          상품 보러 가기
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-md">
+      <h1 className="mb-2 text-xl font-bold">비회원 주문</h1>
+      <p className="mb-6 text-sm text-gray-500">
+        회원가입 없이 바로 주문할 수 있어요. 주문 후 발급되는 주문번호로 나중에 상태를 조회하시면
+        됩니다.
+      </p>
+
+      <ul className="mb-4 flex flex-col gap-2">
+        {items.map((item) => (
+          <li
+            key={`${item.productId}:${item.productOptionId ?? ''}`}
+            className="flex items-center justify-between rounded border border-gray-200 px-3 py-2 text-sm"
+          >
+            <span>
+              {item.name}
+              {item.optionName && <span className="text-xs text-gray-500"> ({item.optionName})</span>} x{' '}
+              {item.quantity}
+            </span>
+            <span>{(item.price * item.quantity).toLocaleString()}원</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mb-6 text-right font-bold">합계 {total.toLocaleString()}원</p>
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+        <input
+          placeholder="받는 분 이름"
+          value={recipientName}
+          onChange={(event) => setRecipientName(event.target.value)}
+          className="rounded border border-gray-300 px-3 py-2"
+          required
+        />
+        <input
+          placeholder="연락처 (예: 010-1234-5678)"
+          value={recipientPhone}
+          onChange={(event) => setRecipientPhone(event.target.value)}
+          pattern="0\d{1,2}-?\d{3,4}-?\d{4}"
+          title="올바른 전화번호 형식으로 입력해주세요. (예: 010-1234-5678)"
+          className="rounded border border-gray-300 px-3 py-2"
+          required
+        />
+        <div className="flex gap-2">
+          <input
+            placeholder="우편번호"
+            value={zonecode}
+            readOnly
+            className="w-24 rounded border border-gray-300 bg-gray-50 px-3 py-2"
+            required
+          />
+          <button
+            type="button"
+            onClick={handleAddressSearch}
+            className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm"
+          >
+            주소 검색
+          </button>
+        </div>
+        <input
+          placeholder="기본주소"
+          value={baseAddress}
+          readOnly
+          className="rounded border border-gray-300 bg-gray-50 px-3 py-2"
+          required
+        />
+        <input
+          placeholder="상세주소 (동/호수 등)"
+          value={detailAddress}
+          onChange={(event) => setDetailAddress(event.target.value)}
+          className="rounded border border-gray-300 px-3 py-2"
+        />
+        <input
+          placeholder="무통장 입금자명"
+          value={depositorName}
+          onChange={(event) => setDepositorName(event.target.value)}
+          className="rounded border border-gray-300 px-3 py-2"
+          required
+        />
+        <label className="flex items-start gap-2 text-xs text-gray-600">
+          <input
+            type="checkbox"
+            checked={agreedToPolicy}
+            onChange={(event) => setAgreedToPolicy(event.target.checked)}
+            required
+            className="mt-0.5"
+          />
+          <span>
+            신선식품 특성상 단순 변심에 의한 청약철회가 제한될 수 있음을 확인했으며,{' '}
+            <Link href="/refund-policy" target="_blank" className="underline">
+              환불정책
+            </Link>
+            에 동의합니다.
+          </span>
+        </label>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
+        >
+          {isSubmitting ? '처리 중...' : '주문하기'}
+        </button>
+        {error && <p className="text-sm text-red-500">{error}</p>}
+      </form>
+    </div>
+  );
+}

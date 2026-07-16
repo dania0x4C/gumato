@@ -5,30 +5,53 @@ import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/error-message';
+import { openDaumPostcode } from '@/lib/daum-postcode';
+
+interface OrderItemSummary {
+  productId: string;
+  productName: string;
+  optionName: string | null;
+  unitPrice: number;
+  quantity: number;
+}
 
 interface OrderSummary {
   id: string;
   status: string;
   totalAmount: number;
+  items: OrderItemSummary[];
+  cancelReason: string | null;
+  courier: string | null;
+  trackingNumber: string | null;
+  paymentDueAt: string | null;
   createdAt: string;
 }
+
+const CANCELABLE_BY_CUSTOMER = ['PENDING_PAYMENT', 'PAID'];
 
 export default function MyPage(): JSX.Element {
   const user = useAuthStore((state) => state.user);
   const items = useCartStore((state) => state.items);
   const removeItem = useCartStore((state) => state.removeItem);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
   const clearCart = useCartStore((state) => state.clear);
 
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
-  const [shippingAddress, setShippingAddress] = useState('');
+  const [zonecode, setZonecode] = useState('');
+  const [baseAddress, setBaseAddress] = useState('');
+  const [detailAddress, setDetailAddress] = useState('');
   const [depositorName, setDepositorName] = useState('');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [agreedToPolicy, setAgreedToPolicy] = useState(false);
 
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  useEffect(() => {
+  const loadOrders = (): void => {
     if (!user) {
       return;
     }
@@ -36,22 +59,65 @@ export default function MyPage(): JSX.Element {
       .get<OrderSummary[]>('/api/orders')
       .then((response) => setOrders(response.data))
       .catch(() => setOrders([]));
-  }, [user]);
+  };
 
-  const handleCheckout = async (): Promise<void> => {
-    setMessage(null);
+  useEffect(loadOrders, [user]);
+
+  const handleAddressSearch = async (): Promise<void> => {
     try {
+      const result = await openDaumPostcode();
+      setZonecode(result.zonecode);
+      setBaseAddress(result.address);
+    } catch (err) {
+      setMessage(getErrorMessage(err, '주소 검색 서비스를 불러오지 못했습니다.'));
+    }
+  };
+
+  const handleCheckout = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (isCheckingOut) {
+      return;
+    }
+    setMessage(null);
+    setIsCheckingOut(true);
+    try {
+      const shippingAddress = `[${zonecode}] ${baseAddress} ${detailAddress}`.trim();
       const { data: order } = await apiClient.post('/api/orders', {
-        items: items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+        items: items.map((item) => ({
+          productId: item.productId,
+          productOptionId: item.productOptionId,
+          quantity: item.quantity,
+        })),
         recipientName,
         recipientPhone,
         shippingAddress,
       });
       await apiClient.post('/api/payments', { orderId: order.id, depositorName });
       clearCart();
+      setAgreedToPolicy(false);
+      setZonecode('');
+      setBaseAddress('');
+      setDetailAddress('');
       setMessage('주문이 접수되었습니다. 안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.');
-    } catch {
-      setMessage('주문 처리 중 문제가 발생했습니다.');
+      loadOrders();
+    } catch (err) {
+      setMessage(getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.'));
+    } finally {
+      setIsCheckingOut(false);
+    }
+  };
+
+  const handleCancelOrder = async (orderId: string): Promise<void> => {
+    const reason = window.prompt('취소 사유를 입력해주세요.');
+    if (!reason) {
+      return;
+    }
+    setOrderError(null);
+    try {
+      await apiClient.patch(`/api/orders/${orderId}/cancel`, { reason });
+      loadOrders();
+    } catch (err) {
+      setOrderError(getErrorMessage(err, '주문 취소에 실패했습니다.'));
     }
   };
 
@@ -74,17 +140,47 @@ export default function MyPage(): JSX.Element {
         <ul className="flex flex-col gap-2">
           {items.map((item) => (
             <li
-              key={item.productId}
+              key={`${item.productId}:${item.productOptionId ?? ''}`}
               className="flex items-center justify-between rounded border border-gray-200 px-3 py-2"
             >
               <span>
-                {item.name} x {item.quantity}
+                {item.name}
+                {item.optionName && (
+                  <span className="ml-1 text-xs text-gray-500">({item.optionName})</span>
+                )}
               </span>
               <div className="flex items-center gap-3">
+                <div className="flex items-center rounded border border-gray-300">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateQuantity(
+                        item.productId,
+                        Math.max(1, item.quantity - 1),
+                        item.productOptionId,
+                      )
+                    }
+                    className="px-2 text-gray-500"
+                    aria-label="수량 감소"
+                  >
+                    −
+                  </button>
+                  <span className="w-8 text-center text-sm">{item.quantity}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateQuantity(item.productId, item.quantity + 1, item.productOptionId)
+                    }
+                    className="px-2 text-gray-500"
+                    aria-label="수량 증가"
+                  >
+                    +
+                  </button>
+                </div>
                 <span>{(item.price * item.quantity).toLocaleString()}원</span>
                 <button
                   type="button"
-                  onClick={() => removeItem(item.productId)}
+                  onClick={() => removeItem(item.productId, item.productOptionId)}
                   className="text-xs text-gray-400"
                 >
                   삭제
@@ -96,23 +192,50 @@ export default function MyPage(): JSX.Element {
         {items.length > 0 && (
           <div className="mt-4 border-t border-gray-200 pt-4">
             <p className="mb-3 text-right font-bold">합계 {total.toLocaleString()}원</p>
-            <div className="flex flex-col gap-2">
+            <form onSubmit={handleCheckout} className="flex flex-col gap-2">
               <input
                 placeholder="받는 분 이름"
                 value={recipientName}
                 onChange={(event) => setRecipientName(event.target.value)}
                 className="rounded border border-gray-300 px-3 py-2"
+                required
               />
               <input
-                placeholder="연락처"
+                placeholder="연락처 (예: 010-1234-5678)"
                 value={recipientPhone}
                 onChange={(event) => setRecipientPhone(event.target.value)}
+                pattern="0\d{1,2}-?\d{3,4}-?\d{4}"
+                title="올바른 전화번호 형식으로 입력해주세요. (예: 010-1234-5678)"
                 className="rounded border border-gray-300 px-3 py-2"
+                required
+              />
+              <div className="flex gap-2">
+                <input
+                  placeholder="우편번호"
+                  value={zonecode}
+                  readOnly
+                  className="w-24 rounded border border-gray-300 bg-gray-50 px-3 py-2"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={handleAddressSearch}
+                  className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm"
+                >
+                  주소 검색
+                </button>
+              </div>
+              <input
+                placeholder="기본주소"
+                value={baseAddress}
+                readOnly
+                className="rounded border border-gray-300 bg-gray-50 px-3 py-2"
+                required
               />
               <input
-                placeholder="배송지 주소"
-                value={shippingAddress}
-                onChange={(event) => setShippingAddress(event.target.value)}
+                placeholder="상세주소 (동/호수 등)"
+                value={detailAddress}
+                onChange={(event) => setDetailAddress(event.target.value)}
                 className="rounded border border-gray-300 px-3 py-2"
               />
               <input
@@ -120,26 +243,80 @@ export default function MyPage(): JSX.Element {
                 value={depositorName}
                 onChange={(event) => setDepositorName(event.target.value)}
                 className="rounded border border-gray-300 px-3 py-2"
+                required
               />
+              <label className="flex items-start gap-2 text-xs text-gray-600">
+                <input
+                  type="checkbox"
+                  checked={agreedToPolicy}
+                  onChange={(event) => setAgreedToPolicy(event.target.checked)}
+                  required
+                  className="mt-0.5"
+                />
+                <span>
+                  신선식품 특성상 단순 변심에 의한 청약철회가 제한될 수 있음을 확인했으며,{' '}
+                  <Link href="/refund-policy" target="_blank" className="underline">
+                    환불정책
+                  </Link>
+                  에 동의합니다.
+                </span>
+              </label>
               <button
-                type="button"
-                onClick={handleCheckout}
-                className="rounded bg-brand-600 px-4 py-2 font-medium text-white"
+                type="submit"
+                disabled={isCheckingOut}
+                className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
               >
-                주문하기
+                {isCheckingOut ? '처리 중...' : '주문하기'}
               </button>
               {message && <p className="text-sm text-gray-600">{message}</p>}
-            </div>
+            </form>
           </div>
         )}
       </section>
       <section>
         <h2 className="mb-4 text-xl font-bold">주문 내역</h2>
+        {orderError && <p className="mb-2 text-sm text-red-500">{orderError}</p>}
         <ul className="flex flex-col gap-2">
           {orders.map((order) => (
             <li key={order.id} className="rounded border border-gray-200 px-3 py-2 text-sm">
-              <p className="font-medium">{order.status}</p>
-              <p className="text-gray-500">{order.totalAmount.toLocaleString()}원</p>
+              <div className="flex items-center justify-between">
+                <p className="font-medium">{order.status}</p>
+                {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleCancelOrder(order.id)}
+                    className="text-xs text-red-500"
+                  >
+                    주문 취소
+                  </button>
+                )}
+              </div>
+              <ul className="mt-1 flex flex-col gap-0.5 text-xs text-gray-500">
+                {order.items.map((item) => (
+                  <li key={`${item.productId}:${item.optionName ?? ''}`}>
+                    {item.productName}
+                    {item.optionName && ` (${item.optionName})`} x {item.quantity} -{' '}
+                    {(item.unitPrice * item.quantity).toLocaleString()}원
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 font-medium text-gray-700">
+                합계 {order.totalAmount.toLocaleString()}원
+              </p>
+              {order.status === 'CANCELED' && order.cancelReason && (
+                <p className="text-xs text-gray-400">취소 사유: {order.cancelReason}</p>
+              )}
+              {order.trackingNumber && (
+                <p className="text-xs text-gray-400">
+                  배송: {order.courier} {order.trackingNumber}
+                </p>
+              )}
+              {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (
+                <p className="text-xs text-amber-600">
+                  입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 (기한이
+                  지나면 자동 취소됩니다)
+                </p>
+              )}
             </li>
           ))}
           {orders.length === 0 && <p className="text-sm text-gray-500">주문 내역이 없습니다.</p>}

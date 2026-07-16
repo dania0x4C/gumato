@@ -8,7 +8,9 @@ import { useCartStore } from '@/store/cart-store';
 export function Header(): JSX.Element {
   const user = useAuthStore((state) => state.user);
   const clearAuth = useAuthStore((state) => state.clearAuth);
-  const itemCount = useCartStore((state) => state.items.length);
+  const itemCount = useCartStore((state) =>
+    state.items.reduce((sum, item) => sum + item.quantity, 0),
+  );
 
   return (
     <header className="border-b border-gray-200">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/error-message';
 import { useAuthStore } from '@/store/auth-store';
 
 interface AdminUser {
@@ -23,13 +24,24 @@ export default function AdminUsersPage(): JSX.Element {
 
   useEffect(loadUsers, []);
 
-  const handleRoleChange = async (id: string, role: AdminUser['role']): Promise<void> => {
+  const handleRoleChange = async (
+    id: string,
+    email: string,
+    role: AdminUser['role'],
+  ): Promise<void> => {
+    const confirmMessage =
+      role === 'ADMIN'
+        ? `${email} 계정에 관리자 권한을 부여하시겠습니까?`
+        : `${email} 계정의 관리자 권한을 해제하시겠습니까?`;
+    if (!window.confirm(confirmMessage)) {
+      return;
+    }
     setError(null);
     try {
       await apiClient.patch(`/api/admin/users/${id}/role`, { role });
       loadUsers();
-    } catch {
-      setError('권한 변경에 실패했습니다.');
+    } catch (err) {
+      setError(getErrorMessage(err, '권한 변경에 실패했습니다.'));
     }
   };
 
@@ -73,7 +85,7 @@ export default function AdminUsersPage(): JSX.Element {
                   ) : user.role === 'ADMIN' ? (
                     <button
                       type="button"
-                      onClick={() => handleRoleChange(user.id, 'CUSTOMER')}
+                      onClick={() => handleRoleChange(user.id, user.email, 'CUSTOMER')}
                       className="text-xs text-red-500"
                     >
                       관리자 해제
@@ -81,7 +93,7 @@ export default function AdminUsersPage(): JSX.Element {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => handleRoleChange(user.id, 'ADMIN')}
+                      onClick={() => handleRoleChange(user.id, user.email, 'ADMIN')}
                       className="text-xs text-brand-700"
                     >
                       관리자로 추가

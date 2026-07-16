@@ -1,19 +1,53 @@
 import { SERVER_API_BASE_URL } from './constants';
 
+export interface ProductOption {
+  id: string;
+  name: string;
+  price: number;
+  inStock: boolean;
+}
+
 export interface Product {
   id: string;
   name: string;
   description: string;
   category: string;
+  origin: string | null;
   price: number;
   imageUrl: string | null;
   inStock: boolean;
+  options: ProductOption[];
 }
 
-export async function getProducts(): Promise<Product[]> {
-  const response = await fetch(`${SERVER_API_BASE_URL}/api/products`, { cache: 'no-store' });
+export interface PaginatedProducts {
+  items: Product[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface GetProductsOptions {
+  page?: number;
+  limit?: number;
+  search?: string;
+  category?: string;
+}
+
+const EMPTY_RESULT: PaginatedProducts = { items: [], total: 0, page: 1, limit: 20, totalPages: 1 };
+
+export async function getProducts(options: GetProductsOptions = {}): Promise<PaginatedProducts> {
+  const params = new URLSearchParams();
+  if (options.page) params.set('page', String(options.page));
+  if (options.limit) params.set('limit', String(options.limit));
+  if (options.search) params.set('search', options.search);
+  if (options.category) params.set('category', options.category);
+
+  const response = await fetch(`${SERVER_API_BASE_URL}/api/products?${params.toString()}`, {
+    cache: 'no-store',
+  });
   if (!response.ok) {
-    return [];
+    return EMPTY_RESULT;
   }
   return response.json();
 }
