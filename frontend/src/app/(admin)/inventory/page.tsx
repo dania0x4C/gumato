@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 
@@ -26,6 +26,32 @@ interface AdminProductOption {
   isActive: boolean;
 }
 
+interface PaginatedProducts {
+  items: AdminProduct[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+interface StockMovement {
+  id: string;
+  productName: string;
+  optionName: string | null;
+  reason: string;
+  quantityChange: number;
+  stockAfter: number;
+  orderId: string | null;
+  actorEmail: string | null;
+  createdAt: string;
+}
+
+const STOCK_MOVEMENT_REASON_LABELS: Record<string, string> = {
+  ORDER_SALE: '주문 판매',
+  ORDER_CANCELED_RESTORE: '주문 취소 복구',
+  ADMIN_ADJUSTMENT: '관리자 조정',
+};
+
 const EMPTY_FORM = {
   name: '',
   category: '',
@@ -41,8 +67,13 @@ const EMPTY_FORM = {
 
 const EMPTY_OPTION_FORM = { name: '', price: '', stock: '' };
 
+const PAGE_SIZE = 50;
+
 export default function InventoryPage(): JSX.Element {
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,20 +85,56 @@ export default function InventoryPage(): JSX.Element {
   const [optionError, setOptionError] = useState<string | null>(null);
   const [isSubmittingOption, setIsSubmittingOption] = useState(false);
 
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [isLoadingMovements, setIsLoadingMovements] = useState(false);
+  const [activePanel, setActivePanel] = useState<'options' | 'history'>('options');
+
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
-  const loadProducts = (searchTerm = search): void => {
+  const [linkSearch, setLinkSearch] = useState('');
+  const [linkOptions, setLinkOptions] = useState<AdminProduct[]>([]);
+
+  const loadLinkOptions = (searchTerm: string): void => {
+    // 상품 목록 테이블의 페이지네이션과 무관하게, 동일 상품 연결용으로 전체 카탈로그를
+    // 대상으로 독립적으로 검색합니다(테이블에 안 보이는 페이지의 상품도 연결 가능해야 함).
     apiClient
-      .get<AdminProduct[]>('/api/admin/products', { params: searchTerm ? { search: searchTerm } : {} })
-      .then((response) => setProducts(response.data));
+      .get<PaginatedProducts>('/api/admin/products', {
+        params: { limit: 50, page: 1, ...(searchTerm ? { search: searchTerm } : {}) },
+      })
+      .then((response) => setLinkOptions(response.data.items));
   };
 
   useEffect(() => {
+    const timer = setTimeout(() => loadLinkOptions(linkSearch), 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkSearch]);
+
+  const loadProducts = (searchTerm = search, targetPage = page): void => {
+    apiClient
+      .get<PaginatedProducts>('/api/admin/products', {
+        params: { limit: PAGE_SIZE, page: targetPage, ...(searchTerm ? { search: searchTerm } : {}) },
+      })
+      .then((response) => {
+        setProducts(response.data.items);
+        setTotal(response.data.total);
+        setTotalPages(response.data.totalPages);
+      });
+  };
+
+  useEffect(() => {
+    // 검색어가 바뀌면 1페이지부터 다시 봅니다.
+    setPage(1);
     // 입력할 때마다 바로 요청하지 않고, 타이핑이 잠시 멈춘 뒤에 검색합니다.
-    const timer = setTimeout(() => loadProducts(search), 300);
+    const timer = setTimeout(() => loadProducts(search, 1), 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
+
+  useEffect(() => {
+    loadProducts(search, page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
 
   const loadOptions = (productId: string): void => {
     apiClient
@@ -75,16 +142,27 @@ export default function InventoryPage(): JSX.Element {
       .then((response) => setOptions(response.data));
   };
 
+  const loadMovements = (productId: string): void => {
+    setIsLoadingMovements(true);
+    apiClient
+      .get<StockMovement[]>(`/api/admin/products/${productId}/stock-movements`)
+      .then((response) => setMovements(response.data))
+      .finally(() => setIsLoadingMovements(false));
+  };
+
   const handleToggleOptions = (productId: string): void => {
     if (expandedProductId === productId) {
       setExpandedProductId(null);
       setOptions([]);
+      setMovements([]);
       return;
     }
     setExpandedProductId(productId);
+    setActivePanel('options');
     setOptionForm(EMPTY_OPTION_FORM);
     setOptionError(null);
     loadOptions(productId);
+    loadMovements(productId);
   };
 
   const handleCreateOption = async (event: React.FormEvent): Promise<void> => {
@@ -172,7 +250,9 @@ export default function InventoryPage(): JSX.Element {
         linkFromProductId: form.linkFromProductId || undefined,
       });
       setForm(EMPTY_FORM);
+      setLinkSearch('');
       loadProducts();
+      loadLinkOptions('');
     } catch (err) {
       setError(getErrorMessage(err, '상품 등록에 실패했습니다.'));
     } finally {
@@ -185,6 +265,9 @@ export default function InventoryPage(): JSX.Element {
     try {
       await apiClient.patch(`/api/admin/products/${id}`, { stock });
       loadProducts();
+      if (expandedProductId === id) {
+        loadMovements(id);
+      }
     } catch (err) {
       setError(getErrorMessage(err, '재고 수정에 실패했습니다.'));
     }
@@ -289,13 +372,20 @@ export default function InventoryPage(): JSX.Element {
             동일 상품(선택) — 이름이 달라도 예전에 등록했던 같은 품목이면 골라주세요. 매출
             통계에서 하나로 합쳐서 보여드립니다.
           </label>
+          <input
+            type="search"
+            placeholder="상품명으로 검색해서 좁혀보세요"
+            value={linkSearch}
+            onChange={(event) => setLinkSearch(event.target.value)}
+            className="mb-2 w-full rounded border border-gray-300 px-3 py-2 text-sm"
+          />
           <select
             value={form.linkFromProductId}
             onChange={(event) => setForm({ ...form, linkFromProductId: event.target.value })}
             className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
           >
             <option value="">선택 안 함 (새로운 품목)</option>
-            {products.map((product) => (
+            {linkOptions.map((product) => (
               <option key={product.id} value={product.id}>
                 {product.name} {product.isActive ? '' : '(판매중지)'}
               </option>
@@ -343,161 +433,253 @@ export default function InventoryPage(): JSX.Element {
         </thead>
         <tbody>
           {products.map((product) => (
-            <tr
-              key={product.id}
-              className={`border-b border-gray-100 ${product.isActive ? '' : 'opacity-50'}`}
-            >
-              <td className="py-2">
-                {product.imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={product.imageUrl}
-                    alt={product.name}
-                    className="h-10 w-10 rounded object-cover"
+            <Fragment key={product.id}>
+              <tr
+                className={`border-b border-gray-100 ${product.isActive ? '' : 'opacity-50'}`}
+              >
+                <td className="py-2">
+                  {product.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={product.imageUrl}
+                      alt={product.name}
+                      className="h-10 w-10 rounded object-cover"
+                    />
+                  ) : (
+                    <div className="h-10 w-10 rounded bg-gray-100" />
+                  )}
+                </td>
+                <td>
+                  {product.name}
+                  {product.groupId && (
+                    <span className="ml-1 text-xs text-gray-400" title="다른 상품과 매출 통계가 합산됩니다">
+                      🔗
+                    </span>
+                  )}
+                </td>
+                <td>{product.category}</td>
+                <td>{product.price.toLocaleString()}원</td>
+                <td>{product.costPrice.toLocaleString()}원</td>
+                <td>
+                  <input
+                    type="number"
+                    min={0}
+                    defaultValue={product.stock}
+                    className="w-20 rounded border border-gray-300 px-2 py-1"
+                    onBlur={(event) => handleStockChange(product.id, Number(event.target.value))}
                   />
-                ) : (
-                  <div className="h-10 w-10 rounded bg-gray-100" />
-                )}
-              </td>
-              <td>
-                {product.name}
-                {product.groupId && (
-                  <span className="ml-1 text-xs text-gray-400" title="다른 상품과 매출 통계가 합산됩니다">
-                    🔗
+                </td>
+                <td>
+                  <span
+                    className={
+                      product.isActive
+                        ? 'rounded bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700'
+                        : 'rounded bg-gray-100 px-2 py-1 text-xs text-gray-500'
+                    }
+                  >
+                    {product.isActive ? '판매중' : '판매중지'}
                   </span>
-                )}
-              </td>
-              <td>{product.category}</td>
-              <td>{product.price.toLocaleString()}원</td>
-              <td>{product.costPrice.toLocaleString()}원</td>
-              <td>
-                <input
-                  type="number"
-                  min={0}
-                  defaultValue={product.stock}
-                  className="w-20 rounded border border-gray-300 px-2 py-1"
-                  onBlur={(event) => handleStockChange(product.id, Number(event.target.value))}
-                />
-              </td>
-              <td>
-                <span
-                  className={
-                    product.isActive
-                      ? 'rounded bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700'
-                      : 'rounded bg-gray-100 px-2 py-1 text-xs text-gray-500'
-                  }
-                >
-                  {product.isActive ? '판매중' : '판매중지'}
-                </span>
-              </td>
-              <td className="flex flex-col items-start gap-1">
-                <button
-                  type="button"
-                  onClick={() => handleActiveToggle(product.id, product.isActive)}
-                  className="text-xs text-red-500"
-                >
-                  {product.isActive ? '판매중지' : '판매재개'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleOptions(product.id)}
-                  className="text-xs text-brand-700"
-                >
-                  {expandedProductId === product.id ? '옵션 닫기' : '옵션 관리'}
-                </button>
-              </td>
-            </tr>
+                </td>
+                <td className="flex flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleActiveToggle(product.id, product.isActive)}
+                    className="text-xs text-red-500"
+                  >
+                    {product.isActive ? '판매중지' : '판매재개'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleOptions(product.id)}
+                    className="text-xs text-brand-700"
+                  >
+                    {expandedProductId === product.id ? '옵션 닫기' : '옵션 관리'}
+                  </button>
+                </td>
+              </tr>
+              {expandedProductId === product.id && (
+                <tr>
+                  <td colSpan={8} className="border-b border-gray-100 bg-gray-50 p-4">
+                    <div className="mb-3 flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setActivePanel('options')}
+                        className={`text-sm font-bold ${activePanel === 'options' ? 'text-brand-700' : 'text-gray-400'}`}
+                      >
+                        옵션 관리
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivePanel('history')}
+                        className={`text-sm font-bold ${activePanel === 'history' ? 'text-brand-700' : 'text-gray-400'}`}
+                      >
+                        재고 입출고 이력
+                      </button>
+                    </div>
+
+                    {activePanel === 'options' && (
+                      <>
+                        <div className="overflow-x-auto">
+                          <table className="mb-4 w-full text-left text-sm">
+                            <thead>
+                              <tr className="border-b border-gray-200 text-gray-500">
+                                <th className="py-1">옵션명</th>
+                                <th>가격</th>
+                                <th>재고</th>
+                                <th>상태</th>
+                                <th></th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {options.map((option) => (
+                                <tr
+                                  key={option.id}
+                                  className={`border-b border-gray-100 ${option.isActive ? '' : 'opacity-50'}`}
+                                >
+                                  <td className="py-1">{option.name}</td>
+                                  <td>{option.price.toLocaleString()}원</td>
+                                  <td>{option.stock}</td>
+                                  <td>{option.isActive ? '판매중' : '판매중지'}</td>
+                                  <td>
+                                    {option.isActive && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeactivateOption(option.id)}
+                                        className="text-xs text-red-500"
+                                      >
+                                        판매중지
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                              {options.length === 0 && (
+                                <tr>
+                                  <td colSpan={5} className="py-2 text-xs text-gray-400">
+                                    등록된 옵션이 없습니다. (옵션 없이도 기본 판매가로 주문할 수
+                                    있습니다)
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <form onSubmit={handleCreateOption} className="flex flex-wrap items-end gap-2">
+                          <input
+                            placeholder="옵션명 (예: 1kg, 10개입)"
+                            value={optionForm.name}
+                            onChange={(event) =>
+                              setOptionForm({ ...optionForm, name: event.target.value })
+                            }
+                            className="rounded border border-gray-300 px-3 py-2 text-sm"
+                            required
+                          />
+                          <input
+                            placeholder="가격"
+                            type="number"
+                            min={0}
+                            value={optionForm.price}
+                            onChange={(event) =>
+                              setOptionForm({ ...optionForm, price: event.target.value })
+                            }
+                            className="w-28 rounded border border-gray-300 px-3 py-2 text-sm"
+                            required
+                          />
+                          <input
+                            placeholder="재고"
+                            type="number"
+                            min={0}
+                            value={optionForm.stock}
+                            onChange={(event) =>
+                              setOptionForm({ ...optionForm, stock: event.target.value })
+                            }
+                            className="w-24 rounded border border-gray-300 px-3 py-2 text-sm"
+                            required
+                          />
+                          <button
+                            type="submit"
+                            disabled={isSubmittingOption}
+                            className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                          >
+                            {isSubmittingOption ? '등록 중...' : '옵션 추가'}
+                          </button>
+                        </form>
+                        {optionError && <p className="mt-2 text-sm text-red-500">{optionError}</p>}
+                      </>
+                    )}
+
+                    {activePanel === 'history' && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-gray-200 text-gray-500">
+                              <th className="py-1">일시</th>
+                              <th>구분</th>
+                              <th>옵션</th>
+                              <th>변동</th>
+                              <th>변동 후 재고</th>
+                              <th>처리자</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {movements.map((movement) => (
+                              <tr key={movement.id} className="border-b border-gray-100">
+                                <td className="py-1 text-xs text-gray-500">
+                                  {new Date(movement.createdAt).toLocaleString('ko-KR')}
+                                </td>
+                                <td>{STOCK_MOVEMENT_REASON_LABELS[movement.reason] ?? movement.reason}</td>
+                                <td>{movement.optionName ?? '-'}</td>
+                                <td className={movement.quantityChange >= 0 ? 'text-brand-700' : 'text-red-500'}>
+                                  {movement.quantityChange >= 0 ? '+' : ''}
+                                  {movement.quantityChange}
+                                </td>
+                                <td>{movement.stockAfter}</td>
+                                <td className="text-xs text-gray-500">{movement.actorEmail ?? '-'}</td>
+                              </tr>
+                            ))}
+                            {!isLoadingMovements && movements.length === 0 && (
+                              <tr>
+                                <td colSpan={6} className="py-2 text-xs text-gray-400">
+                                  재고 변동 이력이 없습니다.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>
       </div>
 
-      {expandedProductId && (
-        <div className="mt-6 rounded border border-gray-200 p-4">
-          <h2 className="mb-3 text-sm font-bold">
-            옵션 관리 - {products.find((product) => product.id === expandedProductId)?.name}
-          </h2>
-          <div className="overflow-x-auto">
-          <table className="mb-4 w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 text-gray-500">
-                <th className="py-1">옵션명</th>
-                <th>가격</th>
-                <th>재고</th>
-                <th>상태</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {options.map((option) => (
-                <tr
-                  key={option.id}
-                  className={`border-b border-gray-100 ${option.isActive ? '' : 'opacity-50'}`}
-                >
-                  <td className="py-1">{option.name}</td>
-                  <td>{option.price.toLocaleString()}원</td>
-                  <td>{option.stock}</td>
-                  <td>{option.isActive ? '판매중' : '판매중지'}</td>
-                  <td>
-                    {option.isActive && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeactivateOption(option.id)}
-                        className="text-xs text-red-500"
-                      >
-                        판매중지
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {options.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-2 text-xs text-gray-400">
-                    등록된 옵션이 없습니다. (옵션 없이도 기본 판매가로 주문할 수 있습니다)
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          </div>
+      {products.length === 0 && (
+        <p className="mt-4 text-sm text-gray-400">
+          {search ? `'${search}'에 대한 검색 결과가 없습니다.` : '등록된 상품이 없습니다.'}
+        </p>
+      )}
 
-          <form onSubmit={handleCreateOption} className="flex flex-wrap items-end gap-2">
-            <input
-              placeholder="옵션명 (예: 1kg, 10개입)"
-              value={optionForm.name}
-              onChange={(event) => setOptionForm({ ...optionForm, name: event.target.value })}
-              className="rounded border border-gray-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              placeholder="가격"
-              type="number"
-              min={0}
-              value={optionForm.price}
-              onChange={(event) => setOptionForm({ ...optionForm, price: event.target.value })}
-              className="w-28 rounded border border-gray-300 px-3 py-2 text-sm"
-              required
-            />
-            <input
-              placeholder="재고"
-              type="number"
-              min={0}
-              value={optionForm.stock}
-              onChange={(event) => setOptionForm({ ...optionForm, stock: event.target.value })}
-              className="w-24 rounded border border-gray-300 px-3 py-2 text-sm"
-              required
-            />
+      {totalPages > 1 && (
+        <nav className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="mr-2 text-xs text-gray-400">전체 {total.toLocaleString()}개</span>
+          {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
             <button
-              type="submit"
-              disabled={isSubmittingOption}
-              className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+              key={pageNumber}
+              type="button"
+              onClick={() => setPage(pageNumber)}
+              className={`rounded px-3 py-1 ${
+                pageNumber === page ? 'bg-brand-600 text-white' : 'border border-gray-300'
+              }`}
             >
-              {isSubmittingOption ? '등록 중...' : '옵션 추가'}
+              {pageNumber}
             </button>
-          </form>
-          {optionError && <p className="mt-2 text-sm text-red-500">{optionError}</p>}
-        </div>
+          ))}
+        </nav>
       )}
     </div>
   );
