@@ -126,7 +126,7 @@ export default function GuestOrderPage(): JSX.Element {
     return (
       <div>
         <p className="mb-4 text-gray-600">장바구니가 비어있습니다.</p>
-        <Link href="/products" className="text-brand-700 underline">
+        <Link href="/" className="text-brand-700 underline">
           상품 보러 가기
         </Link>
       </div>

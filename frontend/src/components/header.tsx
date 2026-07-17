@@ -37,7 +37,6 @@ export function Header(): JSX.Element {
           {APP_NAME}
         </Link>
         <nav className="flex items-center gap-4 text-sm">
-          <Link href="/products">상품</Link>
           <Link href={user ? '/my-page' : '/guest-order'}>
             장바구니{hasHydrated && itemCount > 0 ? ` (${itemCount})` : ''}
           </Link>

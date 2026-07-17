@@ -355,57 +355,74 @@ export default function MyPage(): JSX.Element {
         )}
       </section>
       <section>
-        <h2 className="mb-4 text-xl font-bold">주문 내역</h2>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-xl font-bold">최근 주문</h2>
+          <Link href="/order-history" className="text-sm text-brand-700 underline">
+            전체 주문내역 보기
+          </Link>
+        </div>
         {orderError && <p className="mb-2 text-sm text-red-500">{orderError}</p>}
-        <ul className="flex flex-col gap-2">
-          {orders.map((order) => (
-            <li key={order.id} className="rounded border border-gray-200 px-3 py-2 text-sm">
-              <div className="flex items-center justify-between">
-                <p className="font-medium">{getOrderStatusLabel(order.status)}</p>
-                {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
-                  <button
-                    type="button"
-                    onClick={() => handleCancelOrder(order.id)}
-                    className="text-xs text-red-500"
-                  >
-                    주문 취소
-                  </button>
+        {orders.length === 0 ? (
+          <p className="text-sm text-gray-500">주문 내역이 없습니다.</p>
+        ) : (
+          (() => {
+            const order = orders[0];
+            return (
+              <div className="rounded border border-gray-200 px-3 py-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <p className="font-medium">{getOrderStatusLabel(order.status)}</p>
+                  {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
+                    <button
+                      type="button"
+                      onClick={() => handleCancelOrder(order.id)}
+                      className="text-xs text-red-500"
+                    >
+                      주문 취소
+                    </button>
+                  )}
+                </div>
+                <ul className="mt-1 flex flex-col gap-0.5 text-xs text-gray-500">
+                  {order.items.map((item) => (
+                    <li key={`${item.productId}:${item.optionName ?? ''}`}>
+                      {item.productName}
+                      {item.optionName && ` (${item.optionName})`} x {item.quantity} -{' '}
+                      {(item.unitPrice * item.quantity).toLocaleString()}원
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-gray-400">
+                  상품 금액 {order.itemsAmount.toLocaleString()}원 + 배송비{' '}
+                  {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
+                </p>
+                <p className="font-medium text-gray-700">
+                  합계 {order.totalAmount.toLocaleString()}원
+                </p>
+                {order.status === 'CANCELED' && order.cancelReason && (
+                  <p className="text-xs text-gray-400">취소 사유: {order.cancelReason}</p>
+                )}
+                {order.trackingNumber && (
+                  <p className="text-xs text-gray-400">
+                    배송: {order.courier} {order.trackingNumber}
+                  </p>
+                )}
+                {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (
+                  <p className="text-xs text-amber-600">
+                    입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 (기한이
+                    지나면 자동 취소됩니다)
+                  </p>
+                )}
+                {orders.length > 1 && (
+                  <p className="mt-2 text-xs text-gray-400">
+                    이전 주문 {orders.length - 1}건 더 있음 —{' '}
+                    <Link href="/order-history" className="underline">
+                      전체 보기
+                    </Link>
+                  </p>
                 )}
               </div>
-              <ul className="mt-1 flex flex-col gap-0.5 text-xs text-gray-500">
-                {order.items.map((item) => (
-                  <li key={`${item.productId}:${item.optionName ?? ''}`}>
-                    {item.productName}
-                    {item.optionName && ` (${item.optionName})`} x {item.quantity} -{' '}
-                    {(item.unitPrice * item.quantity).toLocaleString()}원
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1 text-xs text-gray-400">
-                상품 금액 {order.itemsAmount.toLocaleString()}원 + 배송비{' '}
-                {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
-              </p>
-              <p className="font-medium text-gray-700">
-                합계 {order.totalAmount.toLocaleString()}원
-              </p>
-              {order.status === 'CANCELED' && order.cancelReason && (
-                <p className="text-xs text-gray-400">취소 사유: {order.cancelReason}</p>
-              )}
-              {order.trackingNumber && (
-                <p className="text-xs text-gray-400">
-                  배송: {order.courier} {order.trackingNumber}
-                </p>
-              )}
-              {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (
-                <p className="text-xs text-amber-600">
-                  입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 (기한이
-                  지나면 자동 취소됩니다)
-                </p>
-              )}
-            </li>
-          ))}
-          {orders.length === 0 && <p className="text-sm text-gray-500">주문 내역이 없습니다.</p>}
-        </ul>
+            );
+          })()
+        )}
       </section>
     </div>
   );

@@ -4,7 +4,6 @@ import { getProducts } from '@/lib/products';
 
 const STATIC_ROUTES = [
   '',
-  '/products',
   '/login',
   '/guest-order',
   '/guest-order-lookup',
