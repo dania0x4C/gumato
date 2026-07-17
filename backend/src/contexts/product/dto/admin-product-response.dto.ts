@@ -6,6 +6,7 @@ export interface AdminProductResponseDto {
   description: string;
   category: string;
   origin: string | null;
+  storageMethod: string | null;
   price: number;
   costPrice: number;
   stock: number;
@@ -21,6 +22,7 @@ export const toAdminProductResponseDto = (product: Product): AdminProductRespons
   description: product.description,
   category: product.category,
   origin: product.origin,
+  storageMethod: product.storageMethod,
   price: Number(product.price),
   costPrice: Number(product.costPrice),
   stock: product.stock,

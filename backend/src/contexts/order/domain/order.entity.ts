@@ -28,6 +28,13 @@ export class Order {
   @Column({ type: 'enum', enum: OrderStatus, default: OrderStatus.PENDING_PAYMENT })
   status: OrderStatus;
 
+  // 상품 금액 합계(배송비 제외)입니다. totalAmount = itemsAmount + shippingFee.
+  @Column({ type: 'decimal', precision: 10, scale: 0, default: 0 })
+  itemsAmount: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 0, default: 0 })
+  shippingFee: number;
+
   @Column({ type: 'decimal', precision: 10, scale: 0 })
   totalAmount: number;
 

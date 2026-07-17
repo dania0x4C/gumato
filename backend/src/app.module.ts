@@ -12,6 +12,7 @@ import { adminConfig } from './core/config/admin.config';
 import { orderConfig } from './core/config/order.config';
 import { storageConfig } from './core/config/storage.config';
 import { inventoryConfig } from './core/config/inventory.config';
+import { shippingConfig } from './core/config/shipping.config';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
@@ -33,6 +34,7 @@ import { HealthController } from './core/health/health.controller';
         orderConfig,
         storageConfig,
         inventoryConfig,
+        shippingConfig,
       ],
     }),
     ScheduleModule.forRoot(),

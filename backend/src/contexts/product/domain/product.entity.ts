@@ -26,6 +26,10 @@ export class Product {
   @Column({ type: 'varchar', nullable: true })
   origin: string | null;
 
+  // 신선식품 표시 정보(전자상거래법상 상품 정보 제공 고시)로, 예: "냉장보관", "실온보관", "냉동보관"
+  @Column({ type: 'varchar', nullable: true })
+  storageMethod: string | null;
+
   @Column({ type: 'decimal', precision: 10, scale: 0 })
   price: number;
 

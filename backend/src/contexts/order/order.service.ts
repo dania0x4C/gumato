@@ -59,7 +59,7 @@ export class OrderService {
         : [];
 
       const items: OrderItem[] = [];
-      let totalAmount = 0;
+      let itemsAmount = 0;
 
       for (const requested of dto.items) {
         const product = products.find((candidate) => candidate.id === requested.productId);
@@ -109,8 +109,14 @@ export class OrderService {
           quantity: requested.quantity,
         });
         items.push(item);
-        totalAmount += Number(unitPrice) * requested.quantity;
+        itemsAmount += Number(unitPrice) * requested.quantity;
       }
+
+      const shippingFeeAmount = this.configService.get<number>('shipping.fee') ?? 3000;
+      const freeShippingThreshold =
+        this.configService.get<number>('shipping.freeThreshold') ?? 30000;
+      const shippingFee = itemsAmount >= freeShippingThreshold ? 0 : shippingFeeAmount;
+      const totalAmount = itemsAmount + shippingFee;
 
       const paymentDueHours = this.configService.get<number>('order.paymentDueHours') ?? 24;
       const paymentDueAt = new Date(Date.now() + paymentDueHours * 60 * 60 * 1000);
@@ -119,6 +125,8 @@ export class OrderService {
         user: userId ? { id: userId } : null,
         orderNumber: generateOrderNumber(),
         status: OrderStatus.PENDING_PAYMENT,
+        itemsAmount,
+        shippingFee,
         totalAmount,
         recipientName: dto.recipientName,
         recipientPhone: dto.recipientPhone,

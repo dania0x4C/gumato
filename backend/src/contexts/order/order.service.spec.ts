@@ -361,6 +361,67 @@ describe('OrderService', () => {
     });
   });
 
+  describe('createOrder - 배송비', () => {
+    const buildManagerForProduct = (product: {
+      id: string;
+      isActive: boolean;
+      stock: number;
+      name: string;
+      price: number;
+    }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
+      createQueryBuilder: jest.fn().mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([product]),
+      }),
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+    });
+
+    beforeEach(() => {
+      configService.get.mockImplementation((key: unknown) => {
+        if (key === 'order.paymentDueHours') return 24;
+        if (key === 'shipping.fee') return 3000;
+        if (key === 'shipping.freeThreshold') return 30000;
+        return undefined;
+      });
+    });
+
+    it('상품 금액이 무료배송 기준보다 낮으면 배송비가 부과된다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 10000 };
+      const manager = buildManagerForProduct(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      const order = await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(Number(order.itemsAmount)).toBe(10000);
+      expect(Number(order.shippingFee)).toBe(3000);
+      expect(Number(order.totalAmount)).toBe(13000);
+    });
+
+    it('상품 금액이 무료배송 기준 이상이면 배송비가 0원이다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 10000 };
+      const manager = buildManagerForProduct(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      const order = await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 3 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(Number(order.itemsAmount)).toBe(30000);
+      expect(Number(order.shippingFee)).toBe(0);
+      expect(Number(order.totalAmount)).toBe(30000);
+    });
+  });
+
   describe('findByOrderNumberForGuest', () => {
     it('주문번호+연락처가 일치하는 비회원 주문을 찾아 반환한다', async () => {
       const guestOrder = buildOrder(OrderStatus.PENDING_PAYMENT, { user: null });

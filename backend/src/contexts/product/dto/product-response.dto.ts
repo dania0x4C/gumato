@@ -10,6 +10,7 @@ export interface ProductResponseDto {
   description: string;
   category: string;
   origin: string | null;
+  storageMethod: string | null;
   price: number;
   imageUrl: string | null;
   inStock: boolean;
@@ -26,6 +27,7 @@ export const toProductResponseDto = (
   description: product.description,
   category: product.category,
   origin: product.origin,
+  storageMethod: product.storageMethod,
   price: Number(product.price),
   imageUrl: product.imageUrl,
   inStock: product.stock > 0,
