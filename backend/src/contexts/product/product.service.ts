@@ -6,6 +6,7 @@ import { ProductOption } from './domain/product-option.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
+import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { CreateProductOptionDto } from './dto/create-product-option.dto';
 import { UpdateProductOptionDto } from './dto/update-product-option.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -49,8 +50,11 @@ export class ProductService {
     return { items, total };
   }
 
-  async findAllForAdmin(): Promise<Product[]> {
-    return this.productRepository.find({ order: { createdAt: 'DESC' } });
+  async findAllForAdmin(query: AdminProductQueryDto = {}): Promise<Product[]> {
+    const where: FindOptionsWhere<Product> | undefined = query.search
+      ? { name: Like(`%${query.search}%`) }
+      : undefined;
+    return this.productRepository.find({ where, order: { createdAt: 'DESC' } });
   }
 
   async findByIdOrFail(id: string): Promise<Product> {
@@ -70,7 +74,16 @@ export class ProductService {
   }
 
   async create(dto: CreateProductDto, actorEmail: string): Promise<Product> {
-    const product = this.productRepository.create(dto);
+    const { linkFromProductId, ...createFields } = dto;
+    // "동일 상품(예: 예전에 등록했던 같은 품목)"을 지정하면, 그 상품이 속한 그룹(이미
+    // 그룹이 있다면 그 그룹, 없다면 그 상품 자신)에 합류시켜 매출 집계에서 함께 묶입니다.
+    let groupId: string | null = null;
+    if (linkFromProductId) {
+      const linkedProduct = await this.findByIdOrFail(linkFromProductId);
+      groupId = linkedProduct.groupId ?? linkedProduct.id;
+    }
+
+    const product = this.productRepository.create({ ...createFields, groupId });
     const saved = await this.productRepository.save(product);
     await this.auditLogService.record('product.create', actorEmail, saved.id, { ...dto });
     return saved;

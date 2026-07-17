@@ -12,6 +12,7 @@ export interface AdminProductResponseDto {
   stock: number;
   imageUrl: string | null;
   isActive: boolean;
+  groupId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +29,7 @@ export const toAdminProductResponseDto = (product: Product): AdminProductRespons
   stock: product.stock,
   imageUrl: product.imageUrl,
   isActive: product.isActive,
+  groupId: product.groupId,
   createdAt: product.createdAt,
   updatedAt: product.updatedAt,
 });

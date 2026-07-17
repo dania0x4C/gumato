@@ -1,0 +1,214 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { Payment } from '../payment/domain/payment.entity';
+import { PaymentStatus } from '../payment/domain/payment-status.enum';
+import { OrderItem } from '../order/domain/order-item.entity';
+import { Product } from '../product/domain/product.entity';
+import { AnalyticsGranularity, RevenueQueryDto } from './dto/revenue-query.dto';
+import {
+  ProductGroupDetailDto,
+  ProductGroupRevenueDto,
+  ProductGroupSummaryDto,
+  RevenuePeriodDto,
+} from './dto/revenue-response.dto';
+
+interface RevenueRawRow {
+  period: string;
+  itemsRevenue: string | null;
+  shippingRevenue: string | null;
+  totalRevenue: string | null;
+  orderCount: string;
+}
+
+interface ProductGroupRawRow {
+  groupKey: string;
+  revenue: string | null;
+  quantitySold: string | null;
+  orderCount: string;
+}
+
+// "매출"은 실제로 입금이 확인된(payment.status = CONFIRMED) 결제 기준으로만 집계합니다.
+// 환불(REFUNDED)되면 이 조건에서 자동으로 빠지므로 별도 차감 로직이 필요 없습니다.
+@Injectable()
+export class AnalyticsService {
+  constructor(
+    @InjectRepository(Payment)
+    private readonly paymentRepository: Repository<Payment>,
+    @InjectRepository(OrderItem)
+    private readonly orderItemRepository: Repository<OrderItem>,
+    @InjectRepository(Product)
+    private readonly productRepository: Repository<Product>,
+  ) {}
+
+  private dateFormat(granularity: AnalyticsGranularity): string {
+    switch (granularity) {
+      case AnalyticsGranularity.YEAR:
+        return '%Y';
+      case AnalyticsGranularity.MONTH:
+        return '%Y-%m';
+      default:
+        return '%Y-%m-%d';
+    }
+  }
+
+  async getRevenueByPeriod(query: RevenueQueryDto): Promise<RevenuePeriodDto[]> {
+    const format = this.dateFormat(query.granularity);
+    const qb = this.paymentRepository
+      .createQueryBuilder('payment')
+      .innerJoin('payment.order', 'order')
+      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED });
+
+    if (query.from) {
+      qb.andWhere('payment.confirmedAt >= :from', { from: query.from });
+    }
+    if (query.to) {
+      qb.andWhere('payment.confirmedAt <= :to', { to: query.to });
+    }
+
+    const rows = await qb
+      .select(`DATE_FORMAT(payment.confirmedAt, '${format}')`, 'period')
+      .addSelect('SUM(order.itemsAmount)', 'itemsRevenue')
+      .addSelect('SUM(order.shippingFee)', 'shippingRevenue')
+      .addSelect('SUM(order.totalAmount)', 'totalRevenue')
+      .addSelect('COUNT(DISTINCT order.id)', 'orderCount')
+      .groupBy('period')
+      .orderBy('period', 'ASC')
+      .getRawMany<RevenueRawRow>();
+
+    return rows.map((row) => ({
+      period: row.period,
+      itemsRevenue: Number(row.itemsRevenue ?? 0),
+      shippingRevenue: Number(row.shippingRevenue ?? 0),
+      totalRevenue: Number(row.totalRevenue ?? 0),
+      orderCount: Number(row.orderCount ?? 0),
+    }));
+  }
+
+  async getProductRevenueRanking(): Promise<ProductGroupRevenueDto[]> {
+    const rows = await this.orderItemRepository
+      .createQueryBuilder('item')
+      .innerJoin('item.order', 'order')
+      .innerJoin('item.product', 'product')
+      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+      .select('COALESCE(product.groupId, product.id)', 'groupKey')
+      .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
+      .addSelect('SUM(item.quantity)', 'quantitySold')
+      .addSelect('COUNT(DISTINCT order.id)', 'orderCount')
+      .groupBy('groupKey')
+      .orderBy('revenue', 'DESC')
+      .getRawMany<ProductGroupRawRow>();
+
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const productsByGroup = await this.findProductsByGroupKeys(rows.map((row) => row.groupKey));
+
+    return rows.map((row) => ({
+      groupKey: row.groupKey,
+      revenue: Number(row.revenue ?? 0),
+      quantitySold: Number(row.quantitySold ?? 0),
+      orderCount: Number(row.orderCount ?? 0),
+      products: productsByGroup.get(row.groupKey) ?? [],
+    }));
+  }
+
+  async getProductGroupDetail(
+    groupKey: string,
+    query: RevenueQueryDto,
+  ): Promise<ProductGroupDetailDto> {
+    const productsByGroup = await this.findProductsByGroupKeys([groupKey]);
+    const products = productsByGroup.get(groupKey) ?? [];
+    const productIds = products.map((product) => product.id);
+
+    if (productIds.length === 0) {
+      return { groupKey, products: [], timeline: [], transactions: [] };
+    }
+
+    const format = this.dateFormat(query.granularity);
+    const timelineRows = await this.orderItemRepository
+      .createQueryBuilder('item')
+      .innerJoin('item.order', 'order')
+      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+      .andWhere('item.product_id IN (:...productIds)', { productIds })
+      .select(`DATE_FORMAT(payment.confirmedAt, '${format}')`, 'period')
+      .addSelect('SUM(item.unitPrice * item.quantity)', 'itemsRevenue')
+      .addSelect('0', 'shippingRevenue')
+      .addSelect('SUM(item.unitPrice * item.quantity)', 'totalRevenue')
+      .addSelect('COUNT(DISTINCT order.id)', 'orderCount')
+      .groupBy('period')
+      .orderBy('period', 'ASC')
+      .getRawMany<RevenueRawRow>();
+
+    const transactionRows = await this.orderItemRepository
+      .createQueryBuilder('item')
+      .innerJoin('item.order', 'order')
+      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+      .andWhere('item.product_id IN (:...productIds)', { productIds })
+      .select('order.id', 'orderId')
+      .addSelect('order.orderNumber', 'orderNumber')
+      .addSelect('item.productName', 'productName')
+      .addSelect('item.optionName', 'optionName')
+      .addSelect('item.unitPrice', 'unitPrice')
+      .addSelect('item.quantity', 'quantity')
+      .addSelect('payment.confirmedAt', 'confirmedAt')
+      .orderBy('payment.confirmedAt', 'DESC')
+      .limit(100)
+      .getRawMany<{
+        orderId: string;
+        orderNumber: string;
+        productName: string;
+        optionName: string | null;
+        unitPrice: string;
+        quantity: string;
+        confirmedAt: Date | null;
+      }>();
+
+    return {
+      groupKey,
+      products,
+      timeline: timelineRows.map((row) => ({
+        period: row.period,
+        itemsRevenue: Number(row.itemsRevenue ?? 0),
+        shippingRevenue: 0,
+        totalRevenue: Number(row.totalRevenue ?? 0),
+        orderCount: Number(row.orderCount ?? 0),
+      })),
+      transactions: transactionRows.map((row) => ({
+        orderId: row.orderId,
+        orderNumber: row.orderNumber,
+        productName: row.productName,
+        optionName: row.optionName,
+        unitPrice: Number(row.unitPrice),
+        quantity: Number(row.quantity),
+        confirmedAt: row.confirmedAt,
+      })),
+    };
+  }
+
+  // groupKey(= product.groupId ?? product.id) 하나에 묶인 모든 상품(활성+비활성)을 찾아
+  // groupKey -> 상품 요약 목록 맵으로 돌려줍니다.
+  private async findProductsByGroupKeys(
+    groupKeys: string[],
+  ): Promise<Map<string, ProductGroupSummaryDto[]>> {
+    const products = await this.productRepository.find({
+      where: [{ id: In(groupKeys) }, { groupId: In(groupKeys) }],
+    });
+
+    const map = new Map<string, ProductGroupSummaryDto[]>();
+    for (const product of products) {
+      const key = product.groupId ?? product.id;
+      const summary: ProductGroupSummaryDto = {
+        id: product.id,
+        name: product.name,
+        isActive: product.isActive,
+      };
+      map.set(key, [...(map.get(key) ?? []), summary]);
+    }
+    return map;
+  }
+}

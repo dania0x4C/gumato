@@ -20,6 +20,12 @@ export class CreateProductDto {
   @IsString()
   storageMethod?: string;
 
+  // 이름이 바뀌어 재등록하는 동일 품목이 있다면, 그 상품의 id를 지정해 매출 집계에서
+  // 하나로 묶습니다 (예: "양파" 비활성화 후 "햇양파"로 재등록).
+  @IsOptional()
+  @IsString()
+  linkFromProductId?: string;
+
   @IsNumber({}, { message: '판매가를 숫자로 입력해주세요.' })
   @Min(0, { message: '판매가는 0 이상이어야 합니다.' })
   price: number;

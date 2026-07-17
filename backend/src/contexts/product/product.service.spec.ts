@@ -81,6 +81,120 @@ describe('ProductService.findAllActive', () => {
   });
 });
 
+describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
+  let productRepository: jest.Mocked<
+    Pick<Repository<Product>, 'findOne' | 'find' | 'create' | 'save'>
+  >;
+  let productOptionRepository: jest.Mocked<
+    Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
+  >;
+  let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
+  let service: ProductService;
+
+  beforeEach(() => {
+    productRepository = {
+      findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation((value) => value),
+      save: jest
+        .fn()
+        .mockImplementation((value) => Promise.resolve({ id: 'new-product', ...value })),
+    };
+    productOptionRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(),
+      create: jest.fn().mockImplementation((value) => value),
+      save: jest.fn(),
+    };
+    auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
+    service = new ProductService(
+      productRepository as unknown as Repository<Product>,
+      productOptionRepository as unknown as Repository<ProductOption>,
+      auditLogService as unknown as AuditLogService,
+    );
+  });
+
+  it('검색어를 지정하면 상품명 LIKE 조건으로 조회한다', async () => {
+    await service.findAllForAdmin({ search: '양파' });
+
+    expect(productRepository.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { name: expect.anything() } }),
+    );
+  });
+
+  it('검색어가 없으면 전체 상품을 조회한다(비활성화된 상품 포함)', async () => {
+    await service.findAllForAdmin();
+
+    expect(productRepository.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: undefined }),
+    );
+  });
+
+  it('linkFromProductId 없이 등록하면 groupId가 null이다', async () => {
+    await service.create(
+      {
+        name: '당근',
+        description: '설명',
+        category: '채소',
+        origin: '국산',
+        price: 1000,
+        costPrice: 500,
+        stock: 10,
+      },
+      'admin@example.com',
+    );
+
+    expect(productRepository.save).toHaveBeenCalledWith(expect.objectContaining({ groupId: null }));
+  });
+
+  it('아직 그룹이 없는 상품을 연결하면 그 상품 자신의 id를 groupId로 쓴다', async () => {
+    productRepository.findOne.mockResolvedValue({ id: 'old-onion', groupId: null } as Product);
+
+    await service.create(
+      {
+        name: '햇양파',
+        description: '설명',
+        category: '채소',
+        origin: '국산',
+        price: 2000,
+        costPrice: 1000,
+        stock: 5,
+        linkFromProductId: 'old-onion',
+      },
+      'admin@example.com',
+    );
+
+    expect(productRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ groupId: 'old-onion' }),
+    );
+  });
+
+  it('이미 그룹이 있는 상품을 연결하면 그 그룹에 합류한다', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: 'mid-onion',
+      groupId: 'first-onion',
+    } as Product);
+
+    await service.create(
+      {
+        name: '가을양파',
+        description: '설명',
+        category: '채소',
+        origin: '국산',
+        price: 2000,
+        costPrice: 1000,
+        stock: 5,
+        linkFromProductId: 'mid-onion',
+      },
+      'admin@example.com',
+    );
+
+    expect(productRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ groupId: 'first-onion' }),
+    );
+  });
+});
+
 describe('ProductService - 상품 옵션', () => {
   let productRepository: jest.Mocked<Pick<Repository<Product>, 'findOne' | 'save'>>;
   let productOptionRepository: jest.Mocked<

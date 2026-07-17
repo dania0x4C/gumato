@@ -19,6 +19,7 @@ import { OrderModule } from './contexts/order/order.module';
 import { PaymentModule } from './contexts/payment/payment.module';
 import { ReviewModule } from './contexts/review/review.module';
 import { AuditLogModule } from './contexts/audit-log/audit-log.module';
+import { AnalyticsModule } from './contexts/analytics/analytics.module';
 import { HealthController } from './core/health/health.controller';
 
 @Module({
@@ -59,6 +60,7 @@ import { HealthController } from './core/health/health.controller';
     PaymentModule,
     ReviewModule,
     AuditLogModule,
+    AnalyticsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

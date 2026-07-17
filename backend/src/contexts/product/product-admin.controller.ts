@@ -1,7 +1,18 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ProductService } from './product.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { CreateProductOptionDto } from './dto/create-product-option.dto';
 import { UpdateProductOptionDto } from './dto/update-product-option.dto';
 import { CreateUploadUrlDto } from './dto/create-upload-url.dto';
@@ -40,8 +51,8 @@ export class ProductAdminController {
   }
 
   @Get()
-  async findAll(): Promise<AdminProductResponseDto[]> {
-    const products = await this.productService.findAllForAdmin();
+  async findAll(@Query() query: AdminProductQueryDto): Promise<AdminProductResponseDto[]> {
+    const products = await this.productService.findAllForAdmin(query);
     return products.map(toAdminProductResponseDto);
   }
 
