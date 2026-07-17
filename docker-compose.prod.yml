@@ -1,0 +1,30 @@
+# 운영 환경에서 docker-compose.yml과 함께 사용합니다:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# caddy가 80/443을 받아 도메인 하나로 프론트(/)와 백엔드(/api/*)를 함께 서빙하고,
+# Let's Encrypt 인증서 발급·갱신을 자동으로 처리합니다. 저장소 루트에 DOMAIN 값을 담은
+# .env 파일이 있어야 합니다 (예: DOMAIN=example.com). docker compose는 이 파일을 자동으로
+# 읽습니다.
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: gumato-caddy
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: '${DOMAIN:?DOMAIN 환경변수를 저장소 루트 .env에 설정해주세요. 예 DOMAIN=example.com}'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:
