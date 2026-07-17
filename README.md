@@ -89,6 +89,10 @@ docker compose up -d --build
 - Backend API: http://localhost:3000
 - Health check: http://localhost:3000/api/health
 
+## 배포
+
+서버비 0원으로 배포하는 전체 절차(Oracle Cloud 무료 VM, 도메인 연결, HTTPS, GitHub Actions 자동 배포)는 [DEPLOYMENT.md](./DEPLOYMENT.md)를 참고하세요.
+
 ## 실제 배포 전 체크리스트
 
 코드는 모두 준비되어 있고, 아래는 실제 값/계약이 필요한 항목입니다.
@@ -101,16 +105,24 @@ docker compose up -d --build
 - [ ] PG 계약 (토스페이먼츠/카카오페이 등) 후 해당 Strategy 클래스를 실제 연동으로 교체
 - [ ] 결제대금예치(에스크로)/소비자피해보상보험/채무지급보증계약 중 하나에 가입하면 `NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true`로 변경하고 관련 문구를 실제 서비스명으로 수정
 - [ ] SMS/카카오톡 알림톡 API 키 발급 후 `NotificationService` 구현체 교체
-- [ ] S3 버킷 + 자격증명 (`AWS_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
+- [ ] 이미지 업로드용 스토리지 자격증명. 실제 AWS S3(`AWS_S3_BUCKET`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)를 쓰거나, 비용 없이 쓰려면 Oracle Cloud Object Storage나 Cloudflare R2처럼 S3 호환 스토리지 + `AWS_S3_ENDPOINT`
 - [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
 - [ ] 이용약관/개인정보처리방침의 "(입력 필요)" 표시 조항은 실제 서비스 내용에 맞게 채운 뒤 변호사·세무사 등 전문가 검토 필요 (템플릿 상태로는 게시 불가)
+
+## 알려진 이슈
+
+- **의존성 취약점**: `npm audit` 기준으로 백엔드(NestJS 생태계: lodash/multer/qs/tar 등)와 프론트엔드(Next.js)에 알려진 CVE가 있습니다. 다만 고치려면 각각 NestJS v10→v11, Next.js 14→16(메이저) 업그레이드가 필요하고, 실제 취약 코드 경로 상당수는 이 프로젝트의 사용 패턴상 도달하기 어렵습니다 (예: 이미지 업로드는 presigned URL로 브라우저가 스토리지에 직접 올려서 백엔드가 파일 바이너리를 처리하지 않으므로 multer/file-type/tar 관련 취약점은 사실상 도달 불가, postcss는 빌드 타임에만 실행). 그래서 지금 당장 무리하게 메이저 업그레이드를 강행하기보다는, 별도 세션에서 회귀 테스트와 함께 계획적으로 진행하는 것을 권장합니다. `npm audit`으로 최신 상태를 주기적으로 확인해주세요.
 
 ## 파일 구조
 
 ```text
 gumato/
 ├── docker-compose.yml            # MySQL, Redis, Backend, Frontend 컨테이너 관리 (헬스체크 포함)
+├── docker-compose.prod.yml       # 운영 전용 오버레이: Caddy 리버스 프록시 + 자동 HTTPS
+├── deploy/Caddyfile              # 도메인 하나로 프론트(/)·백엔드(/api/*) 라우팅
+├── DEPLOYMENT.md                 # 무료 서버(Oracle Cloud) 배포 + 도메인 연결 단계별 가이드
 ├── .github/workflows/ci.yml      # lint/단위테스트/빌드/e2e테스트/도커 이미지 푸시 CI/CD
+├── .github/workflows/deploy.yml  # 수동 트리거 시 SSH로 운영 서버에 재배포
 │
 ├── backend/                      # NestJS API 서버
 │   ├── src/
