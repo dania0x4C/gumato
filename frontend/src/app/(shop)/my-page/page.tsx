@@ -9,6 +9,9 @@ import { getErrorMessage } from '@/lib/error-message';
 import { openDaumPostcode } from '@/lib/daum-postcode';
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
+import type { BankAccount } from '@/lib/bank-account';
+import { DepositInfo } from '@/components/deposit-info';
+import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 
 interface OrderItemSummary {
   productId: string;
@@ -52,6 +55,10 @@ export default function MyPage(): JSX.Element {
   const [orderError, setOrderError] = useState<string | null>(null);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
+  const [depositInfo, setDepositInfo] = useState<{
+    bankAccount: BankAccount | null;
+    amount: number;
+  } | null>(null);
 
   const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const estimatedShippingFee = itemsTotal >= FREE_SHIPPING_THRESHOLD || itemsTotal === 0 ? 0 : SHIPPING_FEE;
@@ -85,7 +92,12 @@ export default function MyPage(): JSX.Element {
     if (isCheckingOut) {
       return;
     }
+    if (!agreedToPolicy) {
+      setMessage('환불정책(청약철회 제한 안내)에 동의해주세요.');
+      return;
+    }
     setMessage(null);
+    setDepositInfo(null);
     setIsCheckingOut(true);
     try {
       const shippingAddress = `[${zonecode}] ${baseAddress} ${detailAddress}`.trim();
@@ -99,7 +111,10 @@ export default function MyPage(): JSX.Element {
         recipientPhone,
         shippingAddress,
       });
-      await apiClient.post('/api/payments', { orderId: order.id, depositorName });
+      const { data: payment } = await apiClient.post('/api/payments', {
+        orderId: order.id,
+        depositorName,
+      });
       // 장바구니에 담을 때의 가격은 스냅샷이라, 그 사이 가격이 바뀌었다면 실제 결제금액과 다를 수 있습니다.
       const priceChanged = Number(order.totalAmount) !== total;
       clearCart();
@@ -109,9 +124,10 @@ export default function MyPage(): JSX.Element {
       setDetailAddress('');
       setMessage(
         priceChanged
-          ? `주문이 접수되었습니다. (실제 결제금액 ${Number(order.totalAmount).toLocaleString()}원 — 상품 가격 변동으로 장바구니에 표시된 금액과 달라졌습니다) 안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.`
-          : '주문이 접수되었습니다. 안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.',
+          ? `주문이 접수되었습니다. (실제 결제금액 ${Number(order.totalAmount).toLocaleString()}원 — 상품 가격 변동으로 장바구니에 표시된 금액과 달라졌습니다)`
+          : '주문이 접수되었습니다.',
       );
+      setDepositInfo({ bankAccount: payment.bankAccount ?? null, amount: Number(order.totalAmount) });
       loadOrders();
     } catch (err) {
       const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
@@ -320,6 +336,7 @@ export default function MyPage(): JSX.Element {
                   에 동의합니다.
                 </span>
               </label>
+              <PurchaseProtectionNotice />
               <button
                 type="submit"
                 disabled={isCheckingOut}
@@ -327,8 +344,13 @@ export default function MyPage(): JSX.Element {
               >
                 {isCheckingOut ? '처리 중...' : '주문하기'}
               </button>
-              {message && <p className="text-sm text-gray-600">{message}</p>}
             </form>
+          </div>
+        )}
+        {message && <p className="mt-4 text-sm text-gray-600">{message}</p>}
+        {depositInfo && (
+          <div className="mt-4">
+            <DepositInfo bankAccount={depositInfo.bankAccount} amount={depositInfo.amount} />
           </div>
         )}
       </section>

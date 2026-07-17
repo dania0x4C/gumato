@@ -7,6 +7,9 @@ import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { openDaumPostcode } from '@/lib/daum-postcode';
 import { SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
+import type { BankAccount } from '@/lib/bank-account';
+import { DepositInfo } from '@/components/deposit-info';
+import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 
 export default function GuestOrderPage(): JSX.Element {
   const items = useCartStore((state) => state.items);
@@ -24,6 +27,7 @@ export default function GuestOrderPage(): JSX.Element {
   const [completedOrder, setCompletedOrder] = useState<{
     orderNumber: string;
     totalAmount: number;
+    bankAccount: BankAccount | null;
   } | null>(null);
 
   const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -46,6 +50,10 @@ export default function GuestOrderPage(): JSX.Element {
     if (isSubmitting) {
       return;
     }
+    if (!agreedToPolicy) {
+      setError('환불정책(청약철회 제한 안내)에 동의해주세요.');
+      return;
+    }
     setError(null);
     setIsSubmitting(true);
     try {
@@ -60,13 +68,17 @@ export default function GuestOrderPage(): JSX.Element {
         recipientPhone,
         shippingAddress,
       });
-      await apiClient.post('/api/payments/guest', {
+      const { data: payment } = await apiClient.post('/api/payments/guest', {
         orderNumber: order.orderNumber,
         recipientPhone,
         depositorName,
       });
       clearCart();
-      setCompletedOrder({ orderNumber: order.orderNumber, totalAmount: Number(order.totalAmount) });
+      setCompletedOrder({
+        orderNumber: order.orderNumber,
+        totalAmount: Number(order.totalAmount),
+        bankAccount: payment.bankAccount ?? null,
+      });
     } catch (err) {
       const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
       const isStaleCartItem =
@@ -92,17 +104,17 @@ export default function GuestOrderPage(): JSX.Element {
         <p className="mb-6 rounded border border-gray-300 bg-gray-50 py-4 text-2xl font-bold tracking-wide">
           {completedOrder.orderNumber}
         </p>
-        <p className="mb-2 text-lg font-bold text-brand-700">
-          입금하실 금액 {completedOrder.totalAmount.toLocaleString()}원
-        </p>
         {priceChanged && (
           <p className="mb-2 text-xs text-amber-600">
             (상품 가격 변동으로 장바구니에 표시됐던 금액과 달라졌습니다)
           </p>
         )}
-        <p className="mb-6 text-sm text-gray-500">
-          안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.
-        </p>
+        <div className="mb-6">
+          <DepositInfo
+            bankAccount={completedOrder.bankAccount}
+            amount={completedOrder.totalAmount}
+          />
+        </div>
         <Link href="/guest-order-lookup" className="text-brand-700 underline">
           주문 조회하러 가기
         </Link>
@@ -247,6 +259,7 @@ export default function GuestOrderPage(): JSX.Element {
             에 동의합니다.
           </span>
         </label>
+        <PurchaseProtectionNotice />
         <button
           type="submit"
           disabled={isSubmitting}
