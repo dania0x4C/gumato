@@ -29,16 +29,27 @@ export default function AdminUsersPage(): JSX.Element {
     email: string,
     role: AdminUser['role'],
   ): Promise<void> => {
-    const confirmMessage =
-      role === 'ADMIN'
-        ? `${email} 계정에 관리자 권한을 부여하시겠습니까?`
-        : `${email} 계정의 관리자 권한을 해제하시겠습니까?`;
-    if (!window.confirm(confirmMessage)) {
-      return;
+    let currentPassword: string | undefined;
+
+    if (role === 'ADMIN') {
+      // 관리자 권한 부여는 되돌리기 번거로운 민감한 작업이라, 본인 비밀번호를 다시
+      // 확인받습니다. 자리를 비운 세션이 도용되어도 비밀번호 없이는 권한을 늘릴 수 없습니다.
+      const password = window.prompt(
+        `${email} 계정에 관리자 권한을 부여합니다.\n본인 확인을 위해 비밀번호를 입력해주세요.`,
+      );
+      if (!password) {
+        return;
+      }
+      currentPassword = password;
+    } else {
+      if (!window.confirm(`${email} 계정의 관리자 권한을 해제하시겠습니까?`)) {
+        return;
+      }
     }
+
     setError(null);
     try {
-      await apiClient.patch(`/api/admin/users/${id}/role`, { role });
+      await apiClient.patch(`/api/admin/users/${id}/role`, { role, currentPassword });
       loadUsers();
     } catch (err) {
       setError(getErrorMessage(err, '권한 변경에 실패했습니다.'));

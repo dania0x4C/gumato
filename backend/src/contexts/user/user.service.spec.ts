@@ -1,9 +1,20 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
+import * as bcrypt from 'bcrypt';
 import { UserService } from './user.service';
 import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
+
+jest.mock('bcrypt', () => {
+  const actual = jest.requireActual('bcrypt');
+  return { ...actual, compare: jest.fn(actual.compare) };
+});
 
 describe('UserService', () => {
   let userRepository: jest.Mocked<Pick<Repository<User>, 'findOne' | 'find' | 'create' | 'save'>>;
@@ -51,20 +62,82 @@ describe('UserService', () => {
       userRepository.findOne.mockResolvedValue(null);
 
       await expect(
-        service.updateRole('missing-user', UserRole.ADMIN, 'admin@example.com'),
+        service.updateRole('missing-user', UserRole.ADMIN, 'admin@example.com', 'admin-1'),
       ).rejects.toThrow(NotFoundException);
       expect(auditLogService.record).not.toHaveBeenCalled();
     });
 
-    it('권한을 변경하고 이전/이후 권한을 감사로그에 남긴다', async () => {
-      const user = {
+    it('CUSTOMER로 변경(권한 회수)할 때는 비밀번호가 없어도 처리된다', async () => {
+      const user = { id: 'user-1', email: 'admin@example.com', role: UserRole.ADMIN } as User;
+      userRepository.findOne.mockResolvedValue(user);
+
+      const result = await service.updateRole(
+        'user-1',
+        UserRole.CUSTOMER,
+        'actor@example.com',
+        'admin-1',
+      );
+
+      expect(result.role).toBe(UserRole.CUSTOMER);
+    });
+
+    it('ADMIN으로 변경할 때 비밀번호가 없으면 거부한다', async () => {
+      const user = { id: 'user-1', email: 'customer@example.com', role: UserRole.CUSTOMER } as User;
+      userRepository.findOne.mockResolvedValue(user);
+
+      await expect(
+        service.updateRole('user-1', UserRole.ADMIN, 'admin@example.com', 'admin-1'),
+      ).rejects.toThrow(BadRequestException);
+      expect(auditLogService.record).not.toHaveBeenCalled();
+    });
+
+    it('ADMIN으로 변경할 때 비밀번호가 틀리면 거부한다', async () => {
+      const targetUser = {
         id: 'user-1',
         email: 'customer@example.com',
         role: UserRole.CUSTOMER,
       } as User;
-      userRepository.findOne.mockResolvedValue(user);
+      const actor = {
+        id: 'admin-1',
+        passwordHash: await bcrypt.hash('correct-password', 4),
+      } as User;
+      userRepository.findOne.mockImplementation(({ where }: { where: { id: string } }) =>
+        Promise.resolve(where.id === 'admin-1' ? actor : targetUser),
+      );
 
-      const result = await service.updateRole('user-1', UserRole.ADMIN, 'admin@example.com');
+      await expect(
+        service.updateRole(
+          'user-1',
+          UserRole.ADMIN,
+          'admin@example.com',
+          'admin-1',
+          'wrong-password',
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(auditLogService.record).not.toHaveBeenCalled();
+    });
+
+    it('ADMIN으로 변경할 때 본인 비밀번호가 맞으면 권한을 변경하고 감사로그를 남긴다', async () => {
+      const targetUser = {
+        id: 'user-1',
+        email: 'customer@example.com',
+        role: UserRole.CUSTOMER,
+      } as User;
+      const actor = {
+        id: 'admin-1',
+        passwordHash: await bcrypt.hash('correct-password', 4),
+      } as User;
+      userRepository.findOne.mockImplementation(({ where }: { where: { id: string } }) =>
+        Promise.resolve(where.id === 'admin-1' ? actor : targetUser),
+      );
+
+      const result = await service.updateRole(
+        'user-1',
+        UserRole.ADMIN,
+        'admin@example.com',
+        'admin-1',
+        'correct-password',
+      );
 
       expect(result.role).toBe(UserRole.ADMIN);
       expect(auditLogService.record).toHaveBeenCalledWith(

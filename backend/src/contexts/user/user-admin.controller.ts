@@ -39,7 +39,13 @@ export class UserAdminController {
       throw new BadRequestException('본인의 권한은 변경할 수 없습니다.');
     }
 
-    const user = await this.userService.updateRole(id, dto.role, currentUser.email);
+    const user = await this.userService.updateRole(
+      id,
+      dto.role,
+      currentUser.email,
+      currentUser.userId,
+      dto.currentPassword,
+    );
     return toAdminUserResponseDto(user);
   }
 }

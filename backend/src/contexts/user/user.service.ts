@@ -1,6 +1,13 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThan, Repository } from 'typeorm';
+import * as bcrypt from 'bcrypt';
 import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -36,10 +43,30 @@ export class UserService {
     return this.userRepository.find({ order: { createdAt: 'DESC' } });
   }
 
-  async updateRole(id: string, role: UserRole, actorEmail: string): Promise<User> {
+  async updateRole(
+    id: string,
+    role: UserRole,
+    actorEmail: string,
+    actorUserId: string,
+    currentPassword?: string,
+  ): Promise<User> {
     const user = await this.findById(id);
     if (!user) {
       throw new NotFoundException('사용자를 찾을 수 없습니다.');
+    }
+
+    // 관리자 권한을 새로 부여할 때는, 이 요청을 보낸 관리자 본인의 비밀번호를 다시
+    // 확인합니다. 자리를 비운 사이 세션이 도용되어도 비밀번호 없이는 관리자를 늘릴 수 없습니다.
+    if (role === UserRole.ADMIN) {
+      if (!currentPassword) {
+        throw new BadRequestException('관리자 권한을 부여하려면 비밀번호를 입력해주세요.');
+      }
+      const actor = await this.findById(actorUserId);
+      const isPasswordValid =
+        actor != null && (await bcrypt.compare(currentPassword, actor.passwordHash));
+      if (!isPasswordValid) {
+        throw new UnauthorizedException('비밀번호가 일치하지 않습니다.');
+      }
     }
 
     const previousRole = user.role;
