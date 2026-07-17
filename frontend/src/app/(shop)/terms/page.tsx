@@ -1,5 +1,6 @@
 import { LegalDisclaimer } from '@/components/legal-disclaimer';
 import { BUSINESS_INFO } from '@/lib/constants';
+import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 
 export default function TermsPage(): JSX.Element {
   return (
@@ -21,7 +22,8 @@ export default function TermsPage(): JSX.Element {
         </section>
         <section>
           <h2 className="mb-2 font-bold">제3조 (주문 및 결제)</h2>
-          <p>(입력 필요: 주문 절차, 결제수단, 결제 확정 시점 — 무통장입금 확인 기준 등)</p>
+          <p className="mb-2">(입력 필요: 주문 절차, 결제수단, 결제 확정 시점 — 무통장입금 확인 기준 등)</p>
+          <PurchaseProtectionNotice />
         </section>
         <section>
           <h2 className="mb-2 font-bold">제4조 (청약철회 및 환불)</h2>
@@ -40,6 +42,13 @@ export default function TermsPage(): JSX.Element {
         <section>
           <h2 className="mb-2 font-bold">제6조 (분쟁 해결)</h2>
           <p>(입력 필요: 관할 법원, 준거법 등)</p>
+        </section>
+        <section>
+          <h2 className="mb-2 font-bold">제7조 (미성년자의 회원가입)</h2>
+          <p>
+            만 14세 미만 아동은 법정대리인의 동의 없이 회원가입을 할 수 없습니다. 법정대리인은
+            아동의 개인정보 조회·정정·삭제를 회사에 요청할 수 있습니다.
+          </p>
         </section>
         <section>
           <h2 className="mb-2 font-bold">사업자 정보</h2>

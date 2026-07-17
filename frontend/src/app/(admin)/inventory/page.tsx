@@ -220,6 +220,7 @@ export default function InventoryPage(): JSX.Element {
           value={form.origin}
           onChange={(event) => setForm({ ...form, origin: event.target.value })}
           className="rounded border border-gray-300 px-3 py-2"
+          required
         />
         <input
           placeholder="보관방법 (예: 냉장보관)"

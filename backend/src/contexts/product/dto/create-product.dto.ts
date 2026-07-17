@@ -11,9 +11,10 @@ export class CreateProductDto {
   @IsString({ message: '카테고리를 입력해주세요.' })
   category: string;
 
-  @IsOptional()
-  @IsString()
-  origin?: string;
+  // 농수산물의 원산지 표시 등에 관한 법률상 필수 표시 항목이라 선택값으로 둘 수 없습니다.
+  @IsString({ message: '원산지를 입력해주세요. (농수산물 원산지 표시법상 필수 항목입니다)' })
+  @MinLength(1, { message: '원산지를 입력해주세요. (농수산물 원산지 표시법상 필수 항목입니다)' })
+  origin: string;
 
   @IsOptional()
   @IsString()

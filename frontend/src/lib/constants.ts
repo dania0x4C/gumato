@@ -36,3 +36,10 @@ export const BUSINESS_INFO = {
   // 전자상거래법상 필수 고지사항인 "재화의 공급방법 및 공급시기"에 해당합니다.
   deliveryLeadTime: process.env.NEXT_PUBLIC_DELIVERY_LEAD_TIME ?? '입금 확인 후 영업일 기준 (입력 필요)일 이내 발송',
 };
+
+// 전자상거래법 제24조(소비자피해보상보험계약 등의 체결): 선지급식 결제(무통장입금)를
+// 받으면서 결제대금예치(에스크로)·소비자피해보상보험·채무지급보증계약 중 어느 것도
+// 체결하지 않았다면, 그 사실을 소비자에게 결제 전에 고지해야 합니다. 실제로 위 서비스에
+// 가입하게 되면 NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true로 바꾸고 안내 문구도 서비스명에
+// 맞게 수정해주세요.
+export const HAS_PURCHASE_PROTECTION = process.env.NEXT_PUBLIC_HAS_PURCHASE_PROTECTION === 'true';
