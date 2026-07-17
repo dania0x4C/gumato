@@ -33,6 +33,12 @@ export function AdminSidebar(): JSX.Element {
             </Link>
           );
         })}
+        <Link
+          href="/"
+          className="whitespace-nowrap rounded px-3 py-2 text-sm text-gray-400 hover:bg-gray-50 md:mt-4 md:border-t md:border-gray-200 md:pt-4"
+        >
+          쇼핑몰로 돌아가기
+        </Link>
       </nav>
     </aside>
   );

@@ -15,6 +15,7 @@ interface AdminProduct {
   stock: number;
   imageUrl: string | null;
   isActive: boolean;
+  groupId: string | null;
 }
 
 interface AdminProductOption {
@@ -35,6 +36,7 @@ const EMPTY_FORM = {
   costPrice: '',
   stock: '',
   imageUrl: '',
+  linkFromProductId: '',
 };
 
 const EMPTY_OPTION_FORM = { name: '', price: '', stock: '' };
@@ -44,6 +46,7 @@ export default function InventoryPage(): JSX.Element {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [search, setSearch] = useState('');
 
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
   const [options, setOptions] = useState<AdminProductOption[]>([]);
@@ -53,11 +56,18 @@ export default function InventoryPage(): JSX.Element {
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
-  const loadProducts = (): void => {
-    apiClient.get<AdminProduct[]>('/api/admin/products').then((response) => setProducts(response.data));
+  const loadProducts = (searchTerm = search): void => {
+    apiClient
+      .get<AdminProduct[]>('/api/admin/products', { params: searchTerm ? { search: searchTerm } : {} })
+      .then((response) => setProducts(response.data));
   };
 
-  useEffect(loadProducts, []);
+  useEffect(() => {
+    // 입력할 때마다 바로 요청하지 않고, 타이핑이 잠시 멈춘 뒤에 검색합니다.
+    const timer = setTimeout(() => loadProducts(search), 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
   const loadOptions = (productId: string): void => {
     apiClient
@@ -159,6 +169,7 @@ export default function InventoryPage(): JSX.Element {
         costPrice: Number(form.costPrice),
         stock: Number(form.stock),
         imageUrl: form.imageUrl || undefined,
+        linkFromProductId: form.linkFromProductId || undefined,
       });
       setForm(EMPTY_FORM);
       loadProducts();
@@ -209,7 +220,7 @@ export default function InventoryPage(): JSX.Element {
           required
         />
         <input
-          placeholder="카테고리"
+          placeholder="카테고리 (예: 과일, 채소, 쌀/잡곡)"
           value={form.category}
           onChange={(event) => setForm({ ...form, category: event.target.value })}
           className="rounded border border-gray-300 px-3 py-2"
@@ -273,6 +284,24 @@ export default function InventoryPage(): JSX.Element {
             />
           </label>
         </div>
+        <div className="col-span-2 md:col-span-3">
+          <label className="mb-1 block text-xs text-gray-500">
+            동일 상품(선택) — 이름이 달라도 예전에 등록했던 같은 품목이면 골라주세요. 매출
+            통계에서 하나로 합쳐서 보여드립니다.
+          </label>
+          <select
+            value={form.linkFromProductId}
+            onChange={(event) => setForm({ ...form, linkFromProductId: event.target.value })}
+            className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
+          >
+            <option value="">선택 안 함 (새로운 품목)</option>
+            {products.map((product) => (
+              <option key={product.id} value={product.id}>
+                {product.name} {product.isActive ? '' : '(판매중지)'}
+              </option>
+            ))}
+          </select>
+        </div>
         <input
           placeholder="설명"
           value={form.description}
@@ -289,6 +318,14 @@ export default function InventoryPage(): JSX.Element {
         </button>
       </form>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+
+      <input
+        type="search"
+        placeholder="상품명으로 검색"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        className="mb-4 w-full max-w-xs rounded border border-gray-300 px-3 py-2 text-sm"
+      />
 
       <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -322,7 +359,14 @@ export default function InventoryPage(): JSX.Element {
                   <div className="h-10 w-10 rounded bg-gray-100" />
                 )}
               </td>
-              <td>{product.name}</td>
+              <td>
+                {product.name}
+                {product.groupId && (
+                  <span className="ml-1 text-xs text-gray-400" title="다른 상품과 매출 통계가 합산됩니다">
+                    🔗
+                  </span>
+                )}
+              </td>
               <td>{product.category}</td>
               <td>{product.price.toLocaleString()}원</td>
               <td>{product.costPrice.toLocaleString()}원</td>

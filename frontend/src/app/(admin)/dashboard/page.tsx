@@ -14,11 +14,64 @@ interface AdminProduct {
   stock: number;
 }
 
+interface RevenuePeriod {
+  period: string;
+  itemsRevenue: number;
+  shippingRevenue: number;
+  totalRevenue: number;
+  orderCount: number;
+}
+
+interface ProductGroupSummary {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+interface ProductGroupRevenue {
+  groupKey: string;
+  revenue: number;
+  quantitySold: number;
+  orderCount: number;
+  products: ProductGroupSummary[];
+}
+
+interface ProductGroupTransaction {
+  orderId: string;
+  orderNumber: string;
+  productName: string;
+  optionName: string | null;
+  unitPrice: number;
+  quantity: number;
+  confirmedAt: string | null;
+}
+
+interface ProductGroupDetail {
+  groupKey: string;
+  products: ProductGroupSummary[];
+  timeline: RevenuePeriod[];
+  transactions: ProductGroupTransaction[];
+}
+
+type Granularity = 'day' | 'month' | 'year';
+type ExpandedCard = 'orders' | 'revenue' | 'products' | 'lowStock' | null;
+
 const LOW_STOCK_THRESHOLD = 5;
+const GRANULARITY_LABELS: Record<Granularity, string> = { day: '일별', month: '월별', year: '연도별' };
 
 export default function DashboardPage(): JSX.Element {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [expandedCard, setExpandedCard] = useState<ExpandedCard>(null);
+
+  const [granularity, setGranularity] = useState<Granularity>('day');
+  const [revenue, setRevenue] = useState<RevenuePeriod[]>([]);
+  const [isLoadingRevenue, setIsLoadingRevenue] = useState(false);
+
+  const [productRanking, setProductRanking] = useState<ProductGroupRevenue[]>([]);
+  const [isLoadingRanking, setIsLoadingRanking] = useState(false);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
+  const [groupDetail, setGroupDetail] = useState<ProductGroupDetail | null>(null);
 
   useEffect(() => {
     apiClient.get<AdminOrder[]>('/api/admin/orders').then((response) => setOrders(response.data));
@@ -27,29 +80,276 @@ export default function DashboardPage(): JSX.Element {
       .then((response) => setProducts(response.data));
   }, []);
 
-  const revenue = orders
+  useEffect(() => {
+    if (expandedCard !== 'revenue') {
+      return;
+    }
+    setIsLoadingRevenue(true);
+    apiClient
+      .get<RevenuePeriod[]>('/api/admin/analytics/revenue', { params: { granularity } })
+      .then((response) => setRevenue(response.data))
+      .finally(() => setIsLoadingRevenue(false));
+  }, [expandedCard, granularity]);
+
+  useEffect(() => {
+    if (expandedCard !== 'products') {
+      return;
+    }
+    setIsLoadingRanking(true);
+    apiClient
+      .get<ProductGroupRevenue[]>('/api/admin/analytics/products')
+      .then((response) => setProductRanking(response.data))
+      .finally(() => setIsLoadingRanking(false));
+  }, [expandedCard]);
+
+  useEffect(() => {
+    if (!selectedGroupKey) {
+      setGroupDetail(null);
+      return;
+    }
+    apiClient
+      .get<ProductGroupDetail>(`/api/admin/analytics/products/${selectedGroupKey}`, {
+        params: { granularity },
+      })
+      .then((response) => setGroupDetail(response.data));
+  }, [selectedGroupKey, granularity]);
+
+  const revenueForStat = orders
     .filter((order) => order.status !== 'PENDING_PAYMENT' && order.status !== 'CANCELED')
     .reduce((sum, order) => sum + order.totalAmount, 0);
   const lowStockCount = products.filter((product) => product.stock <= LOW_STOCK_THRESHOLD).length;
+
+  const handleToggle = (card: ExpandedCard): void => {
+    setExpandedCard((current) => (current === card ? null : card));
+    setSelectedGroupKey(null);
+  };
 
   return (
     <div>
       <h1 className="mb-6 text-xl font-bold">대시보드</h1>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <StatCard label="전체 주문" value={`${orders.length}건`} />
-        <StatCard label="매출" value={`${revenue.toLocaleString()}원`} />
-        <StatCard label="등록 상품" value={`${products.length}개`} />
-        <StatCard label="재고 부족" value={`${lowStockCount}개`} />
+        <StatCard
+          label="전체 주문"
+          value={`${orders.length}건`}
+          isActive={expandedCard === 'orders'}
+          onClick={() => handleToggle('orders')}
+        />
+        <StatCard
+          label="매출"
+          value={`${revenueForStat.toLocaleString()}원`}
+          isActive={expandedCard === 'revenue'}
+          onClick={() => handleToggle('revenue')}
+        />
+        <StatCard
+          label="등록 상품"
+          value={`${products.length}개`}
+          isActive={expandedCard === 'products'}
+          onClick={() => handleToggle('products')}
+        />
+        <StatCard
+          label="재고 부족"
+          value={`${lowStockCount}개`}
+          isActive={expandedCard === 'lowStock'}
+          onClick={() => handleToggle('lowStock')}
+        />
       </div>
+
+      {expandedCard === 'orders' && (
+        <DetailPanel title="주문 상태별 건수">
+          <ul className="flex flex-col gap-1 text-sm">
+            {Object.entries(
+              orders.reduce<Record<string, number>>((acc, order) => {
+                acc[order.status] = (acc[order.status] ?? 0) + 1;
+                return acc;
+              }, {}),
+            ).map(([status, count]) => (
+              <li key={status} className="flex justify-between border-b border-gray-100 py-1">
+                <span>{status}</span>
+                <span>{count}건</span>
+              </li>
+            ))}
+          </ul>
+        </DetailPanel>
+      )}
+
+      {expandedCard === 'lowStock' && (
+        <DetailPanel title={`재고 ${LOW_STOCK_THRESHOLD}개 이하 상품`}>
+          <p className="text-sm text-gray-500">
+            상품/재고 관리 페이지에서 이름으로 검색해 재고를 바로 조정할 수 있습니다.
+          </p>
+        </DetailPanel>
+      )}
+
+      {expandedCard === 'revenue' && (
+        <DetailPanel title="기간별 매출">
+          <GranularityToggle value={granularity} onChange={setGranularity} />
+          {isLoadingRevenue ? (
+            <p className="mt-4 text-sm text-gray-400">불러오는 중...</p>
+          ) : (
+            <RevenueTable rows={revenue} />
+          )}
+        </DetailPanel>
+      )}
+
+      {expandedCard === 'products' && (
+        <DetailPanel title="상품별 매출 (매출 높은 순)">
+          {isLoadingRanking ? (
+            <p className="text-sm text-gray-400">불러오는 중...</p>
+          ) : (
+            <>
+              <ul className="flex flex-col gap-1 text-sm">
+                {productRanking.map((row) => (
+                  <li key={row.groupKey}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedGroupKey((current) =>
+                          current === row.groupKey ? null : row.groupKey,
+                        )
+                      }
+                      className={`flex w-full items-center justify-between rounded px-2 py-2 text-left hover:bg-gray-50 ${
+                        selectedGroupKey === row.groupKey ? 'bg-brand-50' : ''
+                      }`}
+                    >
+                      <span>
+                        {row.products.map((product) => product.name).join(' / ')}
+                        {row.products.some((product) => !product.isActive) && (
+                          <span className="ml-1 text-xs text-gray-400">(판매중지 이력 포함)</span>
+                        )}
+                        <span className="ml-1 text-xs text-gray-400">
+                          · {row.quantitySold}개 판매 · {row.orderCount}건
+                        </span>
+                      </span>
+                      <span className="font-medium">{row.revenue.toLocaleString()}원</span>
+                    </button>
+                    {selectedGroupKey === row.groupKey && groupDetail && (
+                      <div className="ml-2 mb-2 rounded border border-gray-200 p-3">
+                        <GranularityToggle value={granularity} onChange={setGranularity} />
+                        <RevenueTable rows={groupDetail.timeline} className="mt-3" />
+                        <p className="mb-1 mt-4 text-xs font-bold text-gray-500">
+                          최근 거래 내역
+                        </p>
+                        <ul className="flex flex-col gap-1 text-xs text-gray-600">
+                          {groupDetail.transactions.map((tx, index) => (
+                            <li
+                              key={`${tx.orderId}-${index}`}
+                              className="flex justify-between border-b border-gray-100 py-1"
+                            >
+                              <span>
+                                {tx.confirmedAt
+                                  ? new Date(tx.confirmedAt).toLocaleDateString('ko-KR')
+                                  : '-'}{' '}
+                                · {tx.productName}
+                                {tx.optionName ? ` (${tx.optionName})` : ''} · {tx.quantity}개
+                              </span>
+                              <span>{(tx.unitPrice * tx.quantity).toLocaleString()}원</span>
+                            </li>
+                          ))}
+                          {groupDetail.transactions.length === 0 && (
+                            <li className="py-1 text-gray-400">거래 내역이 없습니다.</li>
+                          )}
+                        </ul>
+                      </div>
+                    )}
+                  </li>
+                ))}
+                {productRanking.length === 0 && (
+                  <li className="text-gray-400">입금이 확인된 주문이 아직 없습니다.</li>
+                )}
+              </ul>
+            </>
+          )}
+        </DetailPanel>
+      )}
     </div>
   );
 }
 
-function StatCard({ label, value }: { label: string; value: string }): JSX.Element {
+function StatCard({
+  label,
+  value,
+  isActive,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  isActive: boolean;
+  onClick: () => void;
+}): JSX.Element {
   return (
-    <div className="rounded-lg border border-gray-200 p-4">
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-lg border p-4 text-left transition-colors ${
+        isActive ? 'border-brand-600 bg-brand-50' : 'border-gray-200 hover:bg-gray-50'
+      }`}
+    >
       <p className="text-xs text-gray-500">{label}</p>
       <p className="mt-1 text-lg font-bold">{value}</p>
+    </button>
+  );
+}
+
+function DetailPanel({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
+  return (
+    <div className="mt-4 rounded-lg border border-gray-200 p-4">
+      <h2 className="mb-3 text-sm font-bold text-gray-700">{title}</h2>
+      {children}
     </div>
+  );
+}
+
+function GranularityToggle({
+  value,
+  onChange,
+}: {
+  value: Granularity;
+  onChange: (value: Granularity) => void;
+}): JSX.Element {
+  return (
+    <div className="flex gap-1">
+      {(Object.keys(GRANULARITY_LABELS) as Granularity[]).map((key) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={`rounded px-3 py-1 text-xs ${
+            value === key ? 'bg-brand-600 text-white' : 'border border-gray-300 text-gray-600'
+          }`}
+        >
+          {GRANULARITY_LABELS[key]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function RevenueTable({ rows, className = '' }: { rows: RevenuePeriod[]; className?: string }): JSX.Element {
+  const maxRevenue = Math.max(1, ...rows.map((row) => row.totalRevenue));
+
+  if (rows.length === 0) {
+    return <p className={`text-sm text-gray-400 ${className}`}>해당 기간의 매출 데이터가 없습니다.</p>;
+  }
+
+  return (
+    <ul className={`flex flex-col gap-2 ${className}`}>
+      {rows.map((row) => (
+        <li key={row.period} className="text-sm">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="text-gray-600">{row.period}</span>
+            <span className="font-medium">
+              {row.totalRevenue.toLocaleString()}원{' '}
+              <span className="text-xs text-gray-400">({row.orderCount}건)</span>
+            </span>
+          </div>
+          <div className="h-2 w-full rounded bg-gray-100">
+            <div
+              className="h-2 rounded bg-brand-500"
+              style={{ width: `${(row.totalRevenue / maxRevenue) * 100}%` }}
+            />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
