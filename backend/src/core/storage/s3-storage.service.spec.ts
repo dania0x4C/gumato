@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { S3StorageService } from './s3-storage.service';
 
@@ -21,6 +22,7 @@ describe('S3StorageService', () => {
       'storage.accessKeyId': 'AKIA-TEST',
       'storage.secretAccessKey': 'secret',
       'storage.publicBaseUrl': '',
+      'storage.endpoint': '',
       ...overrides,
     };
     return { get: jest.fn().mockImplementation((key: string) => values[key]) };
@@ -70,5 +72,32 @@ describe('S3StorageService', () => {
     const result = await service.createUploadUrl('photo.png', 'image/png');
 
     expect(result.fileUrl).toBe(`https://cdn.gumato.kr/${result.key}`);
+  });
+
+  it('endpoint가 설정되면 Oracle/R2 같은 S3 호환 스토리지용으로 path-style 클라이언트를 만든다', async () => {
+    const configService = buildConfigService({
+      'storage.endpoint': 'https://ns.compat.objectstorage.ap-chuncheon-1.oraclecloud.com',
+    });
+    const service = new S3StorageService(configService as unknown as ConfigService);
+
+    await service.createUploadUrl('photo.png', 'image/png');
+
+    expect(S3Client).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpoint: 'https://ns.compat.objectstorage.ap-chuncheon-1.oraclecloud.com',
+        forcePathStyle: true,
+      }),
+    );
+  });
+
+  it('endpoint가 비어있으면 실제 AWS S3용 클라이언트를 만든다 (endpoint 옵션 없음)', async () => {
+    const configService = buildConfigService();
+    const service = new S3StorageService(configService as unknown as ConfigService);
+
+    await service.createUploadUrl('photo.png', 'image/png');
+
+    expect(S3Client).toHaveBeenCalledWith(
+      expect.not.objectContaining({ endpoint: expect.anything() }),
+    );
   });
 });

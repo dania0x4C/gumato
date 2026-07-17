@@ -17,10 +17,11 @@ export class S3StorageService implements StorageService {
     const region = this.configService.get<string>('storage.region');
     const accessKeyId = this.configService.get<string>('storage.accessKeyId');
     const secretAccessKey = this.configService.get<string>('storage.secretAccessKey');
+    const endpoint = this.configService.get<string>('storage.endpoint');
 
     if (!bucket || !accessKeyId || !secretAccessKey) {
       throw new ServiceUnavailableException(
-        '이미지 업로드 기능이 아직 설정되지 않았습니다. AWS S3 자격증명(.env)을 설정해주세요.',
+        '이미지 업로드 기능이 아직 설정되지 않았습니다. 스토리지 자격증명(.env)을 설정해주세요.',
       );
     }
 
@@ -29,7 +30,13 @@ export class S3StorageService implements StorageService {
     const extension = SAFE_EXTENSION_PATTERN.test(rawExtension) ? rawExtension.toLowerCase() : '';
     const key = `products/${randomUUID()}${extension ? `.${extension}` : ''}`;
 
-    const client = new S3Client({ region, credentials: { accessKeyId, secretAccessKey } });
+    // endpoint가 설정되면 Cloudflare R2 등 S3 호환 스토리지를 사용합니다.
+    // (R2는 계정 단위 egress 비용이 없어 실제 AWS S3보다 소규모 쇼핑몰에 유리합니다)
+    const client = new S3Client({
+      region,
+      credentials: { accessKeyId, secretAccessKey },
+      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+    });
     const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType });
     const uploadUrl = await getSignedUrl(client, command, { expiresIn: UPLOAD_URL_EXPIRY_SECONDS });
 
