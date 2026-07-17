@@ -7,6 +7,8 @@ import { OrderItem } from './domain/order-item.entity';
 import { OrderStatus } from './domain/order-status.enum';
 import { OrderStatusHistory } from './domain/order-status-history.entity';
 import { ProductOption } from '../product/domain/product-option.entity';
+import { StockMovementService } from '../product/stock-movement.service';
+import { StockMovementReason } from '../product/domain/stock-movement.entity';
 import { NotificationService } from '../../core/notification/notification.interface';
 
 describe('OrderService', () => {
@@ -29,6 +31,7 @@ describe('OrderService', () => {
   >;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
   let notificationService: jest.Mocked<NotificationService>;
+  let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
   let service: OrderService;
   // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
   // 테스트별로 지정합니다. 대부분 orderRepository.findOne에 넘긴 것과 같은 객체를 씁니다.
@@ -65,12 +68,14 @@ describe('OrderService', () => {
     orderRepository = { findOne: jest.fn(), find: jest.fn() };
     configService = { get: jest.fn().mockReturnValue(24) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
+    stockMovementService = { record: jest.fn().mockResolvedValue(undefined) };
 
     service = new OrderService(
       orderRepository as unknown as Repository<Order>,
       {} as unknown as Repository<OrderStatusHistory>,
       dataSource as unknown as DataSource,
       configService as unknown as ConfigService,
+      stockMovementService as unknown as StockMovementService,
       notificationService,
     );
   });
@@ -235,6 +240,17 @@ describe('OrderService', () => {
       expect(product.stock).toBe(10);
       expect(Number(order.totalAmount)).toBe(24000);
       expect(order.items[0].optionName).toBe('3kg');
+      expect(stockMovementService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: 'product-1',
+          productOptionId: 'option-1',
+          reason: StockMovementReason.ORDER_SALE,
+          quantityChange: -2,
+          stockAfter: 3,
+          orderId: order.id,
+        }),
+        expect.anything(),
+      );
     });
 
     it('옵션 재고가 부족하면 상품 재고와 무관하게 주문을 거부한다', async () => {
@@ -402,6 +418,18 @@ describe('OrderService', () => {
       await service.cancelOrderAsAdmin('order-1', '재고 복구 테스트', 'admin@example.com');
 
       expect(option.stock).toBe(5);
+      expect(stockMovementService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: 'product-1',
+          productOptionId: 'option-1',
+          reason: StockMovementReason.ORDER_CANCELED_RESTORE,
+          quantityChange: 2,
+          stockAfter: 5,
+          orderId: 'order-1',
+          actorEmail: 'admin@example.com',
+        }),
+        expect.anything(),
+      );
     });
   });
 

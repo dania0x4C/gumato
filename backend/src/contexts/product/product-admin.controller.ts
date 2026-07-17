@@ -20,6 +20,7 @@ import {
   AdminProductResponseDto,
   toAdminProductResponseDto,
 } from './dto/admin-product-response.dto';
+import { AdminPaginatedProductsResponseDto } from './dto/admin-paginated-products-response.dto';
 import {
   AdminProductOptionResponseDto,
   toAdminProductOptionResponseDto,
@@ -51,9 +52,17 @@ export class ProductAdminController {
   }
 
   @Get()
-  async findAll(@Query() query: AdminProductQueryDto): Promise<AdminProductResponseDto[]> {
-    const products = await this.productService.findAllForAdmin(query);
-    return products.map(toAdminProductResponseDto);
+  async findAll(@Query() query: AdminProductQueryDto): Promise<AdminPaginatedProductsResponseDto> {
+    const { items, total } = await this.productService.findAllForAdmin(query);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+    return {
+      items: items.map(toAdminProductResponseDto),
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
   }
 
   @Post()

@@ -3,6 +3,9 @@ export interface RevenuePeriodDto {
   itemsRevenue: number;
   shippingRevenue: number;
   totalRevenue: number;
+  // itemsRevenue - itemsCost. 배송비는 원가 개념이 없어 마진 계산에서 제외합니다.
+  itemsCost: number;
+  profit: number;
   orderCount: number;
 }
 
@@ -15,6 +18,8 @@ export interface ProductGroupSummaryDto {
 export interface ProductGroupRevenueDto {
   groupKey: string;
   revenue: number;
+  cost: number;
+  profit: number;
   quantitySold: number;
   orderCount: number;
   products: ProductGroupSummaryDto[];

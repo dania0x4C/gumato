@@ -24,6 +24,11 @@ export class ProductOption {
   @Column({ type: 'decimal', precision: 10, scale: 0 })
   price: number;
 
+  // 옵션마다 무게/수량이 달라 원가도 다를 수 있어 별도로 둡니다. 비워두면 상품의
+  // 기본 원가(product.costPrice)를 그대로 씁니다.
+  @Column({ type: 'decimal', precision: 10, scale: 0, nullable: true })
+  costPrice: number | null;
+
   @Column({ type: 'int', default: 0 })
   stock: number;
 

@@ -27,6 +27,7 @@ export interface AdminProductOptionResponseDto {
   id: string;
   name: string;
   price: number;
+  costPrice: number | null;
   stock: number;
   isActive: boolean;
   createdAt: Date;
@@ -38,6 +39,7 @@ export const toAdminProductOptionResponseDto = (
   id: option.id,
   name: option.name,
   price: Number(option.price),
+  costPrice: option.costPrice === null ? null : Number(option.costPrice),
   stock: option.stock,
   isActive: option.isActive,
   createdAt: option.createdAt,

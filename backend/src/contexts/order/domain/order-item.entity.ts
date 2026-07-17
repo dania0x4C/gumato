@@ -30,6 +30,10 @@ export class OrderItem {
   @Column({ type: 'decimal', precision: 10, scale: 0 })
   unitPrice: number;
 
+  // 나중에 원가가 바뀌어도 이 주문 시점의 마진을 정확히 계산할 수 있도록 스냅샷합니다.
+  @Column({ type: 'decimal', precision: 10, scale: 0, default: 0 })
+  unitCostPrice: number;
+
   @Column({ type: 'int' })
   quantity: number;
 }

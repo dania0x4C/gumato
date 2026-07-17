@@ -11,11 +11,13 @@ import { OrderAdminController } from './order-admin.controller';
 import { GuestOrderController } from './guest-order.controller';
 import { OrderExpirationTask } from './order-expiration.task';
 import { NotificationModule } from '../../core/notification/notification.module';
+import { ProductModule } from '../product/product.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Order, OrderItem, OrderStatusHistory, Product, ProductOption]),
     NotificationModule,
+    ProductModule,
   ],
   controllers: [OrderController, OrderAdminController, GuestOrderController],
   providers: [OrderService, OrderExpirationTask],

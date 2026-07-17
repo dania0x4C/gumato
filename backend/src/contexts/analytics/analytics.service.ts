@@ -21,9 +21,15 @@ interface RevenueRawRow {
   orderCount: string;
 }
 
+interface CostRawRow {
+  period: string;
+  cost: string | null;
+}
+
 interface ProductGroupRawRow {
   groupKey: string;
   revenue: string | null;
+  cost: string | null;
   quantitySold: string | null;
   orderCount: string;
 }
@@ -76,13 +82,49 @@ export class AnalyticsService {
       .orderBy('period', 'ASC')
       .getRawMany<RevenueRawRow>();
 
-    return rows.map((row) => ({
-      period: row.period,
-      itemsRevenue: Number(row.itemsRevenue ?? 0),
-      shippingRevenue: Number(row.shippingRevenue ?? 0),
-      totalRevenue: Number(row.totalRevenue ?? 0),
-      orderCount: Number(row.orderCount ?? 0),
-    }));
+    // order 테이블을 기준으로 집계한 위 쿼리에 order_items까지 조인하면 상품 개수만큼
+    // order 합계가 중복 집계되므로, 원가는 완전히 별도 쿼리로 구해서 기간별로 병합합니다.
+    const costByPeriod = await this.getCostByPeriod(format, query);
+
+    return rows.map((row) => {
+      const itemsRevenue = Number(row.itemsRevenue ?? 0);
+      const itemsCost = costByPeriod.get(row.period) ?? 0;
+      return {
+        period: row.period,
+        itemsRevenue,
+        shippingRevenue: Number(row.shippingRevenue ?? 0),
+        totalRevenue: Number(row.totalRevenue ?? 0),
+        itemsCost,
+        profit: itemsRevenue - itemsCost,
+        orderCount: Number(row.orderCount ?? 0),
+      };
+    });
+  }
+
+  private async getCostByPeriod(
+    format: string,
+    query: RevenueQueryDto,
+  ): Promise<Map<string, number>> {
+    const qb = this.orderItemRepository
+      .createQueryBuilder('item')
+      .innerJoin('item.order', 'order')
+      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED });
+
+    if (query.from) {
+      qb.andWhere('payment.confirmedAt >= :from', { from: query.from });
+    }
+    if (query.to) {
+      qb.andWhere('payment.confirmedAt <= :to', { to: query.to });
+    }
+
+    const rows = await qb
+      .select(`DATE_FORMAT(payment.confirmedAt, '${format}')`, 'period')
+      .addSelect('SUM(item.unitCostPrice * item.quantity)', 'cost')
+      .groupBy('period')
+      .getRawMany<CostRawRow>();
+
+    return new Map(rows.map((row) => [row.period, Number(row.cost ?? 0)]));
   }
 
   async getProductRevenueRanking(): Promise<ProductGroupRevenueDto[]> {
@@ -94,6 +136,7 @@ export class AnalyticsService {
       .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
       .select('COALESCE(product.groupId, product.id)', 'groupKey')
       .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
+      .addSelect('SUM(item.unitCostPrice * item.quantity)', 'cost')
       .addSelect('SUM(item.quantity)', 'quantitySold')
       .addSelect('COUNT(DISTINCT order.id)', 'orderCount')
       .groupBy('groupKey')
@@ -106,13 +149,19 @@ export class AnalyticsService {
 
     const productsByGroup = await this.findProductsByGroupKeys(rows.map((row) => row.groupKey));
 
-    return rows.map((row) => ({
-      groupKey: row.groupKey,
-      revenue: Number(row.revenue ?? 0),
-      quantitySold: Number(row.quantitySold ?? 0),
-      orderCount: Number(row.orderCount ?? 0),
-      products: productsByGroup.get(row.groupKey) ?? [],
-    }));
+    return rows.map((row) => {
+      const revenue = Number(row.revenue ?? 0);
+      const cost = Number(row.cost ?? 0);
+      return {
+        groupKey: row.groupKey,
+        revenue,
+        cost,
+        profit: revenue - cost,
+        quantitySold: Number(row.quantitySold ?? 0),
+        orderCount: Number(row.orderCount ?? 0),
+        products: productsByGroup.get(row.groupKey) ?? [],
+      };
+    });
   }
 
   async getProductGroupDetail(
@@ -138,10 +187,11 @@ export class AnalyticsService {
       .addSelect('SUM(item.unitPrice * item.quantity)', 'itemsRevenue')
       .addSelect('0', 'shippingRevenue')
       .addSelect('SUM(item.unitPrice * item.quantity)', 'totalRevenue')
+      .addSelect('SUM(item.unitCostPrice * item.quantity)', 'itemsCost')
       .addSelect('COUNT(DISTINCT order.id)', 'orderCount')
       .groupBy('period')
       .orderBy('period', 'ASC')
-      .getRawMany<RevenueRawRow>();
+      .getRawMany<RevenueRawRow & { itemsCost: string | null }>();
 
     const transactionRows = await this.orderItemRepository
       .createQueryBuilder('item')
@@ -171,13 +221,19 @@ export class AnalyticsService {
     return {
       groupKey,
       products,
-      timeline: timelineRows.map((row) => ({
-        period: row.period,
-        itemsRevenue: Number(row.itemsRevenue ?? 0),
-        shippingRevenue: 0,
-        totalRevenue: Number(row.totalRevenue ?? 0),
-        orderCount: Number(row.orderCount ?? 0),
-      })),
+      timeline: timelineRows.map((row) => {
+        const itemsRevenue = Number(row.itemsRevenue ?? 0);
+        const itemsCost = Number(row.itemsCost ?? 0);
+        return {
+          period: row.period,
+          itemsRevenue,
+          shippingRevenue: 0,
+          totalRevenue: Number(row.totalRevenue ?? 0),
+          itemsCost,
+          profit: itemsRevenue - itemsCost,
+          orderCount: Number(row.orderCount ?? 0),
+        };
+      }),
       transactions: transactionRows.map((row) => ({
         orderId: row.orderId,
         orderNumber: row.orderNumber,

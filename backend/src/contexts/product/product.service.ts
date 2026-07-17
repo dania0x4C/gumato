@@ -10,6 +10,8 @@ import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { CreateProductOptionDto } from './dto/create-product-option.dto';
 import { UpdateProductOptionDto } from './dto/update-product-option.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { StockMovementService } from './stock-movement.service';
+import { StockMovementReason } from './domain/stock-movement.entity';
 
 export interface PaginatedProducts {
   items: Product[];
@@ -24,6 +26,7 @@ export class ProductService {
     @InjectRepository(ProductOption)
     private readonly productOptionRepository: Repository<ProductOption>,
     private readonly auditLogService: AuditLogService,
+    private readonly stockMovementService: StockMovementService,
   ) {}
 
   async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
@@ -50,11 +53,21 @@ export class ProductService {
     return { items, total };
   }
 
-  async findAllForAdmin(query: AdminProductQueryDto = {}): Promise<Product[]> {
+  async findAllForAdmin(
+    query: AdminProductQueryDto = { page: 1, limit: 50 },
+  ): Promise<PaginatedProducts> {
     const where: FindOptionsWhere<Product> | undefined = query.search
       ? { name: Like(`%${query.search}%`) }
       : undefined;
-    return this.productRepository.find({ where, order: { createdAt: 'DESC' } });
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+    const [items, total] = await this.productRepository.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return { items, total };
   }
 
   async findByIdOrFail(id: string): Promise<Product> {
@@ -91,9 +104,23 @@ export class ProductService {
 
   async update(id: string, dto: UpdateProductDto, actorEmail: string): Promise<Product> {
     const product = await this.findByIdOrFail(id);
+    const stockBefore = product.stock;
     Object.assign(product, dto);
     const saved = await this.productRepository.save(product);
     await this.auditLogService.record('product.update', actorEmail, id, { ...dto });
+
+    // 관리자가 재고 수량을 직접 바꾼 경우에만 입출고 이력을 남깁니다 (그 외 필드만
+    // 바뀐 경우는 재고 변동이 없으므로 기록하지 않습니다).
+    if (dto.stock !== undefined && dto.stock !== stockBefore) {
+      await this.stockMovementService.record({
+        productId: id,
+        reason: StockMovementReason.ADMIN_ADJUSTMENT,
+        quantityChange: dto.stock - stockBefore,
+        stockAfter: dto.stock,
+        actorEmail,
+      });
+    }
+
     return saved;
   }
 
@@ -135,12 +162,25 @@ export class ProductService {
     actorEmail: string,
   ): Promise<ProductOption> {
     const option = await this.findOptionByIdOrFail(productId, optionId);
+    const stockBefore = option.stock;
     Object.assign(option, dto);
     const saved = await this.productOptionRepository.save(option);
     await this.auditLogService.record('product_option.update', actorEmail, optionId, {
       productId,
       ...dto,
     });
+
+    if (dto.stock !== undefined && dto.stock !== stockBefore) {
+      await this.stockMovementService.record({
+        productId,
+        productOptionId: optionId,
+        reason: StockMovementReason.ADMIN_ADJUSTMENT,
+        quantityChange: dto.stock - stockBefore,
+        stockAfter: dto.stock,
+        actorEmail,
+      });
+    }
+
     return saved;
   }
 

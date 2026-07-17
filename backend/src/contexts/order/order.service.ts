@@ -10,6 +10,8 @@ import { isValidOrderStatusTransition } from './domain/order-status-transitions'
 import { generateOrderNumber } from './domain/order-number.util';
 import { Product } from '../product/domain/product.entity';
 import { ProductOption } from '../product/domain/product-option.entity';
+import { RecordStockMovementInput, StockMovementService } from '../product/stock-movement.service';
+import { StockMovementReason } from '../product/domain/stock-movement.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
 import {
@@ -28,6 +30,7 @@ export class OrderService {
     private readonly orderStatusHistoryRepository: Repository<OrderStatusHistory>,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
+    private readonly stockMovementService: StockMovementService,
     @Inject(NOTIFICATION_SERVICE)
     private readonly notificationService: NotificationService,
   ) {}
@@ -59,6 +62,9 @@ export class OrderService {
         : [];
 
       const items: OrderItem[] = [];
+      // orderId는 주문이 저장된 뒤에야 확정되므로, 재고 이력은 일단 모아뒀다가
+      // 주문 저장 직후 한 트랜잭션 안에서 함께 기록합니다.
+      const pendingStockMovements: Omit<RecordStockMovementInput, 'orderId'>[] = [];
       let itemsAmount = 0;
 
       for (const requested of dto.items) {
@@ -99,13 +105,26 @@ export class OrderService {
           lowStockAlerts.push(`- ${label}: 남은 재고 ${stockHolder.stock}개`);
         }
 
+        pendingStockMovements.push({
+          productId: product.id,
+          productOptionId: option?.id ?? null,
+          reason: StockMovementReason.ORDER_SALE,
+          quantityChange: -requested.quantity,
+          stockAfter: stockHolder.stock,
+          actorEmail: null,
+        });
+
         const unitPrice = option ? option.price : product.price;
+        // 옵션에 원가가 따로 설정되어 있지 않으면 상품 기본 원가를 씁니다. 나중에 원가가
+        // 바뀌어도 이 주문 시점의 마진을 정확히 계산할 수 있도록 스냅샷해둡니다.
+        const unitCostPrice = option?.costPrice ?? product.costPrice;
         const item = manager.create(OrderItem, {
           product,
           productOption: option,
           productName: product.name,
           optionName: option ? option.name : null,
           unitPrice,
+          unitCostPrice,
           quantity: requested.quantity,
         });
         items.push(item);
@@ -146,6 +165,10 @@ export class OrderService {
           changedByEmail: null,
         }),
       );
+
+      for (const movement of pendingStockMovements) {
+        await this.stockMovementService.record({ ...movement, orderId: savedOrder.id }, manager);
+      }
 
       return savedOrder;
     });
@@ -323,7 +346,7 @@ export class OrderService {
         lockedOrder.items = await manager.find(OrderItem, {
           where: { order: { id: lockedOrder.id } },
         });
-        await this.restoreStock(manager, lockedOrder);
+        await this.restoreStock(manager, lockedOrder, changedByEmail);
         lockedOrder.canceledAt = new Date();
         lockedOrder.cancelReason = reason;
       }
@@ -359,7 +382,11 @@ export class OrderService {
     return this.dataSource.transaction(run);
   }
 
-  private async restoreStock(manager: EntityManager, order: Order): Promise<void> {
+  private async restoreStock(
+    manager: EntityManager,
+    order: Order,
+    changedByEmail: string,
+  ): Promise<void> {
     const productOnlyItems = order.items.filter((item) => !item.productOption);
     const optionItems = order.items.filter((item) => item.productOption);
 
@@ -378,6 +405,17 @@ export class OrderService {
         }
         product.stock += item.quantity;
         await manager.save(Product, product);
+        await this.stockMovementService.record(
+          {
+            productId: product.id,
+            reason: StockMovementReason.ORDER_CANCELED_RESTORE,
+            quantityChange: item.quantity,
+            stockAfter: product.stock,
+            orderId: order.id,
+            actorEmail: changedByEmail,
+          },
+          manager,
+        );
       }
     }
 
@@ -396,6 +434,18 @@ export class OrderService {
         }
         option.stock += item.quantity;
         await manager.save(ProductOption, option);
+        await this.stockMovementService.record(
+          {
+            productId: item.product.id,
+            productOptionId: option.id,
+            reason: StockMovementReason.ORDER_CANCELED_RESTORE,
+            quantityChange: item.quantity,
+            stockAfter: option.stock,
+            orderId: order.id,
+            actorEmail: changedByEmail,
+          },
+          manager,
+        );
       }
     }
   }

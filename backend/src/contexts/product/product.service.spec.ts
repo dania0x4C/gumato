@@ -4,6 +4,11 @@ import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { StockMovementService } from './stock-movement.service';
+
+const buildStockMovementService = (): jest.Mocked<Pick<StockMovementService, 'record'>> => ({
+  record: jest.fn().mockResolvedValue(undefined),
+});
 
 describe('ProductService.findAllActive', () => {
   let productRepository: jest.Mocked<
@@ -13,6 +18,7 @@ describe('ProductService.findAllActive', () => {
     Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
+  let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
   let service: ProductService;
 
   const buildQuery = (overrides: Partial<ProductQueryDto> = {}): ProductQueryDto =>
@@ -33,10 +39,12 @@ describe('ProductService.findAllActive', () => {
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'option-1', ...value })),
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
+    stockMovementService = buildStockMovementService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
+      stockMovementService as unknown as StockMovementService,
     );
   });
 
@@ -83,18 +91,20 @@ describe('ProductService.findAllActive', () => {
 
 describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
   let productRepository: jest.Mocked<
-    Pick<Repository<Product>, 'findOne' | 'find' | 'create' | 'save'>
+    Pick<Repository<Product>, 'findOne' | 'find' | 'findAndCount' | 'create' | 'save'>
   >;
   let productOptionRepository: jest.Mocked<
     Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
+  let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
   let service: ProductService;
 
   beforeEach(() => {
     productRepository = {
       findOne: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
       create: jest.fn().mockImplementation((value) => value),
       save: jest
         .fn()
@@ -107,25 +117,35 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
       save: jest.fn(),
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
+    stockMovementService = buildStockMovementService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
+      stockMovementService as unknown as StockMovementService,
     );
   });
 
   it('검색어를 지정하면 상품명 LIKE 조건으로 조회한다', async () => {
-    await service.findAllForAdmin({ search: '양파' });
+    await service.findAllForAdmin({ search: '양파', page: 1, limit: 50 });
 
-    expect(productRepository.find).toHaveBeenCalledWith(
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
       expect.objectContaining({ where: { name: expect.anything() } }),
+    );
+  });
+
+  it('페이지/개수에 맞춰 skip·take를 계산한다', async () => {
+    await service.findAllForAdmin({ page: 3, limit: 10 });
+
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 20, take: 10 }),
     );
   });
 
   it('검색어가 없으면 전체 상품을 조회한다(비활성화된 상품 포함)', async () => {
     await service.findAllForAdmin();
 
-    expect(productRepository.find).toHaveBeenCalledWith(
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
       expect.objectContaining({ where: undefined }),
     );
   });
@@ -193,6 +213,29 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
       expect.objectContaining({ groupId: 'first-onion' }),
     );
   });
+
+  it('재고 값을 바꿔 상품을 수정하면 관리자 조정 이력을 남긴다', async () => {
+    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 10 } as Product);
+
+    await service.update('product-1', { stock: 25 }, 'admin@example.com');
+
+    expect(stockMovementService.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productId: 'product-1',
+        quantityChange: 15,
+        stockAfter: 25,
+        actorEmail: 'admin@example.com',
+      }),
+    );
+  });
+
+  it('재고 외 필드만 바뀌면 재고 이력을 남기지 않는다', async () => {
+    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 10 } as Product);
+
+    await service.update('product-1', { description: '새 설명' }, 'admin@example.com');
+
+    expect(stockMovementService.record).not.toHaveBeenCalled();
+  });
 });
 
 describe('ProductService - 상품 옵션', () => {
@@ -201,6 +244,7 @@ describe('ProductService - 상품 옵션', () => {
     Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
+  let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
   let service: ProductService;
 
   beforeEach(() => {
@@ -215,10 +259,12 @@ describe('ProductService - 상품 옵션', () => {
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'option-1', ...value })),
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
+    stockMovementService = buildStockMovementService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
+      stockMovementService as unknown as StockMovementService,
     );
   });
 

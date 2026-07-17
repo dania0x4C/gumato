@@ -45,8 +45,8 @@ describe('AnalyticsService', () => {
   });
 
   describe('getRevenueByPeriod', () => {
-    it('DECIMAL 컬럼이 문자열로 와도 숫자로 변환하고, null 합계는 0으로 처리한다', async () => {
-      const qb = buildChainableQueryBuilder([
+    it('DECIMAL 컬럼이 문자열로 와도 숫자로 변환하고, null 합계는 0으로 처리하며 마진(profit)을 계산한다', async () => {
+      const revenueQb = buildChainableQueryBuilder([
         {
           period: '2026-07-01',
           itemsRevenue: '10000',
@@ -62,7 +62,9 @@ describe('AnalyticsService', () => {
           orderCount: '0',
         },
       ]);
-      paymentRepository.createQueryBuilder.mockReturnValue(qb as never);
+      paymentRepository.createQueryBuilder.mockReturnValue(revenueQb as never);
+      const costQb = buildChainableQueryBuilder([{ period: '2026-07-01', cost: '4000' }]);
+      orderItemRepository.createQueryBuilder.mockReturnValue(costQb as never);
 
       const result = await service.getRevenueByPeriod({
         granularity: AnalyticsGranularity.DAY,
@@ -74,6 +76,8 @@ describe('AnalyticsService', () => {
           itemsRevenue: 10000,
           shippingRevenue: 3000,
           totalRevenue: 13000,
+          itemsCost: 4000,
+          profit: 6000,
           orderCount: 2,
         },
         {
@@ -81,14 +85,18 @@ describe('AnalyticsService', () => {
           itemsRevenue: 0,
           shippingRevenue: 0,
           totalRevenue: 0,
+          itemsCost: 0,
+          profit: 0,
           orderCount: 0,
         },
       ]);
     });
 
     it('from/to가 주어지면 결제확인 시각 범위로 필터링한다', async () => {
-      const qb = buildChainableQueryBuilder([]);
-      paymentRepository.createQueryBuilder.mockReturnValue(qb as never);
+      const revenueQb = buildChainableQueryBuilder([]);
+      paymentRepository.createQueryBuilder.mockReturnValue(revenueQb as never);
+      const costQb = buildChainableQueryBuilder([]);
+      orderItemRepository.createQueryBuilder.mockReturnValue(costQb as never);
 
       await service.getRevenueByPeriod({
         granularity: AnalyticsGranularity.MONTH,
@@ -96,17 +104,25 @@ describe('AnalyticsService', () => {
         to: '2026-12-31',
       } as RevenueQueryDto);
 
-      expect(qb.andWhere).toHaveBeenCalledWith('payment.confirmedAt >= :from', {
+      expect(revenueQb.andWhere).toHaveBeenCalledWith('payment.confirmedAt >= :from', {
         from: '2026-01-01',
       });
-      expect(qb.andWhere).toHaveBeenCalledWith('payment.confirmedAt <= :to', { to: '2026-12-31' });
+      expect(revenueQb.andWhere).toHaveBeenCalledWith('payment.confirmedAt <= :to', {
+        to: '2026-12-31',
+      });
     });
   });
 
   describe('getProductRevenueRanking', () => {
-    it('groupId가 같은 상품들을 하나의 groupKey 아래 묶어서 반환한다', async () => {
+    it('groupId가 같은 상품들을 하나의 groupKey 아래 묶고, 매출-원가로 마진을 계산한다', async () => {
       const qb = buildChainableQueryBuilder([
-        { groupKey: 'product-a', revenue: '20000', quantitySold: '4', orderCount: '3' },
+        {
+          groupKey: 'product-a',
+          revenue: '20000',
+          cost: '8000',
+          quantitySold: '4',
+          orderCount: '3',
+        },
       ]);
       orderItemRepository.createQueryBuilder.mockReturnValue(qb as never);
       productRepository.find.mockResolvedValue([
@@ -120,6 +136,8 @@ describe('AnalyticsService', () => {
         {
           groupKey: 'product-a',
           revenue: 20000,
+          cost: 8000,
+          profit: 12000,
           quantitySold: 4,
           orderCount: 3,
           products: [
