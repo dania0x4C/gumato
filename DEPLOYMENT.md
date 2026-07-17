@@ -23,7 +23,7 @@ Oracle Cloud의 "Always Free"(기간 제한 없이 영구 무료) VM 한 대에 
 
 ### 1. Oracle Cloud 계정 생성
 1. https://www.oracle.com/cloud/free/ 에서 가입 (본인 확인용 카드 등록 필요 — Always Free 자원만 쓰면 과금되지 않습니다)
-2. 가입 시 선택한 **홈 리전(Home Region)**은 이후 변경이 어려우니, 한국에서 가깝고 Always Free 용량 여유가 있는 리전(도쿄/오사카 등)을 선택하는 걸 권장합니다.
+2. 가입 시 선택하는 **홈 리전(Home Region)**은 이후 변경이 사실상 불가능합니다. 한국 이용자 대상 서비스이므로 지연시간이 가장 짧은 **South Korea Central (Chuncheon, `ap-chuncheon-1`)**을 우선 선택하세요. Always Free ARM 자원은 리전별 실시간 여유에 따라 생성이 안 될 수 있는데, 이건 가입 이후 인스턴스 생성 단계에서 겪는 문제이니 일단 춘천으로 가입하고 아래 2번에서 재시도하며 대응하면 됩니다. (도쿄/오사카는 그다음으로 가까운 대안입니다.)
 
 ### 2. Always Free VM 인스턴스 생성
 1. 콘솔 → Compute → Instances → **Create Instance**
