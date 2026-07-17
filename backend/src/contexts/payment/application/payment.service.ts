@@ -7,6 +7,14 @@ import { PaymentStatus } from '../domain/payment-status.enum';
 import { Order } from '../../order/domain/order.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
+
+// 이 상태들은 아직 발송 전이라, 환불되면 자동으로 주문을 취소하고 재고를 복구해도 안전합니다.
+// 발송/배송완료 이후에는 실물 반품 확인이 필요한 영역이라 자동으로 건드리지 않습니다.
+const CANCELABLE_ON_REFUND: OrderStatus[] = [
+  OrderStatus.PENDING_PAYMENT,
+  OrderStatus.PAID,
+  OrderStatus.PREPARING,
+];
 import { PAYMENT_STRATEGIES, PaymentStrategy } from '../domain/payment-strategy.interface';
 import { InitiatePaymentDto } from '../dto/initiate-payment.dto';
 import { GuestInitiatePaymentDto } from '../dto/guest-initiate-payment.dto';
@@ -102,6 +110,17 @@ export class PaymentService {
       reason,
       amount: Number(payment.amount),
     });
+
+    // 아직 발송 전인 주문이 환불되면, 그대로 두면 매출/재고가 계속 잘못된 채로 남으므로
+    // 기존 취소 로직(재고 복구 포함)을 그대로 재사용해 주문도 함께 취소합니다.
+    if (CANCELABLE_ON_REFUND.includes(payment.order.status)) {
+      await this.orderService.cancelOrderAsAdmin(
+        payment.order.id,
+        '결제 환불로 인한 자동 취소',
+        actorEmail,
+      );
+    }
+
     return refunded;
   }
 

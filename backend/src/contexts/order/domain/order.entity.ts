@@ -64,6 +64,12 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   paymentDueAt: Date | null;
 
+  @Column({ type: 'timestamp', nullable: true })
+  shippedAt: Date | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  deliveredAt: Date | null;
+
   @OneToMany(() => OrderItem, (item) => item.order, { cascade: true, eager: true })
   items: OrderItem[];
 

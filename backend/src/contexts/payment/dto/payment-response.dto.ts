@@ -10,8 +10,10 @@ export interface PaymentResponseDto {
   status: PaymentStatus;
   amount: number;
   depositorName: string;
+  confirmedAt: Date | null;
   refundedAt: Date | null;
   refundReason: string | null;
+  createdAt: Date;
   bankAccount?: BankConfig;
 }
 
@@ -25,7 +27,9 @@ export const toPaymentResponseDto = (
   status: payment.status,
   amount: Number(payment.amount),
   depositorName: payment.depositorName,
+  confirmedAt: payment.confirmedAt,
   refundedAt: payment.refundedAt,
   refundReason: payment.refundReason,
+  createdAt: payment.createdAt,
   bankAccount: payment.method === PaymentMethod.BANK_TRANSFER ? bankAccount : undefined,
 });

@@ -25,6 +25,8 @@ export interface OrderResponseDto {
   courier: string | null;
   trackingNumber: string | null;
   paymentDueAt: Date | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
   createdAt: Date;
 }
 
@@ -50,5 +52,7 @@ export const toOrderResponseDto = (order: Order): OrderResponseDto => ({
   courier: order.courier,
   trackingNumber: order.trackingNumber,
   paymentDueAt: order.paymentDueAt,
+  shippedAt: order.shippedAt,
+  deliveredAt: order.deliveredAt,
   createdAt: order.createdAt,
 });

@@ -293,23 +293,49 @@ export class OrderService {
     reason: string | null,
     externalManager?: EntityManager,
   ): Promise<Order> {
-    if (!isValidOrderStatusTransition(order.status, toStatus)) {
-      throw new BadRequestException(
-        `'${order.status}' 상태에서 '${toStatus}'로 변경할 수 없습니다.`,
-      );
-    }
-
     const run = async (manager: EntityManager): Promise<Order> => {
-      const fromStatus = order.status;
+      // 관리자의 입금확인/취소와 입금기한 초과 자동취소 크론처럼, 서로 다른 경로가
+      // 거의 동시에 같은 주문을 전이하려는 경쟁 상태를 막기 위해 트랜잭션 안에서
+      // 행 잠금을 걸고 최신 상태를 다시 읽은 뒤 검증합니다. 트랜잭션 밖에서 읽은
+      // order 객체의 상태는 그 사이 이미 바뀌어있을 수 있어 신뢰하지 않습니다.
+      const lockedOrder = await manager
+        .createQueryBuilder(Order, 'order')
+        .setLock('pessimistic_write')
+        .where('order.id = :id', { id: order.id })
+        .getOne();
+      if (!lockedOrder) {
+        throw new NotFoundException('주문을 찾을 수 없습니다.');
+      }
+      if (!isValidOrderStatusTransition(lockedOrder.status, toStatus)) {
+        throw new BadRequestException(
+          `'${lockedOrder.status}' 상태에서 '${toStatus}'로 변경할 수 없습니다.`,
+        );
+      }
+      const fromStatus = lockedOrder.status;
+      // registerShipment()가 호출부에서 미리 세팅해둔 courier/trackingNumber는
+      // 새로 잠금 조회한 엔티티에는 없으므로 그대로 옮겨줍니다.
+      lockedOrder.courier = order.courier;
+      lockedOrder.trackingNumber = order.trackingNumber;
 
       if (toStatus === OrderStatus.CANCELED) {
-        await this.restoreStock(manager, order);
-        order.canceledAt = new Date();
-        order.cancelReason = reason;
+        // eager:true는 QueryBuilder에는 적용되지 않으므로 재고 복구에 필요한
+        // 주문 항목(및 그 상품/옵션)을 별도로 조회해 채워줍니다.
+        lockedOrder.items = await manager.find(OrderItem, {
+          where: { order: { id: lockedOrder.id } },
+        });
+        await this.restoreStock(manager, lockedOrder);
+        lockedOrder.canceledAt = new Date();
+        lockedOrder.cancelReason = reason;
+      }
+      if (toStatus === OrderStatus.SHIPPED) {
+        lockedOrder.shippedAt = new Date();
+      }
+      if (toStatus === OrderStatus.DELIVERED) {
+        lockedOrder.deliveredAt = new Date();
       }
 
-      order.status = toStatus;
-      const savedOrder = await manager.save(Order, order);
+      lockedOrder.status = toStatus;
+      const savedOrder = await manager.save(Order, lockedOrder);
 
       await manager.save(
         OrderStatusHistory,

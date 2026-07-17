@@ -32,7 +32,7 @@ describe('PaymentService', () => {
 
   let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne'>>;
   let orderService: jest.Mocked<
-    Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest'>
+    Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest' | 'cancelOrderAsAdmin'>
   >;
   let bankTransferStrategy: jest.Mocked<PaymentStrategy>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
@@ -40,7 +40,11 @@ describe('PaymentService', () => {
 
   beforeEach(() => {
     paymentRepository = { findOne: jest.fn() };
-    orderService = { findByIdForUser: jest.fn(), findByOrderNumberForGuest: jest.fn() };
+    orderService = {
+      findByIdForUser: jest.fn(),
+      findByOrderNumberForGuest: jest.fn(),
+      cancelOrderAsAdmin: jest.fn().mockResolvedValue(undefined),
+    };
     bankTransferStrategy = {
       method: PaymentMethod.BANK_TRANSFER,
       initiate: jest.fn(),
@@ -216,5 +220,43 @@ describe('PaymentService', () => {
         expect.objectContaining({ reason: '단순 변심' }),
       );
     });
+
+    it.each([OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, OrderStatus.PREPARING])(
+      '발송 전(%s) 주문의 결제가 환불되면 주문도 자동으로 취소해 재고를 복구한다',
+      async (status) => {
+        const order = buildOrder(status);
+        const payment = buildPayment({ status: PaymentStatus.CONFIRMED, order });
+        paymentRepository.findOne.mockResolvedValue(payment);
+        bankTransferStrategy.refund.mockResolvedValue({
+          ...payment,
+          status: PaymentStatus.REFUNDED,
+        });
+
+        await service.refund('payment-1', '단순 변심', 'admin@example.com');
+
+        expect(orderService.cancelOrderAsAdmin).toHaveBeenCalledWith(
+          'order-1',
+          '결제 환불로 인한 자동 취소',
+          'admin@example.com',
+        );
+      },
+    );
+
+    it.each([OrderStatus.SHIPPED, OrderStatus.DELIVERED])(
+      '발송 이후(%s) 주문의 결제가 환불되어도 주문 상태/재고는 자동으로 건드리지 않는다',
+      async (status) => {
+        const order = buildOrder(status);
+        const payment = buildPayment({ status: PaymentStatus.CONFIRMED, order });
+        paymentRepository.findOne.mockResolvedValue(payment);
+        bankTransferStrategy.refund.mockResolvedValue({
+          ...payment,
+          status: PaymentStatus.REFUNDED,
+        });
+
+        await service.refund('payment-1', '단순 변심', 'admin@example.com');
+
+        expect(orderService.cancelOrderAsAdmin).not.toHaveBeenCalled();
+      },
+    );
   });
 });

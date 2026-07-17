@@ -24,21 +24,39 @@ describe('OrderService', () => {
 
   let orderRepository: jest.Mocked<Pick<Repository<Order>, 'findOne' | 'find'>>;
   let dataSource: { transaction: jest.Mock };
-  let managerMock: jest.Mocked<Pick<EntityManager, 'save' | 'create' | 'createQueryBuilder'>>;
+  let managerMock: jest.Mocked<
+    Pick<EntityManager, 'save' | 'create' | 'find' | 'createQueryBuilder'>
+  >;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
   let notificationService: jest.Mocked<NotificationService>;
   let service: OrderService;
+  // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
+  // 테스트별로 지정합니다. 대부분 orderRepository.findOne에 넘긴 것과 같은 객체를 씁니다.
+  let currentLockedOrder: Order | null;
 
   beforeEach(() => {
+    currentLockedOrder = null;
     managerMock = {
       save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
       create: jest.fn().mockImplementation((_entity, value) => value),
-      createQueryBuilder: jest.fn().mockReturnValue({
-        setLock: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        getMany: jest.fn().mockResolvedValue([]),
+      find: jest.fn().mockResolvedValue([]),
+      createQueryBuilder: jest.fn().mockImplementation((entity: unknown) => {
+        if (entity === Order) {
+          return {
+            setLock: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            getOne: jest.fn().mockImplementation(() => Promise.resolve(currentLockedOrder)),
+          };
+        }
+        return {
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getMany: jest.fn().mockResolvedValue([]),
+        };
       }),
-    } as unknown as jest.Mocked<Pick<EntityManager, 'save' | 'create' | 'createQueryBuilder'>>;
+    } as unknown as jest.Mocked<
+      Pick<EntityManager, 'save' | 'create' | 'find' | 'createQueryBuilder'>
+    >;
     dataSource = {
       transaction: jest
         .fn()
@@ -59,7 +77,9 @@ describe('OrderService', () => {
 
   describe('registerShipment', () => {
     it('PREPARING 상태 주문에 송장을 등록하면 SHIPPED로 전이하고 배송 정보를 저장한다', async () => {
-      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.PREPARING));
+      const order = buildOrder(OrderStatus.PREPARING);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
 
       const result = await service.registerShipment(
         'order-1',
@@ -76,7 +96,9 @@ describe('OrderService', () => {
     });
 
     it('배송 준비 전 상태(PENDING_PAYMENT)에서는 송장 등록을 거부한다', async () => {
-      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.PENDING_PAYMENT));
+      const order = buildOrder(OrderStatus.PENDING_PAYMENT);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
 
       await expect(
         service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
@@ -85,11 +107,25 @@ describe('OrderService', () => {
     });
 
     it('이미 배송완료(DELIVERED)된 주문에는 송장을 다시 등록할 수 없다', async () => {
-      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.DELIVERED));
+      const order = buildOrder(OrderStatus.DELIVERED);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
 
       await expect(
         service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('트랜잭션 안에서 다시 조회했을 때 이미 다른 상태로 바뀌어 있으면(경쟁 상태) 전이를 거부한다', async () => {
+      // orderRepository.findOne(호출부의 최초 조회)은 PREPARING을 보여주지만, 그 사이
+      // 다른 요청이 먼저 처리되어 실제 잠금 조회 시점엔 이미 CANCELED로 바뀐 상황을 가정합니다.
+      orderRepository.findOne.mockResolvedValue(buildOrder(OrderStatus.PREPARING));
+      currentLockedOrder = buildOrder(OrderStatus.CANCELED);
+
+      await expect(
+        service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
+      ).rejects.toThrow(BadRequestException);
+      expect(managerMock.save).not.toHaveBeenCalled();
     });
   });
 
@@ -331,28 +367,36 @@ describe('OrderService', () => {
   describe('cancelOrderAsAdmin - 옵션 상품 재고 복구', () => {
     it('옵션이 선택된 주문 항목을 취소하면 상품이 아닌 옵션의 재고를 복구한다', async () => {
       const option = { id: 'option-1', stock: 3 };
+      const order = buildOrder(OrderStatus.PENDING_PAYMENT);
+      const items = [
+        {
+          product: { id: 'product-1' },
+          productOption: { id: 'option-1' },
+          quantity: 2,
+        },
+      ] as unknown as OrderItem[];
       const productOptionManager = {
-        createQueryBuilder: jest.fn().mockImplementation((entity: unknown) => ({
-          setLock: jest.fn().mockReturnThis(),
-          where: jest.fn().mockReturnThis(),
-          getMany: jest.fn().mockResolvedValue(entity === ProductOption ? [option] : []),
-        })),
+        createQueryBuilder: jest.fn().mockImplementation((entity: unknown) => {
+          if (entity === Order) {
+            return {
+              setLock: jest.fn().mockReturnThis(),
+              where: jest.fn().mockReturnThis(),
+              getOne: jest.fn().mockResolvedValue(order),
+            };
+          }
+          return {
+            setLock: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            getMany: jest.fn().mockResolvedValue(entity === ProductOption ? [option] : []),
+          };
+        }),
+        find: jest.fn().mockResolvedValue(items),
         save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
         create: jest.fn().mockImplementation((_entity, value) => value),
       };
       dataSource.transaction.mockImplementation((cb) =>
         cb(productOptionManager as unknown as EntityManager),
       );
-
-      const order = buildOrder(OrderStatus.PENDING_PAYMENT, {
-        items: [
-          {
-            product: { id: 'product-1' },
-            productOption: { id: 'option-1' },
-            quantity: 2,
-          },
-        ] as unknown as OrderItem[],
-      });
       orderRepository.findOne.mockResolvedValue(order);
 
       await service.cancelOrderAsAdmin('order-1', '재고 복구 테스트', 'admin@example.com');
@@ -454,6 +498,7 @@ describe('OrderService', () => {
         items: [],
       });
       orderRepository.find.mockResolvedValue([overdue]);
+      currentLockedOrder = overdue;
 
       const count = await service.expireOverdueOrders();
 
