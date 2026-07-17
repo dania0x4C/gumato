@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getProduct } from '@/lib/products';
 import { AddToCartButton } from '@/components/add-to-cart-button';
 import { ProductReviews } from '@/components/product-reviews';
+import { ProductImage } from '@/components/product-image';
 
 export async function generateMetadata({
   params,
@@ -39,16 +40,11 @@ export default async function ProductDetailPage({
   return (
     <div>
       <div className="grid gap-8 md:grid-cols-2">
-        {product.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={product.imageUrl}
-            alt={product.name}
-            className="aspect-square w-full rounded-lg object-cover"
-          />
-        ) : (
-          <div className="aspect-square rounded-lg bg-gray-100" />
-        )}
+        <ProductImage
+          src={product.imageUrl}
+          alt={product.name}
+          className="aspect-square w-full rounded-lg object-cover"
+        />
         <div>
           <p className="text-sm text-gray-500">{product.category}</p>
           <h1 className="mt-1 text-2xl font-bold">{product.name}</h1>

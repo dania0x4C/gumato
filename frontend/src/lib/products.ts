@@ -5,6 +5,7 @@ export interface ProductOption {
   name: string;
   price: number;
   inStock: boolean;
+  lowStock: boolean;
 }
 
 export interface Product {
@@ -16,6 +17,7 @@ export interface Product {
   price: number;
   imageUrl: string | null;
   inStock: boolean;
+  lowStock: boolean;
   options: ProductOption[];
 }
 

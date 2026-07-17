@@ -13,10 +13,14 @@ export interface ProductResponseDto {
   price: number;
   imageUrl: string | null;
   inStock: boolean;
+  lowStock: boolean;
   options: ProductOptionResponseDto[];
 }
 
-export const toProductResponseDto = (product: Product): ProductResponseDto => ({
+export const toProductResponseDto = (
+  product: Product,
+  lowStockThreshold: number,
+): ProductResponseDto => ({
   id: product.id,
   name: product.name,
   description: product.description,
@@ -25,7 +29,9 @@ export const toProductResponseDto = (product: Product): ProductResponseDto => ({
   price: Number(product.price),
   imageUrl: product.imageUrl,
   inStock: product.stock > 0,
+  // 정확한 재고 수는 노출하지 않고, "얼마 안 남았다"는 힌트만 boolean으로 제공합니다.
+  lowStock: product.stock > 0 && product.stock <= lowStockThreshold,
   options: (product.options ?? [])
     .filter((option) => option.isActive)
-    .map(toProductOptionResponseDto),
+    .map((option) => toProductOptionResponseDto(option, lowStockThreshold)),
 });

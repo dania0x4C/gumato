@@ -20,7 +20,10 @@ export default function GuestOrderPage(): JSX.Element {
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [completedOrderNumber, setCompletedOrderNumber] = useState<string | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<{
+    orderNumber: string;
+    totalAmount: number;
+  } | null>(null);
 
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
@@ -59,15 +62,23 @@ export default function GuestOrderPage(): JSX.Element {
         depositorName,
       });
       clearCart();
-      setCompletedOrderNumber(order.orderNumber);
+      setCompletedOrder({ orderNumber: order.orderNumber, totalAmount: Number(order.totalAmount) });
     } catch (err) {
-      setError(getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.'));
+      const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
+      const isStaleCartItem =
+        errorMessage.includes('찾을 수 없습니다') || errorMessage.includes('재고가 부족합니다');
+      setError(
+        isStaleCartItem
+          ? `${errorMessage} 장바구니에 담긴 상품 정보가 최신이 아닐 수 있어요. 문제가 계속되면 장바구니를 비우고 다시 담아주세요.`
+          : errorMessage,
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  if (completedOrderNumber) {
+  if (completedOrder) {
+    const priceChanged = completedOrder.totalAmount !== total;
     return (
       <div className="mx-auto max-w-md text-center">
         <h1 className="mb-4 text-xl font-bold">주문이 접수되었습니다</h1>
@@ -75,8 +86,16 @@ export default function GuestOrderPage(): JSX.Element {
           아래 주문번호로 나중에 주문 상태를 조회할 수 있습니다. 꼭 저장해주세요.
         </p>
         <p className="mb-6 rounded border border-gray-300 bg-gray-50 py-4 text-2xl font-bold tracking-wide">
-          {completedOrderNumber}
+          {completedOrder.orderNumber}
         </p>
+        <p className="mb-2 text-lg font-bold text-brand-700">
+          입금하실 금액 {completedOrder.totalAmount.toLocaleString()}원
+        </p>
+        {priceChanged && (
+          <p className="mb-2 text-xs text-amber-600">
+            (상품 가격 변동으로 장바구니에 표시됐던 금액과 달라졌습니다)
+          </p>
+        )}
         <p className="mb-6 text-sm text-gray-500">
           안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.
         </p>
@@ -106,6 +125,19 @@ export default function GuestOrderPage(): JSX.Element {
         됩니다.
       </p>
 
+      <div className="mb-2 flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            if (window.confirm('장바구니를 비우시겠습니까?')) {
+              clearCart();
+            }
+          }}
+          className="text-xs text-gray-400 underline"
+        >
+          장바구니 비우기
+        </button>
+      </div>
       <ul className="mb-4 flex flex-col gap-2">
         {items.map((item) => (
           <li

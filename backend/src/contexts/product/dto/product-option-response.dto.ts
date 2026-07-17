@@ -5,13 +5,19 @@ export interface ProductOptionResponseDto {
   name: string;
   price: number;
   inStock: boolean;
+  lowStock: boolean;
 }
 
-export const toProductOptionResponseDto = (option: ProductOption): ProductOptionResponseDto => ({
+export const toProductOptionResponseDto = (
+  option: ProductOption,
+  lowStockThreshold: number,
+): ProductOptionResponseDto => ({
   id: option.id,
   name: option.name,
   price: Number(option.price),
   inStock: option.stock > 0,
+  // 정확한 재고 수는 노출하지 않고, "얼마 안 남았다"는 힌트만 boolean으로 제공합니다.
+  lowStock: option.stock > 0 && option.stock <= lowStockThreshold,
 });
 
 export interface AdminProductOptionResponseDto {

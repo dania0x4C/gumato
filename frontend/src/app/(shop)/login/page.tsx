@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { useAuthStore } from '@/store/auth-store';
@@ -12,8 +12,10 @@ interface TokenResponse {
   user: { id: string; email: string; name: string; role: 'CUSTOMER' | 'ADMIN' };
 }
 
-export default function LoginPage(): JSX.Element {
+function LoginForm(): JSX.Element {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectTo = searchParams.get('redirect');
   const setAuth = useAuthStore((state) => state.setAuth);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -39,7 +41,8 @@ export default function LoginPage(): JSX.Element {
       const payload = mode === 'login' ? { email, password } : { email, password, name };
       const { data } = await apiClient.post<TokenResponse>(path, payload);
       setAuth(data.accessToken, data.user);
-      router.push(data.user.role === 'ADMIN' ? '/dashboard' : '/my-page');
+      // 세션 만료 등으로 로그인 페이지에 강제로 넘어온 경우, 원래 있던 페이지로 되돌려보냅니다.
+      router.push(redirectTo || (data.user.role === 'ADMIN' ? '/dashboard' : '/my-page'));
     } catch (err) {
       setError(getErrorMessage(err, '요청을 처리하지 못했습니다. 입력값을 확인해주세요.'));
     } finally {
@@ -50,6 +53,11 @@ export default function LoginPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-sm">
       <h1 className="mb-6 text-xl font-bold">{mode === 'login' ? '로그인' : '회원가입'}</h1>
+      {redirectTo && mode === 'login' && (
+        <p className="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-700">
+          로그인이 필요합니다. 계속하려면 다시 로그인해주세요.
+        </p>
+      )}
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         {mode === 'register' && (
           <input
@@ -136,5 +144,13 @@ export default function LoginPage(): JSX.Element {
         </Link>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage(): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
   );
 }

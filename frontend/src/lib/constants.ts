@@ -1,6 +1,10 @@
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:3000';
 export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? 'Gumato';
 
+// 정확한 재고 수는 고객에게 노출하지 않으므로, 명백히 비정상적인 대량 담기를 막는
+// 정도의 상한만 둡니다. 실제 재고 검증은 결제 시점에 서버에서 다시 이뤄집니다.
+export const MAX_CART_QUANTITY = 99;
+
 // sitemap.xml, robots.txt, Open Graph 절대 URL 생성에 사용됩니다. 배포 시 실제 도메인으로 설정해주세요.
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3001').replace(
   /\/$/,

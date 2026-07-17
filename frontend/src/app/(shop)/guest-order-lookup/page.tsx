@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import { getOrderStatusLabel } from '@/lib/order-status';
 
 interface GuestOrder {
   orderNumber: string;
@@ -79,7 +80,7 @@ export default function GuestOrderLookupPage(): JSX.Element {
       {order && (
         <div className="mt-6 rounded border border-gray-200 p-4 text-sm">
           <p className="font-bold">{order.orderNumber}</p>
-          <p className="mt-1">상태: {order.status}</p>
+          <p className="mt-1">상태: {getOrderStatusLabel(order.status)}</p>
           <p className="text-gray-500">{order.totalAmount.toLocaleString()}원</p>
           <p className="text-gray-500">받는 분: {order.recipientName}</p>
           <p className="text-gray-500">배송지: {order.shippingAddress}</p>

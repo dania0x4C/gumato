@@ -2,19 +2,23 @@
 
 import { useState } from 'react';
 import { useCartStore } from '@/store/cart-store';
+import { MAX_CART_QUANTITY } from '@/lib/constants';
 import type { Product } from '@/lib/products';
 
 export function AddToCartButton({ product }: { product: Product }): JSX.Element {
   const addItem = useCartStore((state) => state.addItem);
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  // 첫 번째 옵션이 품절이어도 다른 옵션은 구매 가능할 수 있으므로,
+  // 재고 있는 옵션을 우선 선택합니다. 전부 품절이면 첫 옵션을 기본값으로 둡니다.
   const [selectedOptionId, setSelectedOptionId] = useState(
-    product.options[0]?.id ?? '',
+    product.options.find((option) => option.inStock)?.id ?? product.options[0]?.id ?? '',
   );
 
   const selectedOption = product.options.find((option) => option.id === selectedOptionId);
   const hasOptions = product.options.length > 0;
   const inStock = hasOptions ? (selectedOption?.inStock ?? false) : product.inStock;
+  const lowStock = hasOptions ? (selectedOption?.lowStock ?? false) : product.lowStock;
 
   const handleClick = (): void => {
     addItem({
@@ -39,10 +43,15 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
         >
           {product.options.map((option) => (
             <option key={option.id} value={option.id} disabled={!option.inStock}>
-              {option.name} - {option.price.toLocaleString()}원{!option.inStock ? ' (품절)' : ''}
+              {option.name} - {option.price.toLocaleString()}원
+              {!option.inStock ? ' (품절)' : option.lowStock ? ' (품절임박)' : ''}
             </option>
           ))}
         </select>
+      )}
+
+      {inStock && lowStock && (
+        <p className="text-xs font-medium text-amber-600">품절임박 — 서둘러주세요!</p>
       )}
 
       {!inStock ? (
@@ -67,8 +76,9 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
             <span className="w-10 text-center">{quantity}</span>
             <button
               type="button"
-              onClick={() => setQuantity((current) => current + 1)}
-              className="px-3 py-2 text-lg text-gray-500"
+              onClick={() => setQuantity((current) => Math.min(MAX_CART_QUANTITY, current + 1))}
+              disabled={quantity >= MAX_CART_QUANTITY}
+              className="px-3 py-2 text-lg text-gray-500 disabled:text-gray-300"
               aria-label="수량 증가"
             >
               +

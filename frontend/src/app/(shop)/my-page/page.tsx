@@ -7,6 +7,8 @@ import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { openDaumPostcode } from '@/lib/daum-postcode';
+import { MAX_CART_QUANTITY } from '@/lib/constants';
+import { getOrderStatusLabel } from '@/lib/order-status';
 
 interface OrderItemSummary {
   productId: string;
@@ -93,18 +95,39 @@ export default function MyPage(): JSX.Element {
         shippingAddress,
       });
       await apiClient.post('/api/payments', { orderId: order.id, depositorName });
+      // 장바구니에 담을 때의 가격은 스냅샷이라, 그 사이 가격이 바뀌었다면 실제 결제금액과 다를 수 있습니다.
+      const priceChanged = Number(order.totalAmount) !== total;
       clearCart();
       setAgreedToPolicy(false);
       setZonecode('');
       setBaseAddress('');
       setDetailAddress('');
-      setMessage('주문이 접수되었습니다. 안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.');
+      setMessage(
+        priceChanged
+          ? `주문이 접수되었습니다. (실제 결제금액 ${Number(order.totalAmount).toLocaleString()}원 — 상품 가격 변동으로 장바구니에 표시된 금액과 달라졌습니다) 안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.`
+          : '주문이 접수되었습니다. 안내된 계좌로 입금해주시면 확인 후 배송이 시작됩니다.',
+      );
       loadOrders();
     } catch (err) {
-      setMessage(getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.'));
+      const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
+      const isStaleCartItem =
+        errorMessage.includes('찾을 수 없습니다') || errorMessage.includes('재고가 부족합니다');
+      setMessage(
+        isStaleCartItem
+          ? `${errorMessage} 장바구니에 담긴 상품 정보가 최신이 아닐 수 있어요. 문제가 계속되면 장바구니를 비우고 다시 담아주세요.`
+          : errorMessage,
+      );
     } finally {
       setIsCheckingOut(false);
     }
+  };
+
+  const handleClearCart = (): void => {
+    if (!window.confirm('장바구니를 비우시겠습니까?')) {
+      return;
+    }
+    clearCart();
+    setMessage(null);
   };
 
   const handleCancelOrder = async (orderId: string): Promise<void> => {
@@ -135,7 +158,14 @@ export default function MyPage(): JSX.Element {
   return (
     <div className="grid gap-10 md:grid-cols-2">
       <section>
-        <h1 className="mb-4 text-xl font-bold">장바구니</h1>
+        <div className="mb-4 flex items-center justify-between">
+          <h1 className="text-xl font-bold">장바구니</h1>
+          {items.length > 0 && (
+            <button type="button" onClick={handleClearCart} className="text-xs text-gray-400 underline">
+              장바구니 비우기
+            </button>
+          )}
+        </div>
         {items.length === 0 && <p className="text-sm text-gray-500">장바구니가 비어있습니다.</p>}
         <ul className="flex flex-col gap-2">
           {items.map((item) => (
@@ -169,9 +199,14 @@ export default function MyPage(): JSX.Element {
                   <button
                     type="button"
                     onClick={() =>
-                      updateQuantity(item.productId, item.quantity + 1, item.productOptionId)
+                      updateQuantity(
+                        item.productId,
+                        Math.min(MAX_CART_QUANTITY, item.quantity + 1),
+                        item.productOptionId,
+                      )
                     }
-                    className="px-2 text-gray-500"
+                    disabled={item.quantity >= MAX_CART_QUANTITY}
+                    className="px-2 text-gray-500 disabled:text-gray-300"
                     aria-label="수량 증가"
                   >
                     +
@@ -280,7 +315,7 @@ export default function MyPage(): JSX.Element {
           {orders.map((order) => (
             <li key={order.id} className="rounded border border-gray-200 px-3 py-2 text-sm">
               <div className="flex items-center justify-between">
-                <p className="font-medium">{order.status}</p>
+                <p className="font-medium">{getOrderStatusLabel(order.status)}</p>
                 {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
                   <button
                     type="button"
