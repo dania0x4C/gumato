@@ -1,23 +1,77 @@
 # 규마토 (Gumato)
 
-산지 농가에서 소비자에게 바로 배송하는 신선 농산물 직거래 커머스 플랫폼입니다.
+산지 농가에서 소비자에게 바로 배송하는 신선 농산물 직거래 커머스 플랫폼입니다. NestJS + Next.js로 만든 MVP이며, 실제 결제·배송·법적 고지 요건까지 고려해서 설계했습니다.
 
 ## 주요 기능
 
-- **상품**: 목록/검색/페이지네이션, 무게·수량 옵션(예: 1kg/3kg), 원산지 표시, S3 이미지 업로드, 재고 부족 임계치 알림
-- **주문/결제**: 회원·비회원(주문번호 조회) 주문, 무통장입금 + 입금기한(24시간) 자동취소, 결제 Strategy 패턴(카드/토스/카카오페이는 실연동 전 스텁), 재고 차감/복구 원자성 보장(비관적 락 + 트랜잭션)
-- **배송**: 관리자 배송 등록(송장번호), 주문 상태 이력 추적
-- **리뷰**: 배송완료 구매자만 작성 가능, 본인 리뷰 삭제
-- **회원**: 회원가입/로그인(JWT), 비밀번호 재설정(토큰 해시 저장, 1회용), 관리자 권한 승인제
-- **관리자**: 상품/재고/옵션 관리, 주문·결제 관리, 회원 권한 관리, 활동 감사로그
-- **법적 요건**: 이용약관/개인정보처리방침/청약철회(환불정책) placeholder 페이지, 회원가입·주문 시 동의 절차, 사업자정보 표시
-- **운영**: 헬스체크 엔드포인트 + 도커 헬스체크, Helmet 보안 헤더, Rate limiting, SEO(sitemap/robots/메타태그)
+### 상품
+- 목록 페이지네이션, 이름/설명 검색
+- 무게·수량 옵션 지원 (예: 사과 1kg / 3kg — 옵션별로 가격과 재고를 따로 관리)
+- 원산지, 보관방법(냉장/실온/냉동) 표시
+- S3 presigned URL 기반 이미지 업로드 (자격증명 미설정 시 503으로 우아하게 실패)
+- 재고 부족 임계치 알림 (정확한 재고 수는 고객에게 노출하지 않고, "품절임박" 힌트만 제공)
+
+### 주문 · 결제
+- 회원 주문 + 비회원 주문(주문번호+연락처로 조회)
+- 배송비 + 무료배송 기준금액 (상품 합계가 기준 이상이면 배송비 무료, 장바구니에서 "N원 더 담으면 무료배송" 안내)
+- 무통장입금 결제 (실제 동작) + 카드/토스페이먼츠/카카오페이 Strategy 스텁 (PG 계약 후 클래스만 교체하면 되는 구조)
+- 입금기한(기본 24시간) 자동취소 크론 — 기한이 지나면 주문 취소 + 재고 자동 복구
+- 재고 차감/복구는 비관적 락(pessimistic lock) + DB 트랜잭션으로 동시 주문 시에도 초과 판매 방지
+- 결제 확인과 주문 상태 변경은 하나의 트랜잭션으로 묶여서, 결제만 확정되고 주문은 취소된 상태로 남는 데이터 불일치를 방지
+- 장바구니 상품이 그 사이 품절/삭제되거나 가격이 바뀐 경우를 감지해 안내 + 복구 수단(장바구니 비우기) 제공
+
+### 배송
+- 관리자가 택배사/송장번호를 등록하면 자동으로 배송중 상태로 전환
+- 주문 상태 전이는 상태머신으로 강제 (예: 배송완료 → 결제대기로 되돌리기 등 불가능한 전이 차단)
+- 모든 상태 변경은 이력(OrderStatusHistory)으로 남음
+
+### 리뷰
+- 배송완료된 실구매자만 작성 가능 (허위 리뷰 방지)
+- 상품당 1회만 작성 가능, 본인 리뷰만 삭제 가능
+- 작성자 이름은 마스킹 처리(홍길동 → 홍*동)해서 노출
+
+### 회원
+- 회원가입(약관·개인정보처리방침 동의 필수)/로그인(JWT)
+- 비밀번호 재설정: 원본 토큰은 알림으로만 전달하고 DB에는 해시만 저장, 1회용
+- 관리자 권한은 ADMIN_EMAILS 화이트리스트로 가입 시 자동 부여되거나, 기존 관리자가 승인
+
+### 관리자
+- 상품/재고/옵션 관리, 주문·결제 관리(입금확인/환불/배송등록), 회원 권한 관리
+- 활동 감사로그: 상품 수정, 옵션 변경, 회원 권한 변경, 리뷰 강제삭제, 결제 환불 등 기록
+
+### 법적 요건 (전자상거래법 대응)
+- 이용약관/개인정보처리방침/환불정책 placeholder 페이지 + 실제 사업자정보는 환경변수로 주입
+- 배송 방법 및 소요기간(공급시기) 고지
+- 신선식품 청약철회 제한 안내 + 체크아웃 시 동의 체크박스
+- 회원가입 시 약관/개인정보처리방침 동의 필수
+
+### SEO
+- sitemap.xml(상품 목록 자동 포함), robots.txt, 상품별 동적 title/description, Open Graph 태그
+
+## 보안
+
+- **JWT**: 매 요청마다 DB에서 최신 role을 다시 조회 (토큰에 박제된 권한이 아니라 실시간 권한을 사용 — 관리자 권한 회수가 토큰 만료를 기다리지 않고 즉시 반영됨). 서명 알고리즘(HS256)을 명시적으로 고정해 알고리즘 혼동 공격을 방지. 인증 실패 시 일관된 한글 메시지 반환.
+- **로그인 타이밍 공격 방지**: 존재하지 않는 이메일로 로그인 시도해도 존재하는 이메일과 동일한 시간이 걸리도록 더미 해시와 비교 (응답 시간으로 가입 여부를 추측할 수 없음).
+- **비밀번호**: bcrypt 해시 저장. 재설정 토큰은 원본이 아닌 SHA-256 해시로 저장되고 1회용.
+- **Rate limiting**: 로그인/회원가입/비밀번호 찾기·재설정, 회원·비회원 주문 생성, 결제 시작, 리뷰 작성·삭제 등 민감한 쓰기 작업에 개별 제한 적용.
+- **입력 검증**: 전역 ValidationPipe(whitelist + forbidNonWhitelisted)로 정의되지 않은 필드는 요청 단계에서 차단.
+- **보안 헤더**: Helmet 적용 (HSTS, X-Frame-Options, X-Content-Type-Options 등).
+- **trust proxy**: 리버스 프록시 뒤에 배포할 때만 `TRUST_PROXY=true`로 켜도록 설계 — 직접 노출된 상태에서 켜두면 X-Forwarded-For 위조로 rate limit이 우회될 수 있어 기본값은 꺼짐.
+- **에러 응답**: 예상치 못한 서버 오류는 내부 정보(스택, DB 에러 메시지 등)를 감추고 일반 메시지만 반환.
+- **개인정보 최소 노출**: 리뷰 작성자 이름 마스킹, 정확한 재고 수 비공개(boolean 힌트만), 비회원 주문조회는 주문번호+연락처가 모두 일치해야 하며 어느 쪽이 틀렸는지 구분하지 않음(열거 공격 방지).
 
 ## 기술 스택
 
-- **Backend**: NestJS, TypeORM, MySQL, Redis, JWT(Passport), class-validator
+- **Backend**: NestJS, TypeORM, MySQL, JWT(Passport), class-validator, @nestjs/throttler, @nestjs/schedule
 - **Frontend**: Next.js(App Router), Tailwind CSS, Zustand
 - **Infra**: Docker Compose, GitHub Actions CI/CD
+
+## 테스트
+
+- **단위 테스트** (`backend/src/**/*.spec.ts`, 137개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터 등)을 각 기능 옆에 동반. `npm run test`
+- **E2E 테스트** (`backend/test/app.e2e-spec.ts`, 17개): 실제 DB에 붙여 회원가입→로그인→인가, 상품 조회, 비회원 주문→무통장입금 결제→주문조회 전체 흐름, 입력값 검증을 HTTP 레벨로 검증. `npm run test:e2e`
+  - 카드/토스/카카오페이, 실제 SMS/카카오톡, 실제 S3 자격증명처럼 이 환경에 없는 외부 연동은 검증 대상에서 제외하고, 대신 "자격증명이 없을 때 안전하게 503을 반환하는지"처럼 그 경계 자체를 검증합니다.
+- CI에서는 MySQL 서비스 컨테이너를 띄워 lint → 단위 테스트 → 빌드 → E2E 테스트 순으로 실행됩니다.
 
 ## 로컬 실행
 
@@ -31,23 +85,37 @@ docker compose up -d --build
 - Backend API: http://localhost:3000
 - Health check: http://localhost:3000/api/health
 
+## 실제 배포 전 체크리스트
+
+코드는 모두 준비되어 있고, 아래는 실제 값/계약이 필요한 항목입니다.
+
+- [ ] 사업자정보 (`NEXT_PUBLIC_COMPANY_*`, `NEXT_PUBLIC_BUSINESS_REG_NO`, `NEXT_PUBLIC_MAIL_ORDER_REG_NO`)
+- [ ] 무통장입금 계좌 (`BANK_*`)
+- [ ] 도메인 + HTTPS, `NEXT_PUBLIC_SITE_URL` / `FRONTEND_URL` 실제 도메인으로 변경
+- [ ] 운영용 `JWT_SECRET` (강력한 랜덤 값으로 교체, 기본값이면 프로덕션 부팅이 거부됨)
+- [ ] 리버스 프록시(nginx/ALB 등) 뒤에 배포한다면 `TRUST_PROXY=true`
+- [ ] PG 계약 (토스페이먼츠/카카오페이 등) 후 해당 Strategy 클래스를 실제 연동으로 교체
+- [ ] SMS/카카오톡 알림톡 API 키 발급 후 `NotificationService` 구현체 교체
+- [ ] S3 버킷 + 자격증명 (`AWS_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
+- [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
+
 ## 파일 구조
 
 ```text
 gumato/
 ├── docker-compose.yml            # MySQL, Redis, Backend, Frontend 컨테이너 관리 (헬스체크 포함)
-├── .github/workflows/ci.yml      # 빌드/린트/테스트/도커 이미지 푸시 CI/CD
+├── .github/workflows/ci.yml      # lint/단위테스트/빌드/e2e테스트/도커 이미지 푸시 CI/CD
 │
 ├── backend/                      # NestJS API 서버
 │   ├── src/
-│   │   ├── main.ts               # Helmet, CORS, ValidationPipe, 전역 예외 필터
+│   │   ├── main.ts               # Helmet, trust proxy, CORS, ValidationPipe, 전역 예외 필터
 │   │   ├── app.module.ts
 │   │   │
 │   │   ├── core/                 # 컨텍스트에 종속되지 않는 공통 인프라
-│   │   │   ├── config/           # app/db/jwt/bank/admin/order/storage/inventory 환경설정
+│   │   │   ├── config/           # app/db/jwt/bank/admin/order/storage/inventory/shipping 환경설정
 │   │   │   ├── decorators/       # @Roles, @CurrentUser
-│   │   │   ├── guards/           # JwtAuthGuard, RolesGuard
-│   │   │   ├── filters/          # 전역 HTTP 예외 필터
+│   │   │   ├── guards/           # JwtAuthGuard(한글 에러 메시지), RolesGuard
+│   │   │   ├── filters/          # 전역 HTTP 예외 필터 (내부 오류 정보 비노출)
 │   │   │   ├── health/           # GET /api/health (DB 연결 확인, 도커 헬스체크용)
 │   │   │   ├── notification/     # SMS/카카오톡 알림 인터페이스 (현재 콘솔 로그 스텁)
 │   │   │   ├── storage/          # S3 presigned URL 업로드 인터페이스
@@ -55,13 +123,13 @@ gumato/
 │   │   │
 │   │   └── contexts/             # DDD 바운디드 컨텍스트
 │   │       ├── user/             # 회원가입/로그인/비밀번호 재설정/권한 관리
-│   │       ├── product/          # 상품, 상품 옵션(무게/수량), 이미지 업로드
-│   │       ├── order/            # 주문, 배송, 입금기한 자동만료, 재고 락
+│   │       ├── product/          # 상품, 상품 옵션(무게/수량), 이미지 업로드, 보관방법
+│   │       ├── order/            # 주문, 배송, 배송비/무료배송, 입금기한 자동만료, 재고 락
 │   │       ├── payment/          # 결제 (Strategy 패턴: 무통장입금 실동작 / 카드·토스·카카오페이 스텁)
 │   │       ├── review/           # 상품 리뷰 (구매 인증 기반)
 │   │       └── audit-log/        # 관리자 활동 감사로그
 │   │
-│   ├── test/                     # e2e 테스트
+│   ├── test/                     # e2e 테스트 (jest-e2e.json, app.e2e-spec.ts)
 │   ├── Dockerfile
 │   └── package.json              # 각 기능 옆에 *.spec.ts 단위테스트 동반
 │
@@ -71,19 +139,21 @@ gumato/
     │   │   ├── sitemap.ts        # /sitemap.xml (상품 목록 동적 포함)
     │   │   ├── robots.ts         # /robots.txt
     │   │   │
-    │   │   ├── (shop)/           # 고객용 쇼핑몰 화면
+    │   │   ├── (shop)/           # 고객용 쇼핑몰 화면 (모바일 반응형)
     │   │   │   ├── page.tsx, products/            # 홈, 상품 목록/상세
     │   │   │   ├── login/, forgot-password/, reset-password/
-    │   │   │   ├── my-page/      # 장바구니, 주문내역(상품 항목 포함)
+    │   │   │   ├── my-page/      # 장바구니(배송비 포함 요약), 주문내역
     │   │   │   ├── guest-order/, guest-order-lookup/  # 비회원 주문/조회
     │   │   │   └── terms/, privacy/, refund-policy/   # 법적 고지 페이지
     │   │   │
-    │   │   └── (admin)/          # 관리자 백오피스
+    │   │   └── (admin)/          # 관리자 백오피스 (모바일에서는 상단 탭 형태로 전환)
     │   │       ├── dashboard/, inventory/, orders/, users/
     │   │
-    │   ├── components/           # header, footer, product-card, product-reviews, add-to-cart-button 등
-    │   ├── lib/                  # api-client, products, daum-postcode(주소검색), constants
-    │   └── store/                # Zustand: auth-store, cart-store
+    │   ├── components/           # header, footer, product-card, product-image(깨진 이미지 대체),
+    │   │                          # product-reviews, add-to-cart-button 등
+    │   ├── lib/                  # api-client(401 자동 재로그인 리다이렉트), products, order-status(한글 라벨),
+    │   │                          # daum-postcode(주소검색), constants
+    │   └── store/                # Zustand: auth-store, cart-store(hydration 안전 처리)
     │
     ├── Dockerfile
     └── package.json
