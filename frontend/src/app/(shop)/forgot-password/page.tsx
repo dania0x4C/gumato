@@ -43,6 +43,7 @@ export default function ForgotPasswordPage(): JSX.Element {
           placeholder="이메일"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
+          autoComplete="email"
           className="rounded border border-gray-300 px-3 py-2"
           required
         />

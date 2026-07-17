@@ -5,6 +5,13 @@ export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? 'Gumato';
 // 정도의 상한만 둡니다. 실제 재고 검증은 결제 시점에 서버에서 다시 이뤄집니다.
 export const MAX_CART_QUANTITY = 99;
 
+// 결제 전 미리보기용입니다. 실제 배송비/무료배송 여부는 항상 백엔드가 최종 계산합니다.
+// 백엔드 SHIPPING_FEE / FREE_SHIPPING_THRESHOLD와 값을 맞춰주세요.
+export const SHIPPING_FEE = Number(process.env.NEXT_PUBLIC_SHIPPING_FEE ?? 3000);
+export const FREE_SHIPPING_THRESHOLD = Number(
+  process.env.NEXT_PUBLIC_FREE_SHIPPING_THRESHOLD ?? 30000,
+);
+
 // sitemap.xml, robots.txt, Open Graph 절대 URL 생성에 사용됩니다. 배포 시 실제 도메인으로 설정해주세요.
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3001').replace(
   /\/$/,
@@ -26,4 +33,6 @@ export const BUSINESS_INFO = {
   address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS ?? '(사업장 주소 입력 필요)',
   phone: process.env.NEXT_PUBLIC_COMPANY_PHONE ?? '(고객센터 전화번호 입력 필요)',
   email: process.env.NEXT_PUBLIC_COMPANY_EMAIL ?? '(고객센터 이메일 입력 필요)',
+  // 전자상거래법상 필수 고지사항인 "재화의 공급방법 및 공급시기"에 해당합니다.
+  deliveryLeadTime: process.env.NEXT_PUBLIC_DELIVERY_LEAD_TIME ?? '입금 확인 후 영업일 기준 (입력 필요)일 이내 발송',
 };

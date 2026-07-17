@@ -48,7 +48,15 @@ export default async function ProductsPage({
         {items.map((product) => (
           <ProductCard key={product.id} product={product} />
         ))}
-        {items.length === 0 && (
+        {items.length === 0 && page > totalPages && (
+          <p className="col-span-full text-sm text-gray-500">
+            요청하신 페이지는 존재하지 않아요.{' '}
+            <Link href={buildPageHref(1)} className="text-brand-700 underline">
+              첫 페이지로 이동
+            </Link>
+          </p>
+        )}
+        {items.length === 0 && page <= totalPages && (
           <p className="col-span-full text-sm text-gray-500">
             {search ? `'${search}'에 대한 검색 결과가 없습니다.` : '등록된 상품이 없습니다.'}
           </p>

@@ -59,6 +59,7 @@ function ResetPasswordForm(): JSX.Element {
           placeholder="새 비밀번호 (8자 이상)"
           value={newPassword}
           onChange={(event) => setNewPassword(event.target.value)}
+          autoComplete="new-password"
           className="rounded border border-gray-300 px-3 py-2"
           minLength={8}
           required

@@ -14,6 +14,7 @@ export interface Product {
   description: string;
   category: string;
   origin: string | null;
+  storageMethod: string | null;
   price: number;
   imageUrl: string | null;
   inStock: boolean;

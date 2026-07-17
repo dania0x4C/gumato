@@ -52,6 +52,7 @@ export default function AdminUsersPage(): JSX.Element {
         이메일을 확인하고 원하는 계정에 관리자 권한을 부여하거나 회수할 수 있습니다.
       </p>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-gray-200 text-gray-500">
@@ -112,6 +113,7 @@ export default function AdminUsersPage(): JSX.Element {
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

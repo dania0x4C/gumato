@@ -51,6 +51,9 @@ export default async function ProductDetailPage({
           {product.origin && (
             <p className="mt-1 text-sm text-gray-500">원산지: {product.origin}</p>
           )}
+          {product.storageMethod && (
+            <p className="mt-1 text-sm text-gray-500">보관방법: {product.storageMethod}</p>
+          )}
           <p className="mt-4 text-2xl font-bold text-brand-700">
             {product.price.toLocaleString()}원
           </p>

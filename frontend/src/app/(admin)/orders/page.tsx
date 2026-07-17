@@ -120,6 +120,7 @@ export default function AdminOrdersPage(): JSX.Element {
     <div>
       <h1 className="mb-6 text-xl font-bold">주문/입금 확인</h1>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-gray-200 text-gray-500">
@@ -211,6 +212,7 @@ export default function AdminOrdersPage(): JSX.Element {
           })}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

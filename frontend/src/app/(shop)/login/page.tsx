@@ -65,6 +65,7 @@ function LoginForm(): JSX.Element {
             placeholder="이름"
             value={name}
             onChange={(event) => setName(event.target.value)}
+            autoComplete="name"
             className="rounded border border-gray-300 px-3 py-2"
             required
           />
@@ -74,6 +75,7 @@ function LoginForm(): JSX.Element {
           placeholder="이메일"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
+          autoComplete="email"
           className="rounded border border-gray-300 px-3 py-2"
           required
         />
@@ -82,6 +84,7 @@ function LoginForm(): JSX.Element {
           placeholder="비밀번호"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           className="rounded border border-gray-300 px-3 py-2"
           required
           minLength={8}

@@ -6,6 +6,7 @@ import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { openDaumPostcode } from '@/lib/daum-postcode';
+import { SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 
 export default function GuestOrderPage(): JSX.Element {
   const items = useCartStore((state) => state.items);
@@ -25,7 +26,10 @@ export default function GuestOrderPage(): JSX.Element {
     totalAmount: number;
   } | null>(null);
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const estimatedShippingFee = itemsTotal >= FREE_SHIPPING_THRESHOLD || itemsTotal === 0 ? 0 : SHIPPING_FEE;
+  const total = itemsTotal + estimatedShippingFee;
+  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - itemsTotal);
 
   const handleAddressSearch = async (): Promise<void> => {
     try {
@@ -153,6 +157,19 @@ export default function GuestOrderPage(): JSX.Element {
           </li>
         ))}
       </ul>
+      <div className="mb-1 flex justify-between text-sm text-gray-500">
+        <span>상품 금액</span>
+        <span>{itemsTotal.toLocaleString()}원</span>
+      </div>
+      <div className="mb-1 flex justify-between text-sm text-gray-500">
+        <span>배송비</span>
+        <span>{estimatedShippingFee === 0 ? '무료' : `${estimatedShippingFee.toLocaleString()}원`}</span>
+      </div>
+      {remainingForFreeShipping > 0 && (
+        <p className="mb-2 text-right text-xs text-brand-700">
+          {remainingForFreeShipping.toLocaleString()}원 더 담으면 무료배송이에요!
+        </p>
+      )}
       <p className="mb-6 text-right font-bold">합계 {total.toLocaleString()}원</p>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-2">
@@ -160,15 +177,19 @@ export default function GuestOrderPage(): JSX.Element {
           placeholder="받는 분 이름"
           value={recipientName}
           onChange={(event) => setRecipientName(event.target.value)}
+          autoComplete="name"
           className="rounded border border-gray-300 px-3 py-2"
           required
         />
         <input
+          type="tel"
+          inputMode="tel"
           placeholder="연락처 (예: 010-1234-5678)"
           value={recipientPhone}
           onChange={(event) => setRecipientPhone(event.target.value)}
           pattern="0\d{1,2}-?\d{3,4}-?\d{4}"
           title="올바른 전화번호 형식으로 입력해주세요. (예: 010-1234-5678)"
+          autoComplete="tel"
           className="rounded border border-gray-300 px-3 py-2"
           required
         />
@@ -199,12 +220,14 @@ export default function GuestOrderPage(): JSX.Element {
           placeholder="상세주소 (동/호수 등)"
           value={detailAddress}
           onChange={(event) => setDetailAddress(event.target.value)}
+          autoComplete="address-line2"
           className="rounded border border-gray-300 px-3 py-2"
         />
         <input
           placeholder="무통장 입금자명"
           value={depositorName}
           onChange={(event) => setDepositorName(event.target.value)}
+          autoComplete="off"
           className="rounded border border-gray-300 px-3 py-2"
           required
         />

@@ -7,7 +7,7 @@ import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { openDaumPostcode } from '@/lib/daum-postcode';
-import { MAX_CART_QUANTITY } from '@/lib/constants';
+import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
 
 interface OrderItemSummary {
@@ -21,6 +21,8 @@ interface OrderItemSummary {
 interface OrderSummary {
   id: string;
   status: string;
+  itemsAmount: number;
+  shippingFee: number;
   totalAmount: number;
   items: OrderItemSummary[];
   cancelReason: string | null;
@@ -51,7 +53,10 @@ export default function MyPage(): JSX.Element {
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const estimatedShippingFee = itemsTotal >= FREE_SHIPPING_THRESHOLD || itemsTotal === 0 ? 0 : SHIPPING_FEE;
+  const total = itemsTotal + estimatedShippingFee;
+  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - itemsTotal);
 
   const loadOrders = (): void => {
     if (!user) {
@@ -226,21 +231,38 @@ export default function MyPage(): JSX.Element {
         </ul>
         {items.length > 0 && (
           <div className="mt-4 border-t border-gray-200 pt-4">
+            <div className="mb-1 flex justify-between text-sm text-gray-500">
+              <span>상품 금액</span>
+              <span>{itemsTotal.toLocaleString()}원</span>
+            </div>
+            <div className="mb-1 flex justify-between text-sm text-gray-500">
+              <span>배송비</span>
+              <span>{estimatedShippingFee === 0 ? '무료' : `${estimatedShippingFee.toLocaleString()}원`}</span>
+            </div>
+            {remainingForFreeShipping > 0 && (
+              <p className="mb-2 text-right text-xs text-brand-700">
+                {remainingForFreeShipping.toLocaleString()}원 더 담으면 무료배송이에요!
+              </p>
+            )}
             <p className="mb-3 text-right font-bold">합계 {total.toLocaleString()}원</p>
             <form onSubmit={handleCheckout} className="flex flex-col gap-2">
               <input
                 placeholder="받는 분 이름"
                 value={recipientName}
                 onChange={(event) => setRecipientName(event.target.value)}
+                autoComplete="name"
                 className="rounded border border-gray-300 px-3 py-2"
                 required
               />
               <input
+                type="tel"
+                inputMode="tel"
                 placeholder="연락처 (예: 010-1234-5678)"
                 value={recipientPhone}
                 onChange={(event) => setRecipientPhone(event.target.value)}
                 pattern="0\d{1,2}-?\d{3,4}-?\d{4}"
                 title="올바른 전화번호 형식으로 입력해주세요. (예: 010-1234-5678)"
+                autoComplete="tel"
                 className="rounded border border-gray-300 px-3 py-2"
                 required
               />
@@ -271,12 +293,14 @@ export default function MyPage(): JSX.Element {
                 placeholder="상세주소 (동/호수 등)"
                 value={detailAddress}
                 onChange={(event) => setDetailAddress(event.target.value)}
+                autoComplete="address-line2"
                 className="rounded border border-gray-300 px-3 py-2"
               />
               <input
                 placeholder="무통장 입금자명"
                 value={depositorName}
                 onChange={(event) => setDepositorName(event.target.value)}
+                autoComplete="off"
                 className="rounded border border-gray-300 px-3 py-2"
                 required
               />
@@ -335,7 +359,11 @@ export default function MyPage(): JSX.Element {
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 font-medium text-gray-700">
+              <p className="mt-1 text-xs text-gray-400">
+                상품 금액 {order.itemsAmount.toLocaleString()}원 + 배송비{' '}
+                {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
+              </p>
+              <p className="font-medium text-gray-700">
                 합계 {order.totalAmount.toLocaleString()}원
               </p>
               {order.status === 'CANCELED' && order.cancelReason && (

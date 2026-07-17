@@ -61,9 +61,12 @@ export default function GuestOrderLookupPage(): JSX.Element {
           required
         />
         <input
+          type="tel"
+          inputMode="tel"
           placeholder="연락처 (예: 010-1234-5678)"
           value={recipientPhone}
           onChange={(event) => setRecipientPhone(event.target.value)}
+          autoComplete="tel"
           className="rounded border border-gray-300 px-3 py-2"
           required
         />

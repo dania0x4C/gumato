@@ -9,6 +9,7 @@ interface AdminProduct {
   name: string;
   category: string;
   origin: string | null;
+  storageMethod: string | null;
   price: number;
   costPrice: number;
   stock: number;
@@ -28,6 +29,7 @@ const EMPTY_FORM = {
   name: '',
   category: '',
   origin: '',
+  storageMethod: '',
   description: '',
   price: '',
   costPrice: '',
@@ -151,6 +153,7 @@ export default function InventoryPage(): JSX.Element {
         name: form.name,
         category: form.category,
         origin: form.origin || undefined,
+        storageMethod: form.storageMethod || undefined,
         description: form.description,
         price: Number(form.price),
         costPrice: Number(form.costPrice),
@@ -219,6 +222,12 @@ export default function InventoryPage(): JSX.Element {
           className="rounded border border-gray-300 px-3 py-2"
         />
         <input
+          placeholder="보관방법 (예: 냉장보관)"
+          value={form.storageMethod}
+          onChange={(event) => setForm({ ...form, storageMethod: event.target.value })}
+          className="rounded border border-gray-300 px-3 py-2"
+        />
+        <input
           placeholder="판매가"
           type="number"
           min={0}
@@ -280,6 +289,7 @@ export default function InventoryPage(): JSX.Element {
       </form>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
 
+      <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-gray-200 text-gray-500">
@@ -355,12 +365,14 @@ export default function InventoryPage(): JSX.Element {
           ))}
         </tbody>
       </table>
+      </div>
 
       {expandedProductId && (
         <div className="mt-6 rounded border border-gray-200 p-4">
           <h2 className="mb-3 text-sm font-bold">
             옵션 관리 - {products.find((product) => product.id === expandedProductId)?.name}
           </h2>
+          <div className="overflow-x-auto">
           <table className="mb-4 w-full text-left text-sm">
             <thead>
               <tr className="border-b border-gray-200 text-gray-500">
@@ -403,6 +415,7 @@ export default function InventoryPage(): JSX.Element {
               )}
             </tbody>
           </table>
+          </div>
 
           <form onSubmit={handleCreateOption} className="flex flex-wrap items-end gap-2">
             <input

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { APP_NAME } from '@/lib/constants';
 import { useAuthStore } from '@/store/auth-store';
@@ -11,6 +12,23 @@ export function Header(): JSX.Element {
   const itemCount = useCartStore((state) =>
     state.items.reduce((sum, item) => sum + item.quantity, 0),
   );
+  // localStorage에서 장바구니를 복원하기 전까지는 항상 0으로 보여서, 실제 담긴
+  // 개수가 있어도 새로고침 직후 잠깐 배지가 사라졌다 나타나는 깜빡임이 있었습니다.
+  // zustand의 실제 복원 완료 시점을 구독해서, 복원이 끝나기 전까지는 숫자를 표시하지 않습니다.
+  // (서버 사이드 프리렌더링 시에는 persist 확장 자체가 없을 수 있어 항상 optional chaining으로 접근합니다.)
+  const [hasHydrated, setHasHydrated] = useState(() => useCartStore.persist?.hasHydrated() ?? true);
+  useEffect(() => {
+    if (!useCartStore.persist) {
+      return;
+    }
+    // onFinishHydration은 "다음" 복원 완료 시점만 알려주므로, 이 컴포넌트가 마운트되기
+    // 전에 이미 복원이 끝났다면 별도로 즉시 반영해줘야 합니다.
+    if (useCartStore.persist.hasHydrated()) {
+      setHasHydrated(true);
+      return;
+    }
+    return useCartStore.persist.onFinishHydration(() => setHasHydrated(true));
+  }, []);
 
   return (
     <header className="border-b border-gray-200">
@@ -21,7 +39,7 @@ export function Header(): JSX.Element {
         <nav className="flex items-center gap-4 text-sm">
           <Link href="/products">상품</Link>
           <Link href="/my-page">
-            장바구니{itemCount > 0 ? ` (${itemCount})` : ''}
+            장바구니{hasHydrated && itemCount > 0 ? ` (${itemCount})` : ''}
           </Link>
           {user ? (
             <>
