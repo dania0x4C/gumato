@@ -9,6 +9,13 @@ import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
 import { NotificationService } from '../../core/notification/notification.interface';
 
+// bcrypt는 네이티브 바인딩이라 jest.spyOn으로 직접 스파이할 수 없어,
+// 실제 구현을 감싸는 jest.fn으로 교체해 호출 여부를 검증할 수 있게 합니다.
+jest.mock('bcrypt', () => {
+  const actual = jest.requireActual('bcrypt');
+  return { ...actual, compare: jest.fn(actual.compare) };
+});
+
 describe('AuthService', () => {
   let userService: jest.Mocked<
     Pick<
@@ -142,6 +149,17 @@ describe('AuthService', () => {
       await expect(
         service.login({ email: 'nobody@example.com', password: 'password123' }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('존재하지 않는 이메일이어도 응답 시간 차이로 가입 여부가 드러나지 않도록 bcrypt 비교를 동일하게 실행한다', async () => {
+      userService.findByEmail.mockResolvedValue(null);
+      (bcrypt.compare as jest.Mock).mockClear();
+
+      await expect(service.login({ email: 'nobody@example.com', password: 'x' })).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(bcrypt.compare).toHaveBeenCalledWith('x', expect.any(String));
     });
 
     it('비밀번호가 틀리면 (이메일 존재 여부와 구분 없이) 동일한 오류로 거부한다', async () => {

@@ -23,6 +23,14 @@ const RESET_TOKEN_EXPIRY_MINUTES = 30;
 
 @Injectable()
 export class AuthService {
+  // 존재하지 않는 이메일로 로그인 시도 시 bcrypt.compare를 건너뛰면 응답 시간 차이로
+  // 가입 여부를 추측할 수 있습니다(타이밍 공격). 항상 동일한 시간이 걸리도록
+  // 더미 해시를 비교 대상으로 사용합니다.
+  private readonly dummyPasswordHash = bcrypt.hashSync(
+    'dummy-password-for-timing-safety',
+    PASSWORD_SALT_ROUNDS,
+  );
+
   constructor(
     private readonly userService: UserService,
     private readonly jwtService: JwtService,
@@ -41,12 +49,13 @@ export class AuthService {
 
   async login(dto: LoginDto): Promise<TokenResponseDto> {
     const user = await this.userService.findByEmail(dto.email);
-    if (!user) {
-      throw new UnauthorizedException('이메일 또는 비밀번호가 올바르지 않습니다.');
-    }
+    // 사용자가 없어도 동일하게 bcrypt.compare를 실행해 응답 시간을 일정하게 맞춥니다.
+    const isPasswordValid = await bcrypt.compare(
+      dto.password,
+      user?.passwordHash ?? this.dummyPasswordHash,
+    );
 
-    const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!isPasswordValid) {
+    if (!user || !isPasswordValid) {
       throw new UnauthorizedException('이메일 또는 비밀번호가 올바르지 않습니다.');
     }
 

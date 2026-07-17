@@ -15,6 +15,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: configService.get<string>('jwt.secret') ?? 'change-me',
+      // 알고리즘을 명시적으로 고정하지 않으면 토큰의 alg 헤더를 신뢰하게 되어
+      // 알고리즘 혼동 공격(algorithm confusion)에 노출될 수 있습니다.
+      algorithms: ['HS256'],
     });
   }
 

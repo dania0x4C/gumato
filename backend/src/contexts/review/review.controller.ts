@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ReviewService } from './review.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { ProductReviewsResponseDto } from './dto/product-reviews-response.dto';
@@ -20,6 +21,7 @@ export class ReviewController {
 
   @Post('reviews')
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async create(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Body() dto: CreateReviewDto,
@@ -30,6 +32,7 @@ export class ReviewController {
 
   @Delete('reviews/:id')
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async remove(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Param('id') id: string,
