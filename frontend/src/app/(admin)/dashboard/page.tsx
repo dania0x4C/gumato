@@ -14,6 +14,11 @@ interface AdminProduct {
   stock: number;
 }
 
+interface PaginatedProducts {
+  items: AdminProduct[];
+  total: number;
+}
+
 interface RevenuePeriod {
   period: string;
   itemsRevenue: number;
@@ -73,11 +78,19 @@ export default function DashboardPage(): JSX.Element {
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [groupDetail, setGroupDetail] = useState<ProductGroupDetail | null>(null);
 
+  const [productTotal, setProductTotal] = useState(0);
+
   useEffect(() => {
     apiClient.get<AdminOrder[]>('/api/admin/orders').then((response) => setOrders(response.data));
+    // 상품 목록은 관리자 목록 페이지네이션 API를 그대로 쓰되, "등록 상품" 카드는
+    // 정확한 전체 개수(total)를 쓰고 "재고 부족" 카드는 최대 100개까지의 상품으로
+    // 계산합니다(카탈로그가 이보다 커지면 별도 집계 API가 필요합니다).
     apiClient
-      .get<AdminProduct[]>('/api/admin/products')
-      .then((response) => setProducts(response.data));
+      .get<PaginatedProducts>('/api/admin/products', { params: { limit: 100 } })
+      .then((response) => {
+        setProducts(response.data.items);
+        setProductTotal(response.data.total);
+      });
   }, []);
 
   useEffect(() => {
@@ -142,7 +155,7 @@ export default function DashboardPage(): JSX.Element {
         />
         <StatCard
           label="등록 상품"
-          value={`${products.length}개`}
+          value={`${productTotal}개`}
           isActive={expandedCard === 'products'}
           onClick={() => handleToggle('products')}
         />
