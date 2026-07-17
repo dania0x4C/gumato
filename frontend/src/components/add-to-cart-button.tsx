@@ -1,8 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useCartStore } from '@/store/cart-store';
-import { MAX_CART_QUANTITY } from '@/lib/constants';
 import type { Product } from '@/lib/products';
 
 export function AddToCartButton({ product }: { product: Product }): JSX.Element {
@@ -19,6 +18,14 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
   const hasOptions = product.options.length > 0;
   const inStock = hasOptions ? (selectedOption?.inStock ?? false) : product.inStock;
   const lowStock = hasOptions ? (selectedOption?.lowStock ?? false) : product.lowStock;
+  // 정확한 재고 수는 노출하지 않되, 실제 재고를 넘는 수량은 애초에 담을 수 없도록
+  // 서버가 계산해 내려주는 상한(min(재고, 99))으로 "+" 버튼을 막습니다.
+  const maxQuantity = Math.max(1, hasOptions ? (selectedOption?.maxOrderQuantity ?? 1) : product.maxOrderQuantity);
+
+  // 옵션을 바꿨는데 이전에 골라둔 수량이 새 옵션의 상한을 넘으면 맞춰서 줄입니다.
+  useEffect(() => {
+    setQuantity((current) => Math.min(current, maxQuantity));
+  }, [maxQuantity]);
 
   const handleClick = (): void => {
     addItem({
@@ -76,8 +83,8 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
             <span className="w-10 text-center">{quantity}</span>
             <button
               type="button"
-              onClick={() => setQuantity((current) => Math.min(MAX_CART_QUANTITY, current + 1))}
-              disabled={quantity >= MAX_CART_QUANTITY}
+              onClick={() => setQuantity((current) => Math.min(maxQuantity, current + 1))}
+              disabled={quantity >= maxQuantity}
               className="px-3 py-2 text-lg text-gray-500 disabled:text-gray-300"
               aria-label="수량 증가"
             >

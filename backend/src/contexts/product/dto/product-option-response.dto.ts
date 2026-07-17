@@ -1,4 +1,5 @@
 import { ProductOption } from '../domain/product-option.entity';
+import { MAX_ORDER_QUANTITY } from './product-response.dto';
 
 export interface ProductOptionResponseDto {
   id: string;
@@ -6,6 +7,7 @@ export interface ProductOptionResponseDto {
   price: number;
   inStock: boolean;
   lowStock: boolean;
+  maxOrderQuantity: number;
 }
 
 export const toProductOptionResponseDto = (
@@ -18,6 +20,7 @@ export const toProductOptionResponseDto = (
   inStock: option.stock > 0,
   // 정확한 재고 수는 노출하지 않고, "얼마 안 남았다"는 힌트만 boolean으로 제공합니다.
   lowStock: option.stock > 0 && option.stock <= lowStockThreshold,
+  maxOrderQuantity: Math.min(option.stock, MAX_ORDER_QUANTITY),
 });
 
 export interface AdminProductOptionResponseDto {
