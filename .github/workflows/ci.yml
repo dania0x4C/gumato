@@ -38,6 +38,31 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: gumato
+          MYSQL_USER: gumato
+          MYSQL_PASSWORD: gumato
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -u root -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NODE_ENV: development
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: gumato
+      DB_USER: gumato
+      DB_PASSWORD: gumato
+      JWT_SECRET: ci-test-secret
+      JWT_EXPIRES_IN: 1d
+      FRONTEND_URL: http://localhost:3001
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,6 +74,10 @@ jobs:
       - run: npm run lint
       - run: npm run test -- --passWithNoTests
       - run: npm run build
+      # PG/SMS/S3처럼 실제 자격증명이 필요한 외부 연동은 이 환경에 없으므로,
+      # e2e 테스트는 그 부분에 의존하지 않는 흐름(회원가입/로그인/상품조회/
+      # 비회원 주문+무통장입금 결제/입력값 검증/S3 미설정 시 우아한 실패)만 검증합니다.
+      - run: npm run test:e2e
 
   frontend:
     needs: changes
