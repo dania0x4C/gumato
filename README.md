@@ -15,6 +15,7 @@
 - 회원 주문 + 비회원 주문(주문번호+연락처로 조회)
 - 배송비 + 무료배송 기준금액 (상품 합계가 기준 이상이면 배송비 무료, 장바구니에서 "N원 더 담으면 무료배송" 안내)
 - 무통장입금 결제 (실제 동작) + 카드/토스페이먼츠/카카오페이 Strategy 스텁 (PG 계약 후 클래스만 교체하면 되는 구조)
+- 결제 요청 응답에 담긴 실제 입금 계좌(은행명/계좌번호/예금주)를 회원·비회원 체크아웃 화면에 그대로 표시 (계좌 미설정 시에는 안내 문구로 대체)
 - 입금기한(기본 24시간) 자동취소 크론 — 기한이 지나면 주문 취소 + 재고 자동 복구
 - 재고 차감/복구는 비관적 락(pessimistic lock) + DB 트랜잭션으로 동시 주문 시에도 초과 판매 방지
 - 결제 확인과 주문 상태 변경은 하나의 트랜잭션으로 묶여서, 결제만 확정되고 주문은 취소된 상태로 남는 데이터 불일치를 방지
@@ -39,10 +40,13 @@
 - 상품/재고/옵션 관리, 주문·결제 관리(입금확인/환불/배송등록), 회원 권한 관리
 - 활동 감사로그: 상품 수정, 옵션 변경, 회원 권한 변경, 리뷰 강제삭제, 결제 환불 등 기록
 
-### 법적 요건 (전자상거래법 대응)
+### 법적 요건 (전자상거래법 · 농수산물 원산지 표시법 · 개인정보보호법 대응)
 - 이용약관/개인정보처리방침/환불정책 placeholder 페이지 + 실제 사업자정보는 환경변수로 주입
 - 배송 방법 및 소요기간(공급시기) 고지
-- 신선식품 청약철회 제한 안내 + 체크아웃 시 동의 체크박스
+- 신선식품 청약철회 제한 안내 + 체크아웃 시 동의 체크박스 (체크 안 하면 서버 요청 전 프론트에서부터 차단, HTML `required` 우회에 대비한 이중 검증)
+- 결제대금예치(에스크로)·소비자피해보상보험·채무지급보증계약 미가입 사실을 결제 전 화면과 이용약관에 고지 (전자상거래법 제24조 — 실제 가입 시 `NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true`로 전환)
+- 원산지는 상품 등록 시 선택이 아닌 필수 입력값 (농수산물의 원산지 표시 등에 관한 법률 대응 — DTO/관리자 폼 양쪽에서 강제)
+- 개인정보처리방침에 쿠키·로컬스토리지 사용 안내, 만 14세 미만 아동 관련 조항 명시
 - 회원가입 시 약관/개인정보처리방침 동의 필수
 
 ### SEO
@@ -90,14 +94,16 @@ docker compose up -d --build
 코드는 모두 준비되어 있고, 아래는 실제 값/계약이 필요한 항목입니다.
 
 - [ ] 사업자정보 (`NEXT_PUBLIC_COMPANY_*`, `NEXT_PUBLIC_BUSINESS_REG_NO`, `NEXT_PUBLIC_MAIL_ORDER_REG_NO`)
-- [ ] 무통장입금 계좌 (`BANK_*`)
+- [ ] 무통장입금 계좌 (`BANK_*`) — 설정하지 않으면 결제 화면에 "계좌 정보를 불러오지 못했습니다" 안내가 표시됩니다
 - [ ] 도메인 + HTTPS, `NEXT_PUBLIC_SITE_URL` / `FRONTEND_URL` 실제 도메인으로 변경
 - [ ] 운영용 `JWT_SECRET` (강력한 랜덤 값으로 교체, 기본값이면 프로덕션 부팅이 거부됨)
 - [ ] 리버스 프록시(nginx/ALB 등) 뒤에 배포한다면 `TRUST_PROXY=true`
 - [ ] PG 계약 (토스페이먼츠/카카오페이 등) 후 해당 Strategy 클래스를 실제 연동으로 교체
+- [ ] 결제대금예치(에스크로)/소비자피해보상보험/채무지급보증계약 중 하나에 가입하면 `NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true`로 변경하고 관련 문구를 실제 서비스명으로 수정
 - [ ] SMS/카카오톡 알림톡 API 키 발급 후 `NotificationService` 구현체 교체
 - [ ] S3 버킷 + 자격증명 (`AWS_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
 - [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
+- [ ] 이용약관/개인정보처리방침의 "(입력 필요)" 표시 조항은 실제 서비스 내용에 맞게 채운 뒤 변호사·세무사 등 전문가 검토 필요 (템플릿 상태로는 게시 불가)
 
 ## 파일 구조
 
@@ -150,9 +156,10 @@ gumato/
     │   │       ├── dashboard/, inventory/, orders/, users/
     │   │
     │   ├── components/           # header, footer, product-card, product-image(깨진 이미지 대체),
-    │   │                          # product-reviews, add-to-cart-button 등
+    │   │                          # product-reviews, add-to-cart-button, deposit-info(입금 계좌 안내),
+    │   │                          # purchase-protection-notice(에스크로 미가입 고지) 등
     │   ├── lib/                  # api-client(401 자동 재로그인 리다이렉트), products, order-status(한글 라벨),
-    │   │                          # daum-postcode(주소검색), constants
+    │   │                          # daum-postcode(주소검색), bank-account, constants
     │   └── store/                # Zustand: auth-store, cart-store(hydration 안전 처리)
     │
     ├── Dockerfile
