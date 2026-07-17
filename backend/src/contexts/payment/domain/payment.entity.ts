@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   OneToOne,
   PrimaryGeneratedColumn,
@@ -23,6 +24,8 @@ export class Payment {
   @Column({ type: 'enum', enum: PaymentMethod })
   method: PaymentMethod;
 
+  // 매출 집계가 이 컬럼으로 필터링하므로(WHERE status = 'CONFIRMED') 인덱스를 둡니다.
+  @Index()
   @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING })
   status: PaymentStatus;
 
@@ -32,6 +35,8 @@ export class Payment {
   @Column()
   depositorName: string;
 
+  // 매출 집계가 이 컬럼으로 기간을 그룹핑/필터링하므로 인덱스를 둡니다.
+  @Index()
   @Column({ type: 'timestamp', nullable: true })
   confirmedAt: Date | null;
 

@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
@@ -47,6 +48,8 @@ export class Product {
 
   // 이름이 바뀌어 다시 등록된 동일 품목(예: "양파" 비활성화 후 "햇양파"로 재등록)을
   // 매출 집계에서 한 그룹으로 묶기 위한 필드입니다. null이면 자기 자신만의 그룹입니다.
+  // 매출 집계 쿼리가 이 컬럼으로 IN 조회/그룹핑하므로 인덱스를 둡니다.
+  @Index()
   @Column({ type: 'varchar', nullable: true })
   groupId: string | null;
 

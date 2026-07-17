@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   OneToMany,
@@ -12,6 +13,9 @@ import { User } from '../../user/domain/user.entity';
 import { OrderStatus } from './order-status.enum';
 import { OrderItem } from './order-item.entity';
 
+// 입금기한 자동취소 크론(expireOverdueOrders)이 'WHERE status = PENDING_PAYMENT AND
+// paymentDueAt < now()'로 주기적으로 스캔하므로, 두 컬럼을 함께 인덱싱합니다.
+@Index(['status', 'paymentDueAt'])
 @Entity('orders')
 export class Order {
   @PrimaryGeneratedColumn('uuid')
