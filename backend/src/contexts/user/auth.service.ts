@@ -13,10 +13,7 @@ import { toUserResponseDto } from './dto/user-response.dto';
 import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
 import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
-import {
-  NOTIFICATION_SERVICE,
-  NotificationService,
-} from '../../core/notification/notification.interface';
+import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 
 const PASSWORD_SALT_ROUNDS = 10;
 const RESET_TOKEN_EXPIRY_MINUTES = 30;
@@ -35,8 +32,8 @@ export class AuthService {
     private readonly userService: UserService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    @Inject(NOTIFICATION_SERVICE)
-    private readonly notificationService: NotificationService,
+    @Inject(EMAIL_SERVICE)
+    private readonly emailService: EmailService,
   ) {}
 
   async register(dto: RegisterDto): Promise<TokenResponseDto> {
@@ -72,10 +69,11 @@ export class AuthService {
     if (user) {
       const frontendUrl = this.configService.get<string>('app.frontendUrl');
       const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
-      void this.notificationService
+      void this.emailService
         .send(
           user.email,
-          `[Gumato] 비밀번호 재설정 링크입니다 (${RESET_TOKEN_EXPIRY_MINUTES}분간 유효): ${resetUrl}`,
+          '[Gumato] 비밀번호 재설정 안내',
+          `비밀번호 재설정 링크입니다 (${RESET_TOKEN_EXPIRY_MINUTES}분간 유효): ${resetUrl}`,
         )
         .catch(() => undefined);
     }

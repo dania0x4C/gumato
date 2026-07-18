@@ -18,6 +18,7 @@ import {
   NOTIFICATION_SERVICE,
   NotificationService,
 } from '../../core/notification/notification.interface';
+import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 
 const CANCELABLE_BY_CUSTOMER: OrderStatus[] = [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID];
 
@@ -33,6 +34,8 @@ export class OrderService {
     private readonly stockMovementService: StockMovementService,
     @Inject(NOTIFICATION_SERVICE)
     private readonly notificationService: NotificationService,
+    @Inject(EMAIL_SERVICE)
+    private readonly emailService: EmailService,
   ) {}
 
   async createOrder(userId: string | null, dto: CreateOrderDto): Promise<Order> {
@@ -180,9 +183,11 @@ export class OrderService {
 
     if (lowStockAlerts.length > 0) {
       const adminEmails = this.configService.get<string[]>('admin.adminEmails') ?? [];
-      const message = `[Gumato] 재고 부족 알림\n${lowStockAlerts.join('\n')}`;
+      const message = lowStockAlerts.join('\n');
       for (const adminEmail of adminEmails) {
-        void this.notificationService.send(adminEmail, message).catch(() => undefined);
+        void this.emailService
+          .send(adminEmail, '[Gumato] 재고 부족 알림', message)
+          .catch(() => undefined);
       }
     }
 

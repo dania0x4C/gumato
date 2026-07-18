@@ -10,14 +10,14 @@ import { UserController } from './user.controller';
 import { UserAdminController } from './user-admin.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { AuditLogModule } from '../audit-log/audit-log.module';
-import { NotificationModule } from '../../core/notification/notification.module';
+import { EmailModule } from '../../core/email/email.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([User]),
     PassportModule,
     AuditLogModule,
-    NotificationModule,
+    EmailModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

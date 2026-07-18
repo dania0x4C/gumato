@@ -81,7 +81,7 @@
 
 ## 테스트
 
-- **단위 테스트** (`backend/src/**/*.spec.ts`, 163개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력 등)을 각 기능 옆에 동반. `npm run test`
+- **단위 테스트** (`backend/src/**/*.spec.ts`, 170개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력, SMS/이메일 발송 등)을 각 기능 옆에 동반. `npm run test`
 - **E2E 테스트** (`backend/test/app.e2e-spec.ts`, 17개): 실제 DB에 붙여 회원가입→로그인→인가, 상품 조회, 비회원 주문→무통장입금 결제→주문조회 전체 흐름, 입력값 검증을 HTTP 레벨로 검증. `npm run test:e2e`
   - 카드/토스/카카오페이, 실제 SMS/카카오톡, 실제 S3 자격증명처럼 이 환경에 없는 외부 연동은 검증 대상에서 제외하고, 대신 "자격증명이 없을 때 안전하게 503을 반환하는지"처럼 그 경계 자체를 검증합니다.
 - CI에서는 MySQL 서비스 컨테이너를 띄워 lint → 단위 테스트 → 빌드 → E2E 테스트 순으로 실행됩니다.
@@ -113,7 +113,8 @@ docker compose up -d --build
 - [ ] 리버스 프록시(nginx/ALB 등) 뒤에 배포한다면 `TRUST_PROXY=true`
 - [ ] PG 계약 (토스페이먼츠/카카오페이 등) 후 해당 Strategy 클래스를 실제 연동으로 교체
 - [ ] 결제대금예치(에스크로)/소비자피해보상보험/채무지급보증계약 중 하나에 가입하면 `NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true`로 변경하고 관련 문구를 실제 서비스명으로 수정
-- [ ] SMS/카카오톡 알림톡 API 키 발급 후 `NotificationService` 구현체 교체
+- [ ] 솔라피(SMS) 발신번호 사전등록 후 `SOLAPI_API_KEY`/`SOLAPI_API_SECRET`/`SOLAPI_SENDER_PHONE` 설정 — 연동 코드는 이미 완성되어 있고, 값을 넣으면 바로 실제 발송됩니다(비어있으면 콘솔 로그로 대체)
+- [ ] Resend(이메일) 도메인 인증 후 `RESEND_API_KEY`/`EMAIL_FROM_ADDRESS` 설정 — 비밀번호 재설정, 관리자 재고부족 알림에 사용(비어있으면 콘솔 로그로 대체)
 - [ ] 이미지 업로드용 스토리지 자격증명. 실제 AWS S3(`AWS_S3_BUCKET`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)를 쓰거나, 비용 없이 쓰려면 Oracle Cloud Object Storage나 Cloudflare R2처럼 S3 호환 스토리지 + `AWS_S3_ENDPOINT`
 - [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
 - [ ] 이용약관/개인정보처리방침의 "(입력 필요)" 표시 조항은 실제 서비스 내용에 맞게 채운 뒤 변호사·세무사 등 전문가 검토 필요 (템플릿 상태로는 게시 불가)
@@ -139,12 +140,14 @@ gumato/
 │   │   ├── app.module.ts
 │   │   │
 │   │   ├── core/                 # 컨텍스트에 종속되지 않는 공통 인프라
-│   │   │   ├── config/           # app/db/jwt/bank/admin/order/storage/inventory/shipping 환경설정
+│   │   │   ├── config/           # app/db/jwt/bank/admin/order/storage/inventory/shipping/
+│   │   │   │                      # notification/email 환경설정
 │   │   │   ├── decorators/       # @Roles, @CurrentUser
 │   │   │   ├── guards/           # JwtAuthGuard(한글 에러 메시지), RolesGuard
 │   │   │   ├── filters/          # 전역 HTTP 예외 필터 (내부 오류 정보 비노출)
 │   │   │   ├── health/           # GET /api/health (DB 연결 확인, 도커 헬스체크용)
-│   │   │   ├── notification/     # SMS/카카오톡 알림 인터페이스 (현재 콘솔 로그 스텁)
+│   │   │   ├── notification/     # SMS 발송 (솔라피 연동, 자격증명 미설정 시 콘솔 로그로 대체)
+│   │   │   ├── email/            # 이메일 발송 (Resend 연동, 자격증명 미설정 시 콘솔 로그로 대체)
 │   │   │   ├── storage/          # S3 presigned URL 업로드 인터페이스
 │   │   │   └── validators/       # 한국 휴대폰번호 정규식, 목록 조회 DTO 공통 page/limit 검증 데코레이터
 │   │   │

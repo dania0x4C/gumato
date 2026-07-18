@@ -10,6 +10,7 @@ import { ProductOption } from '../product/domain/product-option.entity';
 import { StockMovementService } from '../product/stock-movement.service';
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
 import { NotificationService } from '../../core/notification/notification.interface';
+import { EmailService } from '../../core/email/email.interface';
 
 describe('OrderService', () => {
   const buildOrder = (status: OrderStatus, overrides: Partial<Order> = {}): Order =>
@@ -31,6 +32,7 @@ describe('OrderService', () => {
   >;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
   let notificationService: jest.Mocked<NotificationService>;
+  let emailService: jest.Mocked<EmailService>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
   let service: OrderService;
   // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
@@ -68,6 +70,7 @@ describe('OrderService', () => {
     orderRepository = { findOne: jest.fn(), find: jest.fn() };
     configService = { get: jest.fn().mockReturnValue(24) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
+    emailService = { send: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = { record: jest.fn().mockResolvedValue(undefined) };
 
     service = new OrderService(
@@ -77,6 +80,7 @@ describe('OrderService', () => {
       configService as unknown as ConfigService,
       stockMovementService as unknown as StockMovementService,
       notificationService,
+      emailService,
     );
   });
 
@@ -338,8 +342,9 @@ describe('OrderService', () => {
         shippingAddress: '서울',
       });
 
-      expect(notificationService.send).toHaveBeenCalledWith(
+      expect(emailService.send).toHaveBeenCalledWith(
         'admin@example.com',
+        expect.any(String),
         expect.stringContaining('당근'),
       );
     });
@@ -356,12 +361,9 @@ describe('OrderService', () => {
         shippingAddress: '서울',
       });
 
-      // 주문 접수 알림(고객)만 발송되고, 재고부족 알림(관리자)은 발송되지 않아야 합니다.
+      // 주문 접수 알림(고객, SMS)만 발송되고, 재고부족 알림(관리자, 이메일)은 발송되지 않아야 합니다.
       expect(notificationService.send).toHaveBeenCalledTimes(1);
-      expect(notificationService.send).not.toHaveBeenCalledWith(
-        'admin@example.com',
-        expect.anything(),
-      );
+      expect(emailService.send).not.toHaveBeenCalled();
     });
 
     it('임계치 이상으로 재고가 충분하면 알림을 보내지 않는다', async () => {

@@ -7,7 +7,7 @@ import { AuthService } from './auth.service';
 import { UserService } from './user.service';
 import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
-import { NotificationService } from '../../core/notification/notification.interface';
+import { EmailService } from '../../core/email/email.interface';
 
 // bcrypt는 네이티브 바인딩이라 jest.spyOn으로 직접 스파이할 수 없어,
 // 실제 구현을 감싸는 jest.fn으로 교체해 호출 여부를 검증할 수 있게 합니다.
@@ -29,7 +29,7 @@ describe('AuthService', () => {
   >;
   let jwtService: jest.Mocked<Pick<JwtService, 'sign'>>;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
-  let notificationService: jest.Mocked<NotificationService>;
+  let emailService: jest.Mocked<EmailService>;
   let service: AuthService;
 
   beforeEach(() => {
@@ -47,13 +47,13 @@ describe('AuthService', () => {
         return [];
       }),
     };
-    notificationService = { send: jest.fn().mockResolvedValue(undefined) };
+    emailService = { send: jest.fn().mockResolvedValue(undefined) };
 
     service = new AuthService(
       userService as unknown as UserService,
       jwtService as unknown as JwtService,
       configService as unknown as ConfigService,
-      notificationService,
+      emailService,
     );
   });
 
@@ -211,8 +211,9 @@ describe('AuthService', () => {
         expect.any(String),
         expect.any(Date),
       );
-      expect(notificationService.send).toHaveBeenCalledWith(
+      expect(emailService.send).toHaveBeenCalledWith(
         'customer@example.com',
+        expect.any(String),
         expect.stringContaining('http://localhost:3001/reset-password?token='),
       );
     });
@@ -225,7 +226,7 @@ describe('AuthService', () => {
       expect(result.message).toBe(
         '입력하신 이메일로 가입된 계정이 있다면 재설정 링크를 보내드렸습니다.',
       );
-      expect(notificationService.send).not.toHaveBeenCalled();
+      expect(emailService.send).not.toHaveBeenCalled();
     });
   });
 
