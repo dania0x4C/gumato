@@ -46,4 +46,8 @@ export class CreateOrderDto {
   @IsString()
   @IsNotEmpty({ message: '배송지 주소를 입력해주세요.' })
   shippingAddress: string;
+
+  @IsOptional()
+  @IsString()
+  couponCode?: string;
 }

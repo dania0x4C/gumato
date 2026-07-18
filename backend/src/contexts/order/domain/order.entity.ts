@@ -39,6 +39,15 @@ export class Order {
   @Column({ type: 'decimal', precision: 10, scale: 0, default: 0 })
   shippingFee: number;
 
+  // 적용된 쿠폰이 있다면 그 코드를 남깁니다(쿠폰이 나중에 수정/비활성화되어도 주문 시점
+  // 기록은 그대로 남아야 하므로 FK가 아닌 일반 컬럼입니다).
+  @Column({ type: 'varchar', nullable: true })
+  couponCode: string | null;
+
+  @Column({ type: 'decimal', precision: 10, scale: 0, default: 0 })
+  discountAmount: number;
+
+  // totalAmount = itemsAmount + shippingFee - discountAmount.
   @Column({ type: 'decimal', precision: 10, scale: 0 })
   totalAmount: number;
 

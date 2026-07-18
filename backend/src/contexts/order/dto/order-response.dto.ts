@@ -15,6 +15,8 @@ export interface OrderResponseDto {
   status: OrderStatus;
   itemsAmount: number;
   shippingFee: number;
+  couponCode: string | null;
+  discountAmount: number;
   totalAmount: number;
   recipientName: string;
   recipientPhone: string;
@@ -36,6 +38,8 @@ export const toOrderResponseDto = (order: Order): OrderResponseDto => ({
   status: order.status,
   itemsAmount: Number(order.itemsAmount),
   shippingFee: Number(order.shippingFee),
+  couponCode: order.couponCode,
+  discountAmount: Number(order.discountAmount),
   totalAmount: Number(order.totalAmount),
   recipientName: order.recipientName,
   recipientPhone: order.recipientPhone,

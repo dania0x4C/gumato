@@ -19,6 +19,7 @@ import {
   NotificationService,
 } from '../../core/notification/notification.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
+import { CouponService } from '../coupon/coupon.service';
 
 const CANCELABLE_BY_CUSTOMER: OrderStatus[] = [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID];
 
@@ -36,6 +37,7 @@ export class OrderService {
     private readonly notificationService: NotificationService,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
+    private readonly couponService: CouponService,
   ) {}
 
   async createOrder(userId: string | null, dto: CreateOrderDto): Promise<Order> {
@@ -134,11 +136,22 @@ export class OrderService {
         itemsAmount += Number(unitPrice) * requested.quantity;
       }
 
+      // 무료배송 기준은 쿠폰 할인 전 상품 금액으로 판단합니다. 할인 때문에 오히려
+      // 무료배송 혜택을 잃는 상황을 막기 위해서입니다.
       const shippingFeeAmount = this.configService.get<number>('shipping.fee') ?? 3000;
       const freeShippingThreshold =
         this.configService.get<number>('shipping.freeThreshold') ?? 30000;
       const shippingFee = itemsAmount >= freeShippingThreshold ? 0 : shippingFeeAmount;
-      const totalAmount = itemsAmount + shippingFee;
+
+      let discountAmount = 0;
+      let appliedCouponCode: string | null = null;
+      if (dto.couponCode) {
+        const applied = await this.couponService.applyCoupon(dto.couponCode, itemsAmount, manager);
+        discountAmount = applied.discountAmount;
+        appliedCouponCode = applied.coupon.code;
+      }
+
+      const totalAmount = itemsAmount + shippingFee - discountAmount;
 
       const paymentDueHours = this.configService.get<number>('order.paymentDueHours') ?? 24;
       const paymentDueAt = new Date(Date.now() + paymentDueHours * 60 * 60 * 1000);
@@ -149,6 +162,8 @@ export class OrderService {
         status: OrderStatus.PENDING_PAYMENT,
         itemsAmount,
         shippingFee,
+        couponCode: appliedCouponCode,
+        discountAmount,
         totalAmount,
         recipientName: dto.recipientName,
         recipientPhone: dto.recipientPhone,

@@ -11,6 +11,7 @@ import { StockMovementService } from '../product/stock-movement.service';
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
 import { NotificationService } from '../../core/notification/notification.interface';
 import { EmailService } from '../../core/email/email.interface';
+import { CouponService } from '../coupon/coupon.service';
 
 describe('OrderService', () => {
   const buildOrder = (status: OrderStatus, overrides: Partial<Order> = {}): Order =>
@@ -34,6 +35,7 @@ describe('OrderService', () => {
   let notificationService: jest.Mocked<NotificationService>;
   let emailService: jest.Mocked<EmailService>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
+  let couponService: jest.Mocked<Pick<CouponService, 'applyCoupon'>>;
   let service: OrderService;
   // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
   // 테스트별로 지정합니다. 대부분 orderRepository.findOne에 넘긴 것과 같은 객체를 씁니다.
@@ -72,6 +74,7 @@ describe('OrderService', () => {
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
     emailService = { send: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = { record: jest.fn().mockResolvedValue(undefined) };
+    couponService = { applyCoupon: jest.fn() };
 
     service = new OrderService(
       orderRepository as unknown as Repository<Order>,
@@ -81,6 +84,7 @@ describe('OrderService', () => {
       stockMovementService as unknown as StockMovementService,
       notificationService,
       emailService,
+      couponService as unknown as CouponService,
     );
   });
 
@@ -493,6 +497,74 @@ describe('OrderService', () => {
       expect(Number(order.itemsAmount)).toBe(30000);
       expect(Number(order.shippingFee)).toBe(0);
       expect(Number(order.totalAmount)).toBe(30000);
+    });
+  });
+
+  describe('createOrder - 쿠폰 할인', () => {
+    const buildManagerForProduct = (product: {
+      id: string;
+      isActive: boolean;
+      stock: number;
+      name: string;
+      price: number;
+    }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
+      createQueryBuilder: jest.fn().mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([product]),
+      }),
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+    });
+
+    beforeEach(() => {
+      configService.get.mockImplementation((key: unknown) => {
+        if (key === 'order.paymentDueHours') return 24;
+        if (key === 'shipping.fee') return 3000;
+        if (key === 'shipping.freeThreshold') return 30000;
+        return undefined;
+      });
+    });
+
+    it('쿠폰 코드가 있으면 CouponService에 할인 전 상품 금액으로 적용을 위임하고, 할인만큼 총액에서 뺀다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 10000 };
+      const manager = buildManagerForProduct(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+      couponService.applyCoupon.mockResolvedValue({
+        coupon: { code: 'WELCOME3000' } as never,
+        discountAmount: 3000,
+      });
+
+      const order = await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+        couponCode: 'welcome3000',
+      });
+
+      expect(couponService.applyCoupon).toHaveBeenCalledWith('welcome3000', 10000, manager);
+      expect(order.couponCode).toBe('WELCOME3000');
+      expect(Number(order.discountAmount)).toBe(3000);
+      // 상품금액 10000 + 배송비 3000(무료배송 기준 미달) - 할인 3000
+      expect(Number(order.totalAmount)).toBe(10000);
+    });
+
+    it('쿠폰 코드가 없으면 CouponService를 호출하지 않는다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 10000 };
+      const manager = buildManagerForProduct(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      const order = await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(couponService.applyCoupon).not.toHaveBeenCalled();
+      expect(order.couponCode).toBeNull();
+      expect(Number(order.discountAmount)).toBe(0);
     });
   });
 

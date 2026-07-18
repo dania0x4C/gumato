@@ -13,6 +13,7 @@ import { OrderExpirationTask } from './order-expiration.task';
 import { NotificationModule } from '../../core/notification/notification.module';
 import { EmailModule } from '../../core/email/email.module';
 import { ProductModule } from '../product/product.module';
+import { CouponModule } from '../coupon/coupon.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { ProductModule } from '../product/product.module';
     NotificationModule,
     EmailModule,
     ProductModule,
+    CouponModule,
   ],
   controllers: [OrderController, OrderAdminController, GuestOrderController],
   providers: [OrderService, OrderExpirationTask],

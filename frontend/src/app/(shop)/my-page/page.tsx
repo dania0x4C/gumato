@@ -63,11 +63,44 @@ export default function MyPage(): JSX.Element {
     bankAccount: BankAccount | null;
     amount: number;
   } | null>(null);
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(
+    null,
+  );
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
   const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const estimatedShippingFee = itemsTotal >= FREE_SHIPPING_THRESHOLD || itemsTotal === 0 ? 0 : SHIPPING_FEE;
-  const total = itemsTotal + estimatedShippingFee;
+  const discountAmount = appliedCoupon?.discountAmount ?? 0;
+  const total = itemsTotal + estimatedShippingFee - discountAmount;
   const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - itemsTotal);
+
+  const handleApplyCoupon = async (): Promise<void> => {
+    if (!couponCode.trim() || isApplyingCoupon) {
+      return;
+    }
+    setCouponError(null);
+    setIsApplyingCoupon(true);
+    try {
+      const { data } = await apiClient.post<{ discountAmount: number }>('/api/coupons/preview', {
+        code: couponCode.trim(),
+        itemsAmount: itemsTotal,
+      });
+      setAppliedCoupon({ code: couponCode.trim(), discountAmount: data.discountAmount });
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(getErrorMessage(err, '쿠폰을 적용할 수 없습니다.'));
+    } finally {
+      setIsApplyingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = (): void => {
+    setAppliedCoupon(null);
+    setCouponCode('');
+    setCouponError(null);
+  };
 
   const loadOrders = (): void => {
     if (!user) {
@@ -114,6 +147,7 @@ export default function MyPage(): JSX.Element {
         recipientName,
         recipientPhone,
         shippingAddress,
+        couponCode: appliedCoupon?.code,
       });
       const { data: payment } = await apiClient.post(
         '/api/payments',
@@ -128,6 +162,8 @@ export default function MyPage(): JSX.Element {
       setZonecode('');
       setBaseAddress('');
       setDetailAddress('');
+      setAppliedCoupon(null);
+      setCouponCode('');
 
       if (paymentMethod === 'CARD') {
         try {
@@ -288,6 +324,46 @@ export default function MyPage(): JSX.Element {
               <p className="mb-2 text-right text-xs text-brand-700">
                 {remainingForFreeShipping.toLocaleString()}원 더 담으면 무료배송이에요!
               </p>
+            )}
+            <div className="mb-3 flex gap-2">
+              {appliedCoupon ? (
+                <div className="flex flex-1 items-center justify-between rounded border border-brand-200 bg-brand-50 px-3 py-2 text-sm">
+                  <span className="font-medium text-brand-700">
+                    {appliedCoupon.code} 적용됨 (-{appliedCoupon.discountAmount.toLocaleString()}원)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRemoveCoupon}
+                    className="text-xs text-gray-500 underline"
+                  >
+                    취소
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <input
+                    placeholder="쿠폰 코드"
+                    value={couponCode}
+                    onChange={(event) => setCouponCode(event.target.value)}
+                    className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    disabled={isApplyingCoupon}
+                    className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm disabled:text-gray-300"
+                  >
+                    {isApplyingCoupon ? '확인 중...' : '쿠폰 적용'}
+                  </button>
+                </>
+              )}
+            </div>
+            {couponError && <p className="mb-2 text-xs text-red-500">{couponError}</p>}
+            {discountAmount > 0 && (
+              <div className="mb-1 flex justify-between text-sm text-brand-700">
+                <span>쿠폰 할인</span>
+                <span>-{discountAmount.toLocaleString()}원</span>
+              </div>
             )}
             <p className="mb-3 text-right font-bold">합계 {total.toLocaleString()}원</p>
             <form onSubmit={handleCheckout} className="flex flex-col gap-2">
