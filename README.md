@@ -67,7 +67,7 @@
 - **JWT**: 매 요청마다 DB에서 최신 role을 다시 조회 (토큰에 박제된 권한이 아니라 실시간 권한을 사용 — 관리자 권한 회수가 토큰 만료를 기다리지 않고 즉시 반영됨). 서명 알고리즘(HS256)을 명시적으로 고정해 알고리즘 혼동 공격을 방지. 인증 실패 시 일관된 한글 메시지 반환.
 - **로그인 타이밍 공격 방지**: 존재하지 않는 이메일로 로그인 시도해도 존재하는 이메일과 동일한 시간이 걸리도록 더미 해시와 비교 (응답 시간으로 가입 여부를 추측할 수 없음).
 - **비밀번호**: bcrypt 해시 저장. 재설정 토큰은 원본이 아닌 SHA-256 해시로 저장되고 1회용.
-- **Rate limiting**: 로그인/회원가입/비밀번호 찾기·재설정, 회원·비회원 주문 생성, 결제 시작, 리뷰 작성·삭제 등 민감한 쓰기 작업에 개별 제한 적용.
+- **Rate limiting**: 로그인/회원가입/비밀번호 찾기·재설정, 회원·비회원 주문 생성, 결제 시작, 리뷰 작성·삭제 등 민감한 쓰기 작업에 개별 제한 적용. 카운터는 Redis에 저장되어(인메모리 아님) 백엔드 재시작·재배포에도 유지되고, 나중에 인스턴스를 여러 대로 늘려도 인스턴스 간에 카운터가 공유됩니다.
 - **입력 검증**: 전역 ValidationPipe(whitelist + forbidNonWhitelisted)로 정의되지 않은 필드는 요청 단계에서 차단.
 - **보안 헤더**: Helmet 적용 (HSTS, X-Frame-Options, X-Content-Type-Options 등).
 - **trust proxy**: 리버스 프록시 뒤에 배포할 때만 `TRUST_PROXY=true`로 켜도록 설계 — 직접 노출된 상태에서 켜두면 X-Forwarded-For 위조로 rate limit이 우회될 수 있어 기본값은 꺼짐.
@@ -76,7 +76,7 @@
 
 ## 기술 스택
 
-- **Backend**: NestJS, TypeORM, MySQL, JWT(Passport), class-validator, @nestjs/throttler, @nestjs/schedule
+- **Backend**: NestJS, TypeORM, MySQL, Redis(rate limit 저장소), JWT(Passport), class-validator, @nestjs/throttler, @nestjs/schedule
 - **Frontend**: Next.js(App Router), Tailwind CSS, Zustand, xlsx(관리자 주문 엑셀 내보내기)
 - **Infra**: Docker Compose, GitHub Actions CI/CD
 
@@ -144,7 +144,7 @@ gumato/
 │   │   │
 │   │   ├── core/                 # 컨텍스트에 종속되지 않는 공통 인프라
 │   │   │   ├── config/           # app/db/jwt/bank/admin/order/storage/inventory/shipping/
-│   │   │   │                      # notification/email 환경설정
+│   │   │   │                      # notification/email/payment/redis 환경설정
 │   │   │   ├── decorators/       # @Roles, @CurrentUser
 │   │   │   ├── guards/           # JwtAuthGuard(한글 에러 메시지), RolesGuard
 │   │   │   ├── filters/          # 전역 HTTP 예외 필터 (내부 오류 정보 비노출)

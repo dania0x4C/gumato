@@ -53,6 +53,15 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     env:
       NODE_ENV: development
       DB_HOST: 127.0.0.1
@@ -60,6 +69,8 @@ jobs:
       DB_NAME: gumato
       DB_USER: gumato
       DB_PASSWORD: gumato
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
       JWT_SECRET: ci-test-secret
       JWT_EXPIRES_IN: 1d
       FRONTEND_URL: http://localhost:3001

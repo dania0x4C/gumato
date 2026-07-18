@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { ScheduleModule } from '@nestjs/schedule';
 import { appConfig } from './core/config/app.config';
 import { databaseConfig } from './core/config/database.config';
@@ -16,6 +17,7 @@ import { shippingConfig } from './core/config/shipping.config';
 import { notificationConfig } from './core/config/notification.config';
 import { emailConfig } from './core/config/email.config';
 import { paymentConfig } from './core/config/payment.config';
+import { redisConfig } from './core/config/redis.config';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
@@ -42,10 +44,24 @@ import { HealthController } from './core/health/health.controller';
         notificationConfig,
         emailConfig,
         paymentConfig,
+        redisConfig,
       ],
     }),
     ScheduleModule.forRoot(),
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
+    // rate limit 카운터를 인메모리 대신 Redis에 저장합니다. 인메모리였다면 배포/재시작마다
+    // 카운터가 초기화되고, 나중에 백엔드를 여러 인스턴스로 늘리면 인스턴스별로 따로 노는
+    // 문제가 있었습니다(로그인 시도 제한 등 보안 목적의 rate limit이 실질적으로 느슨해짐).
+    ThrottlerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        throttlers: [{ name: 'default', ttl: 60_000, limit: 60 }],
+        storage: new ThrottlerStorageRedisService({
+          host: configService.get<string>('redis.host'),
+          port: configService.get<number>('redis.port'),
+        }),
+      }),
+    }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
