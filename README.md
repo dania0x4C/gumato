@@ -73,16 +73,17 @@
 - **trust proxy**: 리버스 프록시 뒤에 배포할 때만 `TRUST_PROXY=true`로 켜도록 설계 — 직접 노출된 상태에서 켜두면 X-Forwarded-For 위조로 rate limit이 우회될 수 있어 기본값은 꺼짐.
 - **에러 응답**: 예상치 못한 서버 오류는 내부 정보(스택, DB 에러 메시지 등)를 감추고 일반 메시지만 반환.
 - **개인정보 최소 노출**: 리뷰 작성자 이름 마스킹, 정확한 재고 수 비공개(boolean 힌트만), 비회원 주문조회는 주문번호+연락처가 모두 일치해야 하며 어느 쪽이 틀렸는지 구분하지 않음(열거 공격 방지).
+- **에러 트래킹(Sentry)**: 예상치 못한 서버 오류(5xx)와 프론트엔드 런타임 오류를 실시간으로 수집합니다. 검증 실패 등 정상적인 4xx는 노이즈를 줄이기 위해 보내지 않습니다. `SENTRY_DSN`/`NEXT_PUBLIC_SENTRY_DSN`이 비어있으면(기본값) 아무 것도 전송하지 않습니다.
 
 ## 기술 스택
 
-- **Backend**: NestJS, TypeORM, MySQL, Redis(rate limit 저장소), JWT(Passport), class-validator, @nestjs/throttler, @nestjs/schedule
-- **Frontend**: Next.js(App Router), Tailwind CSS, Zustand, xlsx(관리자 주문 엑셀 내보내기)
+- **Backend**: NestJS, TypeORM, MySQL, Redis(rate limit 저장소), JWT(Passport), class-validator, @nestjs/throttler, @nestjs/schedule, Sentry(에러 트래킹)
+- **Frontend**: Next.js(App Router), Tailwind CSS, Zustand, xlsx(관리자 주문 엑셀 내보내기), Sentry(에러 트래킹)
 - **Infra**: Docker Compose, GitHub Actions CI/CD
 
 ## 테스트
 
-- **단위 테스트** (`backend/src/**/*.spec.ts`, 181개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력, SMS/이메일 발송, 카드 결제 승인/취소 등)을 각 기능 옆에 동반. `npm run test`
+- **단위 테스트** (`backend/src/**/*.spec.ts`, 182개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력, SMS/이메일 발송, 카드 결제 승인/취소 등)을 각 기능 옆에 동반. `npm run test`
 - **E2E 테스트** (`backend/test/app.e2e-spec.ts`, 17개): 실제 DB에 붙여 회원가입→로그인→인가, 상품 조회, 비회원 주문→무통장입금 결제→주문조회 전체 흐름, 입력값 검증을 HTTP 레벨로 검증. `npm run test:e2e`
   - 카드(토스페이먼츠)/토스페이/카카오페이, 실제 SMS/이메일, 실제 S3 자격증명처럼 이 환경에 없는 외부 연동은 검증 대상에서 제외하고, 대신 "자격증명이 없을 때 안전하게 503을 반환하는지"처럼 그 경계 자체를 검증합니다.
 - **프론트엔드 단위 테스트** (`frontend/src/**/*.spec.ts(x)`, Jest + React Testing Library): Zustand 스토어(장바구니 병합/수량변경), 순수 유틸(에러 메시지 변환, 주문상태 라벨), 공용 컴포넌트(Pagination), 그리고 관리자 API 응답 형태가 바뀌었을 때 화면이 깨지지 않는지 확인하는 페이지 레벨 테스트(대시보드)를 포함합니다. `npm run test`
@@ -119,6 +120,7 @@ docker compose up -d --build
 - [ ] 솔라피(SMS) 발신번호 사전등록 후 `SOLAPI_API_KEY`/`SOLAPI_API_SECRET`/`SOLAPI_SENDER_PHONE` 설정 — 연동 코드는 이미 완성되어 있고, 값을 넣으면 바로 실제 발송됩니다(비어있으면 콘솔 로그로 대체)
 - [ ] Resend(이메일) 도메인 인증 후 `RESEND_API_KEY`/`EMAIL_FROM_ADDRESS` 설정 — 비밀번호 재설정, 관리자 재고부족 알림에 사용(비어있으면 콘솔 로그로 대체)
 - [ ] 이미지 업로드용 스토리지 자격증명. 실제 AWS S3(`AWS_S3_BUCKET`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)를 쓰거나, 비용 없이 쓰려면 Oracle Cloud Object Storage나 Cloudflare R2처럼 S3 호환 스토리지 + `AWS_S3_ENDPOINT`
+- [ ] Sentry 프로젝트 생성 후 `SENTRY_DSN`(백엔드)/`NEXT_PUBLIC_SENTRY_DSN`(프론트) 설정 — 비어있으면 에러 트래킹 없이 동작(기능에는 영향 없음). 빌드 시 소스맵을 업로드하려면 `SENTRY_ORG`/`SENTRY_PROJECT`/`SENTRY_AUTH_TOKEN`도 설정
 - [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
 - [ ] 이용약관/개인정보처리방침의 "(입력 필요)" 표시 조항은 실제 서비스 내용에 맞게 채운 뒤 변호사·세무사 등 전문가 검토 필요 (템플릿 상태로는 게시 불가)
 

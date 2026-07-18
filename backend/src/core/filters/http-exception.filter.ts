@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import * as Sentry from '@sentry/nestjs';
 
 interface ErrorResponseBody {
   statusCode: number;
@@ -29,6 +30,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const message = isHttpException
       ? this.extractMessage(exception)
       : '서버 내부 오류가 발생했습니다.';
+
+    // 400/401/403/404 등은 정상적인 애플리케이션 흐름(검증 실패, 인가 거부 등)이라 노이즈만
+    // 커지므로, 예상치 못한 오류(HttpException이 아니거나 5xx)만 Sentry로 보냅니다.
+    // SENTRY_DSN이 설정되지 않았으면(로컬 개발 등) Sentry SDK가 아무 것도 하지 않습니다.
+    if (!isHttpException || statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      Sentry.captureException(exception);
+    }
 
     const body: ErrorResponseBody = {
       statusCode,

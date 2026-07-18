@@ -1,5 +1,8 @@
 import { ArgumentsHost, BadRequestException, NotFoundException } from '@nestjs/common';
+import * as Sentry from '@sentry/nestjs';
 import { HttpExceptionFilter } from './http-exception.filter';
+
+jest.mock('@sentry/nestjs', () => ({ captureException: jest.fn() }));
 
 describe('HttpExceptionFilter', () => {
   let filter: HttpExceptionFilter;
@@ -20,6 +23,7 @@ describe('HttpExceptionFilter', () => {
   beforeEach(() => {
     filter = new HttpExceptionFilter();
     jest.spyOn(filter['logger'], 'error').mockImplementation(() => undefined);
+    (Sentry.captureException as jest.Mock).mockClear();
   });
 
   it('문자열 응답을 가진 HttpException은 해당 메시지를 그대로 반환한다', () => {
@@ -48,13 +52,24 @@ describe('HttpExceptionFilter', () => {
 
   it('HttpException이 아닌 일반 오류는 500과 함께 내부 정보를 감춘 일반 메시지를 반환한다', () => {
     const host = buildHost();
+    const error = new Error('DB connection refused: password=secret');
 
-    filter.catch(new Error('DB connection refused: password=secret'), host);
+    filter.catch(error, host);
 
     expect(statusMock).toHaveBeenCalledWith(500);
     expect(jsonMock).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 500, message: '서버 내부 오류가 발생했습니다.' }),
     );
+    // 예상치 못한 오류는 Sentry로 보내 운영 중 실시간으로 알 수 있게 합니다.
+    expect(Sentry.captureException).toHaveBeenCalledWith(error);
+  });
+
+  it('예상된 오류(4xx HttpException)는 Sentry로 보내지 않는다', () => {
+    const host = buildHost();
+
+    filter.catch(new NotFoundException('상품을 찾을 수 없습니다.'), host);
+
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
   it('응답 본문에 요청 경로와 타임스탬프를 포함한다', () => {
