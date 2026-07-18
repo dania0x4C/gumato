@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import * as Sentry from '@sentry/nestjs';
 import { InitiatePaymentPayload, PaymentStrategy } from '../../domain/payment-strategy.interface';
 import { Payment } from '../../domain/payment.entity';
 import { PaymentMethod } from '../../domain/payment-method.enum';
@@ -64,7 +65,7 @@ export class BankTransferStrategy implements PaymentStrategy {
 
     void this.notificationService
       .send(payment.order.recipientPhone, `[Gumato] 입금이 확인되어 상품 준비가 시작됩니다.`)
-      .catch(() => undefined);
+      .catch((error) => Sentry.captureException(error));
 
     return confirmed;
   }

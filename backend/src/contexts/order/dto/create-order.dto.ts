@@ -7,10 +7,12 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { KOREAN_PHONE_PATTERN } from '../../../core/validators/korean-phone.pattern';
+import { MAX_ORDER_QUANTITY } from '../../product/dto/product-response.dto';
 
 export class CreateOrderItemDto {
   @IsString({ message: '상품 정보가 올바르지 않습니다.' })
@@ -22,6 +24,10 @@ export class CreateOrderItemDto {
 
   @IsInt({ message: '수량은 정수여야 합니다.' })
   @Min(1, { message: '수량은 1개 이상이어야 합니다.' })
+  // 상품 응답의 maxOrderQuantity(product-response.dto.ts)와 같은 상한을 서버에서도
+  // 강제합니다. 이 검증이 없으면 프론트의 99개 표시는 눈속임일 뿐, 재고만 충분하면
+  // 얼마든지 큰 수량으로 주문을 만들 수 있었습니다.
+  @Max(MAX_ORDER_QUANTITY, { message: `수량은 ${MAX_ORDER_QUANTITY}개 이하여야 합니다.` })
   quantity: number;
 }
 

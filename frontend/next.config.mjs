@@ -1,9 +1,46 @@
 import { withSentryConfig } from '@sentry/nextjs';
 
+// 백엔드(NestJS)는 Helmet으로 보안 헤더를 붙이지만, 프론트엔드(Next.js) 응답에는
+// 지금까지 CSP/클릭재킹 방지 등 어떤 보안 헤더도 없었습니다. JWT를 localStorage에 저장하는
+// 구조라 XSS가 하나라도 뚫리면 토큰이 그대로 새는데, 이 헤더들이 그 상황에서 실제로
+// 스크립트/프레임 삽입을 막아주는 마지막 방어선 역할을 합니다.
+// script/frame-src에 토스페이먼츠 결제위젯 도메인을 허용해야 카드 결제가 동작합니다.
+// connect-src에는 백엔드 API 도메인(NEXT_PUBLIC_API_BASE_URL, 프론트와 다른 origin일 수
+// 있음)을 반드시 포함해야 합니다 — 빠뜨리면 상품 목록/주문 등 모든 API 호출이 막힙니다.
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  // Next.js가 하이드레이션에 인라인 스크립트를 쓰기 때문에 'unsafe-inline'이 필요합니다.
+  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com",
+  "style-src 'self' 'unsafe-inline'",
+  // 상품 이미지가 S3/R2/Oracle Object Storage 등 배포 환경마다 다른 도메인일 수 있어 https 전체를 허용합니다.
+  "img-src 'self' data: https:",
+  "font-src 'self' data:",
+  `connect-src 'self' ${apiBaseUrl} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io`,
+  "frame-src https://js.tosspayments.com https://*.tosspayments.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: contentSecurityPolicy },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+        ],
+      },
+    ];
+  },
 };
 
 export default withSentryConfig(nextConfig, {

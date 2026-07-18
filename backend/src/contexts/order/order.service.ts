@@ -20,6 +20,7 @@ import {
 } from '../../core/notification/notification.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
+import * as Sentry from '@sentry/nestjs';
 
 const CANCELABLE_BY_CUSTOMER: OrderStatus[] = [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID];
 
@@ -192,9 +193,11 @@ export class OrderService {
     });
 
     // 주문 생성 자체는 이미 완료됐으므로, 알림 발송 실패가 주문을 실패시키지 않도록 별도로 처리합니다.
+    // 다만 실패가 완전히 조용히 사라지지 않도록 Sentry에는 남깁니다(예: 알림 채널 설정이
+    // 잘못돼 모든 발송이 실패해도 알아챌 방법이 없었던 문제).
     void this.notificationService
       .send(order.recipientPhone, `[Gumato] 주문이 접수되었습니다. 주문번호: ${order.orderNumber}`)
-      .catch(() => undefined);
+      .catch((error) => Sentry.captureException(error));
 
     if (lowStockAlerts.length > 0) {
       const adminEmails = this.configService.get<string[]>('admin.adminEmails') ?? [];
@@ -202,7 +205,7 @@ export class OrderService {
       for (const adminEmail of adminEmails) {
         void this.emailService
           .send(adminEmail, '[Gumato] 재고 부족 알림', message)
-          .catch(() => undefined);
+          .catch((error) => Sentry.captureException(error));
       }
     }
 

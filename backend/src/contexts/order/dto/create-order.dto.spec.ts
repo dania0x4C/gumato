@@ -1,12 +1,35 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateOrderDto } from './create-order.dto';
+import { MAX_ORDER_QUANTITY } from '../../product/dto/product-response.dto';
 
 const basePayload = {
   items: [{ productId: 'product-1', quantity: 1 }],
   recipientName: '홍길동',
   shippingAddress: '서울시 어딘가',
+  recipientPhone: '010-1234-5678',
 };
+
+describe('CreateOrderDto - 수량 상한 검증', () => {
+  it(`수량이 ${MAX_ORDER_QUANTITY}개면 통과한다`, async () => {
+    const dto = plainToInstance(CreateOrderDto, {
+      ...basePayload,
+      items: [{ productId: 'product-1', quantity: MAX_ORDER_QUANTITY }],
+    });
+    const errors = await validate(dto);
+    expect(errors).toHaveLength(0);
+  });
+
+  it(`수량이 ${MAX_ORDER_QUANTITY}개를 넘으면(재고가 충분해도) 거부된다`, async () => {
+    const dto = plainToInstance(CreateOrderDto, {
+      ...basePayload,
+      items: [{ productId: 'product-1', quantity: MAX_ORDER_QUANTITY + 1 }],
+    });
+    const errors = await validate(dto, { whitelist: true, forbidUnknownValues: true });
+    const itemsError = errors.find((error) => error.property === 'items');
+    expect(itemsError).toBeDefined();
+  });
+});
 
 describe('CreateOrderDto - recipientPhone 형식 검증', () => {
   it.each(['010-1234-5678', '01012345678', '02-123-4567', '031-1234-5678'])(

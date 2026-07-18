@@ -3,6 +3,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { CouponService } from './coupon.service';
 import { Coupon } from './domain/coupon.entity';
 import { CouponDiscountType } from './domain/coupon-discount-type.enum';
+import { AuditLogService } from '../audit-log/audit-log.service';
 
 describe('CouponService', () => {
   const buildCoupon = (overrides: Partial<Coupon> = {}): Coupon =>
@@ -26,6 +27,7 @@ describe('CouponService', () => {
   let couponRepository: jest.Mocked<
     Pick<Repository<Coupon>, 'findOne' | 'find' | 'create' | 'save'>
   >;
+  let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let service: CouponService;
 
   beforeEach(() => {
@@ -33,20 +35,27 @@ describe('CouponService', () => {
       findOne: jest.fn(),
       find: jest.fn(),
       create: jest.fn().mockImplementation((value) => value),
-      save: jest.fn().mockImplementation((value) => Promise.resolve(value)),
+      save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'coupon-1', ...value })),
     };
-    service = new CouponService(couponRepository as unknown as Repository<Coupon>);
+    auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
+    service = new CouponService(
+      couponRepository as unknown as Repository<Coupon>,
+      auditLogService as unknown as AuditLogService,
+    );
   });
 
   describe('create', () => {
     it('코드를 대문자로 정규화해서 저장한다', async () => {
       couponRepository.findOne.mockResolvedValue(null);
 
-      await service.create({
-        code: 'welcome10',
-        discountType: CouponDiscountType.PERCENTAGE,
-        discountValue: 10,
-      });
+      await service.create(
+        {
+          code: 'welcome10',
+          discountType: CouponDiscountType.PERCENTAGE,
+          discountValue: 10,
+        },
+        'admin@example.com',
+      );
 
       expect(couponRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({ code: 'WELCOME10' }),
@@ -57,12 +66,35 @@ describe('CouponService', () => {
       couponRepository.findOne.mockResolvedValue(buildCoupon());
 
       await expect(
-        service.create({
-          code: 'WELCOME10',
+        service.create(
+          {
+            code: 'WELCOME10',
+            discountType: CouponDiscountType.PERCENTAGE,
+            discountValue: 10,
+          },
+          'admin@example.com',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('감사로그에 생성 이력을 남긴다', async () => {
+      couponRepository.findOne.mockResolvedValue(null);
+
+      await service.create(
+        {
+          code: 'welcome10',
           discountType: CouponDiscountType.PERCENTAGE,
           discountValue: 10,
-        }),
-      ).rejects.toThrow(BadRequestException);
+        },
+        'admin@example.com',
+      );
+
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'coupon.create',
+        'admin@example.com',
+        'coupon-1',
+        expect.objectContaining({ code: 'welcome10' }),
+      );
     });
   });
 
@@ -70,8 +102,21 @@ describe('CouponService', () => {
     it('존재하지 않는 쿠폰이면 거부한다', async () => {
       couponRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.update('missing', { isActive: false })).rejects.toThrow(
-        NotFoundException,
+      await expect(
+        service.update('missing', { isActive: false }, 'admin@example.com'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('감사로그에 수정 이력을 남긴다', async () => {
+      couponRepository.findOne.mockResolvedValue(buildCoupon());
+
+      await service.update('coupon-1', { isActive: false }, 'admin@example.com');
+
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'coupon.update',
+        'admin@example.com',
+        'coupon-1',
+        expect.objectContaining({ isActive: false }),
       );
     });
   });

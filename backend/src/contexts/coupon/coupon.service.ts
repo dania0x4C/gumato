@@ -5,6 +5,7 @@ import { Coupon } from './domain/coupon.entity';
 import { CouponDiscountType } from './domain/coupon-discount-type.enum';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
+import { AuditLogService } from '../audit-log/audit-log.service';
 
 export interface AppliedDiscount {
   coupon: Coupon;
@@ -16,9 +17,10 @@ export class CouponService {
   constructor(
     @InjectRepository(Coupon)
     private readonly couponRepository: Repository<Coupon>,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
-  async create(dto: CreateCouponDto): Promise<Coupon> {
+  async create(dto: CreateCouponDto, actorEmail: string): Promise<Coupon> {
     const code = dto.code.toUpperCase();
     const existing = await this.couponRepository.findOne({ where: { code } });
     if (existing) {
@@ -30,14 +32,19 @@ export class CouponService {
       validFrom: dto.validFrom ? new Date(dto.validFrom) : null,
       validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
     });
-    return this.couponRepository.save(coupon);
+    const saved = await this.couponRepository.save(coupon);
+    // 쿠폰은 할인율/한도를 직접 좌우해 환불 못지않게 금전적으로 민감한데도 지금까지
+    // 누가 언제 어떤 쿠폰을 만들었는지 남지 않았습니다. 다른 관리자 작업(상품 변경,
+    // 회원 권한 변경 등)과 동일하게 감사로그에 기록합니다.
+    await this.auditLogService.record('coupon.create', actorEmail, saved.id, { ...dto });
+    return saved;
   }
 
   async findAllForAdmin(): Promise<Coupon[]> {
     return this.couponRepository.find({ order: { createdAt: 'DESC' } });
   }
 
-  async update(id: string, dto: UpdateCouponDto): Promise<Coupon> {
+  async update(id: string, dto: UpdateCouponDto, actorEmail: string): Promise<Coupon> {
     const coupon = await this.couponRepository.findOne({ where: { id } });
     if (!coupon) {
       throw new NotFoundException('쿠폰을 찾을 수 없습니다.');
@@ -59,7 +66,9 @@ export class CouponService {
         ? { validUntil: dto.validUntil ? new Date(dto.validUntil) : null }
         : {}),
     });
-    return this.couponRepository.save(coupon);
+    const saved = await this.couponRepository.save(coupon);
+    await this.auditLogService.record('coupon.update', actorEmail, id, { ...dto });
+    return saved;
   }
 
   // 체크아웃 화면에서 주문을 실제로 만들기 전에 할인 금액을 미리 보여주기 위한 읽기 전용

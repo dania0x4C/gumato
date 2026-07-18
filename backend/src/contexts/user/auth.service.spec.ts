@@ -44,6 +44,8 @@ describe('AuthService', () => {
     configService = {
       get: jest.fn().mockImplementation((key: string) => {
         if (key === 'app.frontendUrl') return 'http://localhost:3001';
+        if (key === 'admin.adminEmails') return [];
+        if (key === 'admin.adminBootstrapToken') return '';
         return [];
       }),
     };
@@ -58,8 +60,17 @@ describe('AuthService', () => {
   });
 
   describe('register', () => {
+    const mockAdminConfig = (adminEmails: string[], adminBootstrapToken: string): void => {
+      configService.get.mockImplementation((key: string) => {
+        if (key === 'app.frontendUrl') return 'http://localhost:3001';
+        if (key === 'admin.adminEmails') return adminEmails;
+        if (key === 'admin.adminBootstrapToken') return adminBootstrapToken;
+        return [];
+      });
+    };
+
     it('ADMIN_EMAILS에 포함되지 않은 이메일은 CUSTOMER로 가입된다', async () => {
-      configService.get.mockReturnValue(['admin@example.com']);
+      mockAdminConfig(['admin@example.com'], 'bootstrap-secret');
       userService.create.mockResolvedValue({
         id: 'user-1',
         email: 'customer@example.com',
@@ -81,8 +92,55 @@ describe('AuthService', () => {
       );
     });
 
-    it('ADMIN_EMAILS에 포함된 이메일은 대소문자 구분 없이 ADMIN으로 자동 승격된다', async () => {
-      configService.get.mockReturnValue(['admin@example.com']);
+    it('ADMIN_EMAILS에 포함돼도 부트스트랩 토큰이 일치하지 않으면 CUSTOMER로 가입된다 (이메일 선점 방지)', async () => {
+      mockAdminConfig(['admin@example.com'], 'bootstrap-secret');
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'admin@example.com',
+        name: '공격자',
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      await service.register({
+        email: 'admin@example.com',
+        password: 'password123',
+        name: '공격자',
+      });
+
+      expect(userService.create).toHaveBeenCalledWith(
+        'admin@example.com',
+        expect.any(String),
+        '공격자',
+        UserRole.CUSTOMER,
+      );
+    });
+
+    it('서버에 부트스트랩 토큰이 설정되지 않았으면 ADMIN_EMAILS와 일치해도 항상 CUSTOMER로 가입된다', async () => {
+      mockAdminConfig(['admin@example.com'], '');
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'admin@example.com',
+        name: '관리자',
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      await service.register({
+        email: 'admin@example.com',
+        password: 'password123',
+        name: '관리자',
+        adminBootstrapToken: '',
+      });
+
+      expect(userService.create).toHaveBeenCalledWith(
+        'admin@example.com',
+        expect.any(String),
+        '관리자',
+        UserRole.CUSTOMER,
+      );
+    });
+
+    it('ADMIN_EMAILS와 부트스트랩 토큰이 모두 일치하면(대소문자 무관 이메일) ADMIN으로 승격된다', async () => {
+      mockAdminConfig(['admin@example.com'], 'bootstrap-secret');
       userService.create.mockResolvedValue({
         id: 'user-1',
         email: 'Admin@Example.com',
@@ -94,6 +152,7 @@ describe('AuthService', () => {
         email: 'Admin@Example.com',
         password: 'password123',
         name: '관리자',
+        adminBootstrapToken: 'bootstrap-secret',
       });
 
       expect(userService.create).toHaveBeenCalledWith(

@@ -7,6 +7,8 @@ import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
 import { RolesGuard } from '../../core/guards/roles.guard';
 import { Roles } from '../../core/decorators/roles.decorator';
 import { UserRole } from '../user/domain/user-role.enum';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
 
 @Controller('api/admin/coupons')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -21,14 +23,21 @@ export class CouponAdminController {
   }
 
   @Post()
-  async create(@Body() dto: CreateCouponDto): Promise<CouponResponseDto> {
-    const coupon = await this.couponService.create(dto);
+  async create(
+    @Body() dto: CreateCouponDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<CouponResponseDto> {
+    const coupon = await this.couponService.create(dto, currentUser.email);
     return toCouponResponseDto(coupon);
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdateCouponDto): Promise<CouponResponseDto> {
-    const coupon = await this.couponService.update(id, dto);
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateCouponDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<CouponResponseDto> {
+    const coupon = await this.couponService.update(id, dto, currentUser.email);
     return toCouponResponseDto(coupon);
   }
 }

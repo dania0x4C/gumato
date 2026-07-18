@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { ScheduleModule } from '@nestjs/schedule';
 import { appConfig } from './core/config/app.config';
@@ -28,6 +28,7 @@ import { AnalyticsModule } from './contexts/analytics/analytics.module';
 import { CouponModule } from './contexts/coupon/coupon.module';
 import { WishlistModule } from './contexts/wishlist/wishlist.module';
 import { HealthController } from './core/health/health.controller';
+import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-throttler.guard';
 
 @Module({
   imports: [
@@ -61,6 +62,12 @@ import { HealthController } from './core/health/health.controller';
         storage: new ThrottlerStorageRedisService({
           host: configService.get<string>('redis.host'),
           port: configService.get<number>('redis.port'),
+          // Redis 장애 시 요청마다 걸리는 이 전역 가드가 무한정 대기(hang)하지 않도록 빠르게
+          // 실패시킵니다. 연결이 끊긴 동안 명령을 큐잉하지 않고 즉시 에러를 던지면,
+          // RedisResilientThrottlerGuard가 그 에러를 잡아 fail-open으로 요청을 통과시킵니다.
+          enableOfflineQueue: false,
+          maxRetriesPerRequest: 1,
+          connectTimeout: 3000,
         }),
       }),
     }),
@@ -89,6 +96,6 @@ import { HealthController } from './core/health/health.controller';
     WishlistModule,
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: RedisResilientThrottlerGuard }],
 })
 export class AppModule {}

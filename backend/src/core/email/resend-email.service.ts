@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmailService } from './email.interface';
 import { ConsoleEmailService } from './console-email.service';
+import { redactPii } from '../redact-pii.util';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 
@@ -39,7 +40,8 @@ export class ResendEmailService implements EmailService {
 
     if (!response.ok) {
       const responseBody = await response.text();
-      this.logger.error(`Resend 발송 실패 (${response.status}): ${responseBody}`);
+      // 에러 응답에 요청 내용(수신 이메일 등)이 그대로 에코될 수 있어 로그에 남기기 전에 가립니다.
+      this.logger.error(`Resend 발송 실패 (${response.status}): ${redactPii(responseBody)}`);
       throw new Error('이메일 발송에 실패했습니다.');
     }
   }

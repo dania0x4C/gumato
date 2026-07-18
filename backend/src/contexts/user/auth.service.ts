@@ -14,6 +14,7 @@ import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
 import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
+import * as Sentry from '@sentry/nestjs';
 
 const PASSWORD_SALT_ROUNDS = 10;
 const RESET_TOKEN_EXPIRY_MINUTES = 30;
@@ -39,7 +40,17 @@ export class AuthService {
   async register(dto: RegisterDto): Promise<TokenResponseDto> {
     const passwordHash = await bcrypt.hash(dto.password, PASSWORD_SALT_ROUNDS);
     const adminEmails = this.configService.get<string[]>('admin.adminEmails') ?? [];
-    const role = adminEmails.includes(dto.email.toLowerCase()) ? UserRole.ADMIN : UserRole.CUSTOMER;
+    const bootstrapToken = this.configService.get<string>('admin.adminBootstrapToken');
+    const isAdminEmail = adminEmails.includes(dto.email.toLowerCase());
+    // ADMIN_EMAILS에 있다는 것만으로는 그 메일함을 실제로 소유했다는 증거가 되지 않습니다
+    // (사업자 정보 등 공개된 곳에서 이메일 주소만 알아내 진짜 관리자보다 먼저 가입해버리는
+    // 선점 공격이 가능). 서버에만 있는 ADMIN_BOOTSTRAP_TOKEN까지 함께 보내야 즉시
+    // 관리자로 승격되고, 그렇지 않으면 일반 회원으로 가입한 뒤 기존 관리자가 승격시켜야
+    // 합니다(UserService.updateRole, 관리자 본인 비밀번호 재확인 필요).
+    const role =
+      isAdminEmail && !!bootstrapToken && dto.adminBootstrapToken === bootstrapToken
+        ? UserRole.ADMIN
+        : UserRole.CUSTOMER;
     const user = await this.userService.create(dto.email, passwordHash, dto.name, role);
     return this.issueToken(user);
   }
@@ -75,7 +86,7 @@ export class AuthService {
           '[Gumato] 비밀번호 재설정 안내',
           `비밀번호 재설정 링크입니다 (${RESET_TOKEN_EXPIRY_MINUTES}분간 유효): ${resetUrl}`,
         )
-        .catch(() => undefined);
+        .catch((error) => Sentry.captureException(error));
     }
 
     return { message: '입력하신 이메일로 가입된 계정이 있다면 재설정 링크를 보내드렸습니다.' };

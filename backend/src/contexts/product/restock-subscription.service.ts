@@ -10,6 +10,7 @@ import {
   NOTIFICATION_SERVICE,
   NotificationService,
 } from '../../core/notification/notification.interface';
+import * as Sentry from '@sentry/nestjs';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -105,10 +106,12 @@ export class RestockSubscriptionService {
       if (subscription.email) {
         void this.emailService
           .send(subscription.email, '[Gumato] 재입고 알림', message)
-          .catch(() => undefined);
+          .catch((error) => Sentry.captureException(error));
       }
       if (subscription.phone) {
-        void this.notificationService.send(subscription.phone, message).catch(() => undefined);
+        void this.notificationService
+          .send(subscription.phone, message)
+          .catch((error) => Sentry.captureException(error));
       }
     }
 

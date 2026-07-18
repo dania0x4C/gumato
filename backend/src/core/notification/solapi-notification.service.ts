@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NotificationService } from './notification.interface';
 import { ConsoleNotificationService } from './console-notification.service';
 import { SOLAPI_MESSAGE_ENDPOINT, buildSolapiAuthorizationHeader } from './solapi-auth.util';
+import { redactPii } from '../redact-pii.util';
 
 @Injectable()
 export class SolapiNotificationService implements NotificationService {
@@ -40,7 +41,8 @@ export class SolapiNotificationService implements NotificationService {
 
     if (!response.ok) {
       const body = await response.text();
-      this.logger.error(`솔라피 발송 실패 (${response.status}): ${body}`);
+      // 에러 응답에 요청 내용(수신번호 등)이 그대로 에코될 수 있어 로그에 남기기 전에 가립니다.
+      this.logger.error(`솔라피 발송 실패 (${response.status}): ${redactPii(body)}`);
       throw new Error('SMS 발송에 실패했습니다.');
     }
   }

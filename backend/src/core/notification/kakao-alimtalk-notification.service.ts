@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NotificationService } from './notification.interface';
 import { SolapiNotificationService } from './solapi-notification.service';
 import { SOLAPI_MESSAGE_ENDPOINT, buildSolapiAuthorizationHeader } from './solapi-auth.util';
+import { redactPii } from '../redact-pii.util';
 
 // 카카오 알림톡은 사전 승인된 템플릿으로만 발송할 수 있어, 자유 문구를 그대로 보낼 수 없습니다.
 // 그래서 템플릿에 본문 전체가 들어갈 변수 하나(#{변수명})만 두는 것을 전제로 합니다.
@@ -52,7 +53,8 @@ export class KakaoAlimtalkNotificationService implements NotificationService {
 
     if (!response.ok) {
       const body = await response.text();
-      this.logger.error(`카카오 알림톡 발송 실패 (${response.status}): ${body}`);
+      // 에러 응답에 요청 내용(수신번호 등)이 그대로 에코될 수 있어 로그에 남기기 전에 가립니다.
+      this.logger.error(`카카오 알림톡 발송 실패 (${response.status}): ${redactPii(body)}`);
       throw new Error('카카오 알림톡 발송에 실패했습니다.');
     }
   }
