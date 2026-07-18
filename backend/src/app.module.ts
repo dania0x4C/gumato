@@ -26,6 +26,7 @@ import { ReviewModule } from './contexts/review/review.module';
 import { AuditLogModule } from './contexts/audit-log/audit-log.module';
 import { AnalyticsModule } from './contexts/analytics/analytics.module';
 import { CouponModule } from './contexts/coupon/coupon.module';
+import { WishlistModule } from './contexts/wishlist/wishlist.module';
 import { HealthController } from './core/health/health.controller';
 
 @Module({
@@ -85,6 +86,7 @@ import { HealthController } from './core/health/health.controller';
     AuditLogModule,
     AnalyticsModule,
     CouponModule,
+    WishlistModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -4,6 +4,7 @@ import { getProduct } from '@/lib/products';
 import { AddToCartButton } from '@/components/add-to-cart-button';
 import { ProductReviews } from '@/components/product-reviews';
 import { ProductImage } from '@/components/product-image';
+import { WishlistButton } from '@/components/wishlist-button';
 
 export async function generateMetadata({
   params,
@@ -58,8 +59,9 @@ export default async function ProductDetailPage({
             {product.price.toLocaleString()}원
           </p>
           <p className="mt-6 whitespace-pre-line text-gray-700">{product.description}</p>
-          <div className="mt-8">
+          <div className="mt-8 flex flex-col gap-3">
             <AddToCartButton product={product} />
+            <WishlistButton productId={product.id} />
           </div>
         </div>
       </div>

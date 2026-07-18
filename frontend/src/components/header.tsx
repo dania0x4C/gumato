@@ -47,6 +47,7 @@ export function Header(): JSX.Element {
                   관리자
                 </Link>
               )}
+              <Link href="/wishlist">찜한 상품</Link>
               <Link href="/my-page">{user.name}님</Link>
               <button type="button" onClick={clearAuth} className="text-gray-500">
                 로그아웃
