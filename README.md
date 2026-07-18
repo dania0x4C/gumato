@@ -87,7 +87,7 @@
 
 ## 테스트
 
-- **단위 테스트** (`backend/src/**/*.spec.ts`, 214개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력, SMS/이메일 발송, 카드 결제 승인/취소, 쿠폰 할인 계산/동시성, 재입고 알림, 위시리스트 등)을 각 기능 옆에 동반. `npm run test`
+- **단위 테스트** (`backend/src/**/*.spec.ts`, 218개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력, 카카오 알림톡/SMS/이메일 발송, 카드 결제 승인/취소, 쿠폰 할인 계산/동시성, 재입고 알림, 위시리스트 등)을 각 기능 옆에 동반. `npm run test`
 - **E2E 테스트** (`backend/test/app.e2e-spec.ts`, 17개): 실제 DB에 붙여 회원가입→로그인→인가, 상품 조회, 비회원 주문→무통장입금 결제→주문조회 전체 흐름, 입력값 검증을 HTTP 레벨로 검증. `npm run test:e2e`
   - 카드(토스페이먼츠)/토스페이/카카오페이, 실제 SMS/이메일, 실제 S3 자격증명처럼 이 환경에 없는 외부 연동은 검증 대상에서 제외하고, 대신 "자격증명이 없을 때 안전하게 503을 반환하는지"처럼 그 경계 자체를 검증합니다.
 - **프론트엔드 단위 테스트** (`frontend/src/**/*.spec.ts(x)`, Jest + React Testing Library): Zustand 스토어(장바구니 병합/수량변경), 순수 유틸(에러 메시지 변환, 주문상태 라벨), 공용 컴포넌트(Pagination), 그리고 관리자 API 응답 형태가 바뀌었을 때 화면이 깨지지 않는지 확인하는 페이지 레벨 테스트(대시보드)를 포함합니다. `npm run test`
@@ -122,15 +122,13 @@ docker compose up -d --build
 - [ ] 토스페이/카카오페이 간편결제를 추가로 받으려면 해당 Strategy 클래스(TossStrategy/KakaoPayStrategy)를 실제 연동으로 교체
 - [ ] 결제대금예치(에스크로)/소비자피해보상보험/채무지급보증계약 중 하나에 가입하면 `NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true`로 변경하고 관련 문구를 실제 서비스명으로 수정
 - [ ] 솔라피(SMS) 발신번호 사전등록 후 `SOLAPI_API_KEY`/`SOLAPI_API_SECRET`/`SOLAPI_SENDER_PHONE` 설정 — 연동 코드는 이미 완성되어 있고, 값을 넣으면 바로 실제 발송됩니다(비어있으면 콘솔 로그로 대체)
+- [ ] 카카오 알림톡을 추가로 받으려면 카카오 비즈니스채널 등록 + 알림톡 템플릿 사전승인 후 `SOLAPI_KAKAO_PF_ID`/`SOLAPI_KAKAO_TEMPLATE_ID` 설정 — 연동 코드는 이미 완성되어 있고, 값이 없으면 자동으로 SMS로 대체됩니다(SMS 자격증명도 없으면 콘솔 로그로 대체)
 - [ ] Resend(이메일) 도메인 인증 후 `RESEND_API_KEY`/`EMAIL_FROM_ADDRESS` 설정 — 비밀번호 재설정, 관리자 재고부족 알림에 사용(비어있으면 콘솔 로그로 대체)
 - [ ] 이미지 업로드용 스토리지 자격증명. 실제 AWS S3(`AWS_S3_BUCKET`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)를 쓰거나, 비용 없이 쓰려면 Oracle Cloud Object Storage나 Cloudflare R2처럼 S3 호환 스토리지 + `AWS_S3_ENDPOINT`
 - [ ] Sentry 프로젝트 생성 후 `SENTRY_DSN`(백엔드)/`NEXT_PUBLIC_SENTRY_DSN`(프론트) 설정 — 비어있으면 에러 트래킹 없이 동작(기능에는 영향 없음). 빌드 시 소스맵을 업로드하려면 `SENTRY_ORG`/`SENTRY_PROJECT`/`SENTRY_AUTH_TOKEN`도 설정
 - [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
 - [ ] 이용약관/개인정보처리방침의 "(입력 필요)" 표시 조항은 실제 서비스 내용에 맞게 채운 뒤 변호사·세무사 등 전문가 검토 필요 (템플릿 상태로는 게시 불가)
 
-## 알려진 이슈
-
-- **의존성 취약점**: `npm audit` 기준으로 백엔드(NestJS 생태계: lodash/multer/qs/tar 등)와 프론트엔드(Next.js)에 알려진 CVE가 있습니다. 다만 고치려면 각각 NestJS v10→v11, Next.js 14→16(메이저) 업그레이드가 필요하고, 실제 취약 코드 경로 상당수는 이 프로젝트의 사용 패턴상 도달하기 어렵습니다 (예: 이미지 업로드는 presigned URL로 브라우저가 스토리지에 직접 올려서 백엔드가 파일 바이너리를 처리하지 않으므로 multer/file-type/tar 관련 취약점은 사실상 도달 불가, postcss는 빌드 타임에만 실행). 그래서 지금 당장 무리하게 메이저 업그레이드를 강행하기보다는, 별도 세션에서 회귀 테스트와 함께 계획적으로 진행하는 것을 권장합니다. `npm audit`으로 최신 상태를 주기적으로 확인해주세요.
 
 ## 파일 구조
 
@@ -155,7 +153,7 @@ gumato/
 │   │   │   ├── guards/           # JwtAuthGuard(한글 에러 메시지), RolesGuard
 │   │   │   ├── filters/          # 전역 HTTP 예외 필터 (내부 오류 정보 비노출)
 │   │   │   ├── health/           # GET /api/health (DB 연결 확인, 도커 헬스체크용)
-│   │   │   ├── notification/     # SMS 발송 (솔라피 연동, 자격증명 미설정 시 콘솔 로그로 대체)
+│   │   │   ├── notification/     # 카카오 알림톡/SMS 발송 (솔라피 연동, 알림톡→SMS→콘솔 로그 순으로 대체)
 │   │   │   ├── email/            # 이메일 발송 (Resend 연동, 자격증명 미설정 시 콘솔 로그로 대체)
 │   │   │   ├── storage/          # S3 presigned URL 업로드 인터페이스
 │   │   │   └── validators/       # 한국 휴대폰번호 정규식, 목록 조회 DTO 공통 page/limit 검증 데코레이터

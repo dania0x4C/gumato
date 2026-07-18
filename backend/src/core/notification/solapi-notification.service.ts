@@ -1,21 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomBytes } from 'crypto';
 import { NotificationService } from './notification.interface';
 import { ConsoleNotificationService } from './console-notification.service';
-
-const SOLAPI_MESSAGE_ENDPOINT = 'https://api.solapi.com/messages/v4/send';
-
-// 솔라피 API는 요청마다 HMAC-SHA256 서명을 요구합니다.
-// https://developers.solapi.com/references/authentication/api-key
-const buildAuthorizationHeader = (apiKey: string, apiSecret: string): string => {
-  const date = new Date().toISOString();
-  const salt = randomBytes(16).toString('hex');
-  const signature = createHmac('sha256', apiSecret)
-    .update(date + salt)
-    .digest('hex');
-  return `HMAC-SHA256 apiKey=${apiKey}, date=${date}, salt=${salt}, signature=${signature}`;
-};
+import { SOLAPI_MESSAGE_ENDPOINT, buildSolapiAuthorizationHeader } from './solapi-auth.util';
 
 @Injectable()
 export class SolapiNotificationService implements NotificationService {
@@ -40,7 +27,7 @@ export class SolapiNotificationService implements NotificationService {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: buildAuthorizationHeader(apiKey, apiSecret),
+        Authorization: buildSolapiAuthorizationHeader(apiKey, apiSecret),
       },
       body: JSON.stringify({
         message: {

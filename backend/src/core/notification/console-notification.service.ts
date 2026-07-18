@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { NotificationService } from './notification.interface';
 
-// TODO: 실제 문자/알림톡 API 연동 시 이 클래스 대신 새 구현체를 NOTIFICATION_SERVICE로 등록하세요.
+// 카카오 알림톡(KakaoAlimtalkNotificationService)/SMS(SolapiNotificationService) 자격증명이
+// 없을 때 최종적으로 대체되는 콘솔 로그 구현체입니다.
 @Injectable()
 export class ConsoleNotificationService implements NotificationService {
   private readonly logger = new Logger('Notification');
