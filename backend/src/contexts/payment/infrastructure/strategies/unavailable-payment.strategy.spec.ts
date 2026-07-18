@@ -1,13 +1,13 @@
 import { ServiceUnavailableException } from '@nestjs/common';
-import { CardStrategy } from './card.strategy';
 import { TossStrategy } from './toss.strategy';
 import { KakaoPayStrategy } from './kakao-pay.strategy';
 import { PaymentMethod } from '../../domain/payment-method.enum';
 import { Order } from '../../../order/domain/order.entity';
 import { Payment } from '../../domain/payment.entity';
 
+// CardStrategy는 토스페이먼츠 결제위젯으로 실연동되어 이 그룹에서 빠졌습니다.
+// (card.strategy.spec.ts에서 별도로 검증)
 describe.each([
-  ['CardStrategy', new CardStrategy(), PaymentMethod.CARD],
   ['TossStrategy', new TossStrategy(), PaymentMethod.TOSS],
   ['KakaoPayStrategy', new KakaoPayStrategy(), PaymentMethod.KAKAO_PAY],
 ])('%s (실제 PG 연동 전 스텁)', (_name, strategy, method) => {

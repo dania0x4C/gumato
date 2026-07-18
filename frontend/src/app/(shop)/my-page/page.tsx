@@ -10,8 +10,11 @@ import { openDaumPostcode } from '@/lib/daum-postcode';
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
 import type { BankAccount } from '@/lib/bank-account';
+import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
 import { DepositInfo } from '@/components/deposit-info';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
+
+type PaymentMethod = 'BANK_TRANSFER' | 'CARD';
 
 interface OrderItemSummary {
   productId: string;
@@ -50,6 +53,7 @@ export default function MyPage(): JSX.Element {
   const [baseAddress, setBaseAddress] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
   const [depositorName, setDepositorName] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -111,10 +115,12 @@ export default function MyPage(): JSX.Element {
         recipientPhone,
         shippingAddress,
       });
-      const { data: payment } = await apiClient.post('/api/payments', {
-        orderId: order.id,
-        depositorName,
-      });
+      const { data: payment } = await apiClient.post(
+        '/api/payments',
+        paymentMethod === 'CARD'
+          ? { orderId: order.id, method: 'CARD' }
+          : { orderId: order.id, depositorName },
+      );
       // 장바구니에 담을 때의 가격은 스냅샷이라, 그 사이 가격이 바뀌었다면 실제 결제금액과 다를 수 있습니다.
       const priceChanged = Number(order.totalAmount) !== total;
       clearCart();
@@ -122,6 +128,29 @@ export default function MyPage(): JSX.Element {
       setZonecode('');
       setBaseAddress('');
       setDetailAddress('');
+
+      if (paymentMethod === 'CARD') {
+        try {
+          const orderName =
+            items.length > 1 ? `${items[0].name} 외 ${items.length - 1}건` : items[0].name;
+          // 성공 시 토스 결제창으로 이동하므로, 아래 코드는 실행되지 않습니다.
+          await requestCardPayment({
+            amount: Number(order.totalAmount),
+            orderId: payment.id,
+            orderName,
+            customerName: recipientName,
+            successUrl: `${window.location.origin}/payments/card/success`,
+            failUrl: `${window.location.origin}/payments/card/fail`,
+          });
+        } catch (err) {
+          setMessage(
+            `${getErrorMessage(err, '카드 결제창을 여는 데 실패했습니다.')} 주문은 접수되었으니, 잠시 후 다시 시도해주세요.`,
+          );
+          loadOrders();
+        }
+        return;
+      }
+
       setMessage(
         priceChanged
           ? `주문이 접수되었습니다. (실제 결제금액 ${Number(order.totalAmount).toLocaleString()}원 — 상품 가격 변동으로 장바구니에 표시된 금액과 달라졌습니다)`
@@ -312,14 +341,38 @@ export default function MyPage(): JSX.Element {
                 autoComplete="address-line2"
                 className="rounded border border-gray-300 px-3 py-2"
               />
-              <input
-                placeholder="무통장 입금자명"
-                value={depositorName}
-                onChange={(event) => setDepositorName(event.target.value)}
-                autoComplete="off"
-                className="rounded border border-gray-300 px-3 py-2"
-                required
-              />
+              {isCardPaymentAvailable() && (
+                <div className="flex gap-2 text-sm">
+                  <label className="flex flex-1 items-center gap-2 rounded border border-gray-300 px-3 py-2">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'BANK_TRANSFER'}
+                      onChange={() => setPaymentMethod('BANK_TRANSFER')}
+                    />
+                    무통장입금
+                  </label>
+                  <label className="flex flex-1 items-center gap-2 rounded border border-gray-300 px-3 py-2">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'CARD'}
+                      onChange={() => setPaymentMethod('CARD')}
+                    />
+                    카드 결제
+                  </label>
+                </div>
+              )}
+              {paymentMethod === 'BANK_TRANSFER' && (
+                <input
+                  placeholder="무통장 입금자명"
+                  value={depositorName}
+                  onChange={(event) => setDepositorName(event.target.value)}
+                  autoComplete="off"
+                  className="rounded border border-gray-300 px-3 py-2"
+                  required
+                />
+              )}
               <label className="flex items-start gap-2 text-xs text-gray-600">
                 <input
                   type="checkbox"
@@ -342,7 +395,11 @@ export default function MyPage(): JSX.Element {
                 disabled={isCheckingOut}
                 className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
               >
-                {isCheckingOut ? '처리 중...' : '주문하기'}
+                {isCheckingOut
+                  ? '처리 중...'
+                  : paymentMethod === 'CARD'
+                    ? '카드로 결제하기'
+                    : '주문하기'}
               </button>
             </form>
           </div>

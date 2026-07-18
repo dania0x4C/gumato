@@ -15,6 +15,7 @@ import { inventoryConfig } from './core/config/inventory.config';
 import { shippingConfig } from './core/config/shipping.config';
 import { notificationConfig } from './core/config/notification.config';
 import { emailConfig } from './core/config/email.config';
+import { paymentConfig } from './core/config/payment.config';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
@@ -40,6 +41,7 @@ import { HealthController } from './core/health/health.controller';
         shippingConfig,
         notificationConfig,
         emailConfig,
+        paymentConfig,
       ],
     }),
     ScheduleModule.forRoot(),

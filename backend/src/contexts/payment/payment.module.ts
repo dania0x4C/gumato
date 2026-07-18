@@ -9,6 +9,7 @@ import { KakaoPayStrategy } from './infrastructure/strategies/kakao-pay.strategy
 import { PaymentService } from './application/payment.service';
 import { PaymentController } from './presentation/public/payment.controller';
 import { GuestPaymentController } from './presentation/public/guest-payment.controller';
+import { CardPaymentController } from './presentation/public/card-payment.controller';
 import { PaymentAdminController } from './presentation/admin/payment.controller';
 import { OrderModule } from '../order/order.module';
 import { NotificationModule } from '../../core/notification/notification.module';
@@ -16,7 +17,12 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Payment]), OrderModule, NotificationModule, AuditLogModule],
-  controllers: [PaymentController, GuestPaymentController, PaymentAdminController],
+  controllers: [
+    PaymentController,
+    GuestPaymentController,
+    CardPaymentController,
+    PaymentAdminController,
+  ],
   providers: [
     BankTransferStrategy,
     CardStrategy,

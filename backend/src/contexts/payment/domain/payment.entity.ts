@@ -48,6 +48,11 @@ export class Payment {
   @Column({ type: 'varchar', nullable: true })
   refundReason: string | null;
 
+  // PG(토스페이먼츠 등)가 발급하는 결제 건 식별자. 환불(결제취소) API 호출 시 필요해
+  // 승인 성공 시점에 저장해둡니다. 무통장입금처럼 PG를 거치지 않는 결제수단은 null입니다.
+  @Column({ type: 'varchar', nullable: true })
+  providerPaymentKey: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

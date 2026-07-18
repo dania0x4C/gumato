@@ -14,7 +14,8 @@ describe('PaymentService', () => {
   const buildOrder = (
     status: OrderStatus = OrderStatus.PENDING_PAYMENT,
     paymentDueAt: Date | null = null,
-  ) => ({ id: 'order-1', status, totalAmount: 10000, paymentDueAt }) as never;
+  ) =>
+    ({ id: 'order-1', status, totalAmount: 10000, paymentDueAt, recipientName: '홍길동' }) as never;
 
   const buildPayment = (overrides: Partial<Payment> = {}): Payment =>
     ({
@@ -35,6 +36,7 @@ describe('PaymentService', () => {
     Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest' | 'cancelOrderAsAdmin'>
   >;
   let bankTransferStrategy: jest.Mocked<PaymentStrategy>;
+  let cardStrategy: jest.Mocked<PaymentStrategy>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let service: PaymentService;
 
@@ -51,10 +53,16 @@ describe('PaymentService', () => {
       confirm: jest.fn(),
       refund: jest.fn(),
     };
+    cardStrategy = {
+      method: PaymentMethod.CARD,
+      initiate: jest.fn(),
+      confirm: jest.fn(),
+      refund: jest.fn(),
+    };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
 
     service = new PaymentService(
-      [bankTransferStrategy],
+      [bankTransferStrategy, cardStrategy],
       paymentRepository as unknown as Repository<Payment>,
       orderService as unknown as OrderService,
       auditLogService as unknown as AuditLogService,
@@ -111,6 +119,32 @@ describe('PaymentService', () => {
       await expect(
         service.initiate('user-1', { ...dto, method: PaymentMethod.KAKAO_PAY }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('무통장입금인데 입금자명이 없으면 거부한다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder());
+      paymentRepository.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.initiate('user-1', { orderId: 'order-1' } as InitiatePaymentDto),
+      ).rejects.toThrow(BadRequestException);
+      expect(bankTransferStrategy.initiate).not.toHaveBeenCalled();
+    });
+
+    it('카드 등 PG 결제수단은 입금자명 없이 시작할 수 있고, 주문자 이름을 대신 전달한다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder());
+      paymentRepository.findOne.mockResolvedValue(null);
+      cardStrategy.initiate.mockResolvedValue(buildPayment({ method: PaymentMethod.CARD }));
+
+      await service.initiate('user-1', {
+        orderId: 'order-1',
+        method: PaymentMethod.CARD,
+      } as InitiatePaymentDto);
+
+      expect(cardStrategy.initiate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'order-1' }),
+        { depositorName: '홍길동' },
+      );
     });
   });
 
@@ -192,6 +226,43 @@ describe('PaymentService', () => {
       await service.confirm('payment-1');
 
       expect(bankTransferStrategy.confirm).toHaveBeenCalledWith(payment);
+    });
+  });
+
+  describe('confirmCardPayment', () => {
+    it('카드 결제가 아니면 거부한다', async () => {
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ method: PaymentMethod.BANK_TRANSFER }),
+      );
+
+      await expect(service.confirmCardPayment('payment-1', 'key', 10000)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(cardStrategy.confirm).not.toHaveBeenCalled();
+    });
+
+    it('PENDING 상태가 아니면 거부한다', async () => {
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ method: PaymentMethod.CARD, status: PaymentStatus.CONFIRMED }),
+      );
+
+      await expect(service.confirmCardPayment('payment-1', 'key', 10000)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(cardStrategy.confirm).not.toHaveBeenCalled();
+    });
+
+    it('PENDING 상태의 카드 결제는 paymentKey/amount를 담아 전략에 위임한다', async () => {
+      const payment = buildPayment({ method: PaymentMethod.CARD });
+      paymentRepository.findOne.mockResolvedValue(payment);
+      cardStrategy.confirm.mockResolvedValue({ ...payment, status: PaymentStatus.CONFIRMED });
+
+      await service.confirmCardPayment('payment-1', 'toss-payment-key', 10000);
+
+      expect(cardStrategy.confirm).toHaveBeenCalledWith(payment, {
+        paymentKey: 'toss-payment-key',
+        amount: 10000,
+      });
     });
   });
 

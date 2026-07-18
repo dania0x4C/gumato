@@ -14,9 +14,11 @@ export class GuestInitiatePaymentDto {
   })
   recipientPhone: string;
 
+  // 무통장입금일 때만 필수입니다(PaymentService에서 결제수단별로 검증). 카드 등 PG를
+  // 거치는 결제수단은 입금자명 개념이 없어 생략할 수 있습니다.
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: '입금자명을 입력해주세요.' })
-  depositorName: string;
+  depositorName?: string;
 
   @IsOptional()
   @IsEnum(PaymentMethod, { message: '지원하지 않는 결제 수단입니다.' })

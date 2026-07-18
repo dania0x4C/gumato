@@ -46,11 +46,18 @@ export class PaymentService {
 
   private async initiateForOrder(
     order: Order,
-    depositorName: string,
+    depositorName: string | undefined,
     method: PaymentMethod | undefined,
   ): Promise<Payment> {
     if (order.status !== OrderStatus.PENDING_PAYMENT) {
       throw new BadRequestException('결제 대기 상태의 주문이 아닙니다.');
+    }
+
+    const resolvedMethod = method ?? PaymentMethod.BANK_TRANSFER;
+    // 무통장입금은 입금자명으로 실제 입금 여부를 대조해야 해서 필수지만, 카드 등
+    // PG를 거치는 결제수단은 입금자명 개념이 없어 요구하지 않습니다.
+    if (resolvedMethod === PaymentMethod.BANK_TRANSFER && !depositorName) {
+      throw new BadRequestException('입금자명을 입력해주세요.');
     }
 
     const existingPayment = await this.paymentRepository.findOne({
@@ -64,9 +71,11 @@ export class PaymentService {
       throw new BadRequestException('이미 결제가 진행된 주문입니다.');
     }
 
-    const strategy = this.resolveStrategy(method ?? PaymentMethod.BANK_TRANSFER);
+    const strategy = this.resolveStrategy(resolvedMethod);
     try {
-      return await strategy.initiate(order, { depositorName });
+      return await strategy.initiate(order, {
+        depositorName: depositorName ?? order.recipientName,
+      });
     } catch (error) {
       // 동시에 두 요청이 이 지점까지 함께 도달한 경우를 대비한 DB 유니크 제약 충돌 처리
       if (this.isDuplicateOrderPaymentError(error)) {
@@ -96,6 +105,25 @@ export class PaymentService {
 
     const strategy = this.resolveStrategy(payment.method);
     return strategy.confirm(payment);
+  }
+
+  // 카드(토스페이먼츠 위젯) 결제는 관리자가 아니라 결제위젯 리다이렉트 콜백에서
+  // paymentKey를 받아 승인합니다. 관리자 수동확인(confirm)과는 별도 경로입니다.
+  async confirmCardPayment(
+    paymentId: string,
+    paymentKey: string,
+    amount: number,
+  ): Promise<Payment> {
+    const payment = await this.findByIdOrFail(paymentId);
+    if (payment.method !== PaymentMethod.CARD) {
+      throw new BadRequestException('카드 결제가 아닙니다.');
+    }
+    if (payment.status !== PaymentStatus.PENDING) {
+      throw new BadRequestException('이미 처리된 결제입니다.');
+    }
+
+    const strategy = this.resolveStrategy(PaymentMethod.CARD);
+    return strategy.confirm(payment, { paymentKey, amount });
   }
 
   async refund(paymentId: string, reason: string, actorEmail: string): Promise<Payment> {
