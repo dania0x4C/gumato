@@ -2,6 +2,7 @@ import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { AnalyticsService } from './analytics.service';
 import { RevenueQueryDto } from './dto/revenue-query.dto';
 import {
+  CategoryRevenueDto,
   ProductGroupDetailDto,
   ProductGroupRevenueDto,
   RevenuePeriodDto,
@@ -25,6 +26,11 @@ export class AnalyticsAdminController {
   @Get('products')
   async getProductRevenue(): Promise<ProductGroupRevenueDto[]> {
     return this.analyticsService.getProductRevenueRanking();
+  }
+
+  @Get('categories')
+  async getCategoryRevenue(): Promise<CategoryRevenueDto[]> {
+    return this.analyticsService.getCategoryRevenueRanking();
   }
 
   @Get('products/:groupKey')

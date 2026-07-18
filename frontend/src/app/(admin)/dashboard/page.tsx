@@ -25,6 +25,17 @@ interface RevenuePeriod {
   shippingRevenue: number;
   totalRevenue: number;
   orderCount: number;
+  refundCount?: number;
+  refundAmount?: number;
+}
+
+interface CategoryRevenue {
+  category: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  quantitySold: number;
+  orderCount: number;
 }
 
 interface ProductGroupSummary {
@@ -73,8 +84,11 @@ export default function DashboardPage(): JSX.Element {
   const [revenue, setRevenue] = useState<RevenuePeriod[]>([]);
   const [isLoadingRevenue, setIsLoadingRevenue] = useState(false);
 
+  const [rankingView, setRankingView] = useState<'product' | 'category'>('product');
   const [productRanking, setProductRanking] = useState<ProductGroupRevenue[]>([]);
   const [isLoadingRanking, setIsLoadingRanking] = useState(false);
+  const [categoryRanking, setCategoryRanking] = useState<CategoryRevenue[]>([]);
+  const [isLoadingCategoryRanking, setIsLoadingCategoryRanking] = useState(false);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [groupDetail, setGroupDetail] = useState<ProductGroupDetail | null>(null);
 
@@ -105,7 +119,7 @@ export default function DashboardPage(): JSX.Element {
   }, [expandedCard, granularity]);
 
   useEffect(() => {
-    if (expandedCard !== 'products') {
+    if (expandedCard !== 'products' || rankingView !== 'product') {
       return;
     }
     setIsLoadingRanking(true);
@@ -113,7 +127,18 @@ export default function DashboardPage(): JSX.Element {
       .get<ProductGroupRevenue[]>('/api/admin/analytics/products')
       .then((response) => setProductRanking(response.data))
       .finally(() => setIsLoadingRanking(false));
-  }, [expandedCard]);
+  }, [expandedCard, rankingView]);
+
+  useEffect(() => {
+    if (expandedCard !== 'products' || rankingView !== 'category') {
+      return;
+    }
+    setIsLoadingCategoryRanking(true);
+    apiClient
+      .get<CategoryRevenue[]>('/api/admin/analytics/categories')
+      .then((response) => setCategoryRanking(response.data))
+      .finally(() => setIsLoadingCategoryRanking(false));
+  }, [expandedCard, rankingView]);
 
   useEffect(() => {
     if (!selectedGroupKey) {
@@ -196,6 +221,12 @@ export default function DashboardPage(): JSX.Element {
       {expandedCard === 'revenue' && (
         <DetailPanel title="기간별 매출">
           <GranularityToggle value={granularity} onChange={setGranularity} />
+          {!isLoadingRevenue && revenue.some((row) => row.refundCount) && (
+            <p className="mt-2 text-xs text-red-500">
+              조회 기간 환불 합계 {revenue.reduce((sum, row) => sum + (row.refundCount ?? 0), 0)}건 ·{' '}
+              {revenue.reduce((sum, row) => sum + (row.refundAmount ?? 0), 0).toLocaleString()}원
+            </p>
+          )}
           {isLoadingRevenue ? (
             <p className="mt-4 text-sm text-gray-400">불러오는 중...</p>
           ) : (
@@ -205,8 +236,54 @@ export default function DashboardPage(): JSX.Element {
       )}
 
       {expandedCard === 'products' && (
-        <DetailPanel title="상품별 매출 (매출 높은 순)">
-          {isLoadingRanking ? (
+        <DetailPanel title="상품/카테고리별 매출 (매출 높은 순)">
+          <div className="mb-3 flex gap-1">
+            <button
+              type="button"
+              onClick={() => setRankingView('product')}
+              className={`rounded px-3 py-1 text-xs ${
+                rankingView === 'product' ? 'bg-brand-600 text-white' : 'border border-gray-300 text-gray-600'
+              }`}
+            >
+              상품별
+            </button>
+            <button
+              type="button"
+              onClick={() => setRankingView('category')}
+              className={`rounded px-3 py-1 text-xs ${
+                rankingView === 'category' ? 'bg-brand-600 text-white' : 'border border-gray-300 text-gray-600'
+              }`}
+            >
+              카테고리별
+            </button>
+          </div>
+
+          {rankingView === 'category' ? (
+            isLoadingCategoryRanking ? (
+              <p className="text-sm text-gray-400">불러오는 중...</p>
+            ) : (
+              <ul className="flex flex-col gap-1 text-sm">
+                {categoryRanking.map((row) => (
+                  <li
+                    key={row.category}
+                    className="flex items-center justify-between rounded px-2 py-2"
+                  >
+                    <span>
+                      {row.category}
+                      <span className="ml-1 text-xs text-gray-400">
+                        · {row.quantitySold}개 판매 · {row.orderCount}건 · 이익{' '}
+                        {row.profit.toLocaleString()}원
+                      </span>
+                    </span>
+                    <span className="font-medium">{row.revenue.toLocaleString()}원</span>
+                  </li>
+                ))}
+                {categoryRanking.length === 0 && (
+                  <li className="text-gray-400">입금이 확인된 주문이 아직 없습니다.</li>
+                )}
+              </ul>
+            )
+          ) : isLoadingRanking ? (
             <p className="text-sm text-gray-400">불러오는 중...</p>
           ) : (
             <>
@@ -361,6 +438,11 @@ function RevenueTable({ rows, className = '' }: { rows: RevenuePeriod[]; classNa
               style={{ width: `${(row.totalRevenue / maxRevenue) * 100}%` }}
             />
           </div>
+          {!!row.refundCount && (
+            <p className="mt-1 text-right text-xs text-red-500">
+              환불 {row.refundCount}건 · {(row.refundAmount ?? 0).toLocaleString()}원
+            </p>
+          )}
         </li>
       ))}
     </ul>

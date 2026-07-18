@@ -40,6 +40,8 @@ export class Payment {
   @Column({ type: 'timestamp', nullable: true })
   confirmedAt: Date | null;
 
+  // 기간별 환불 통계 집계가 이 컬럼으로 그룹핑/필터링하므로 인덱스를 둡니다.
+  @Index()
   @Column({ type: 'timestamp', nullable: true })
   refundedAt: Date | null;
 

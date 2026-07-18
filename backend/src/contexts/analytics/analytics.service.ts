@@ -7,6 +7,7 @@ import { OrderItem } from '../order/domain/order-item.entity';
 import { Product } from '../product/domain/product.entity';
 import { AnalyticsGranularity, RevenueQueryDto } from './dto/revenue-query.dto';
 import {
+  CategoryRevenueDto,
   ProductGroupDetailDto,
   ProductGroupRevenueDto,
   ProductGroupSummaryDto,
@@ -26,8 +27,22 @@ interface CostRawRow {
   cost: string | null;
 }
 
+interface RefundRawRow {
+  period: string;
+  refundCount: string;
+  refundAmount: string | null;
+}
+
 interface ProductGroupRawRow {
   groupKey: string;
+  revenue: string | null;
+  cost: string | null;
+  quantitySold: string | null;
+  orderCount: string;
+}
+
+interface CategoryRawRow {
+  category: string;
   revenue: string | null;
   cost: string | null;
   quantitySold: string | null;
@@ -97,10 +112,14 @@ export class AnalyticsService {
     // order 테이블을 기준으로 집계한 위 쿼리에 order_items까지 조인하면 상품 개수만큼
     // order 합계가 중복 집계되므로, 원가는 완전히 별도 쿼리로 구해서 기간별로 병합합니다.
     const costByPeriod = await this.getCostByPeriod(format, query);
+    // 환불은 결제확인(confirmedAt)이 아닌 환불처리(refundedAt) 시점 기준의 별개 지표라
+    // 같은 period 키로 병합하되 매출과 직접 상계하지는 않습니다.
+    const refundByPeriod = await this.getRefundByPeriod(format, query);
 
     return rows.map((row) => {
       const itemsRevenue = Number(row.itemsRevenue ?? 0);
       const itemsCost = costByPeriod.get(row.period) ?? 0;
+      const refund = refundByPeriod.get(row.period);
       return {
         period: row.period,
         itemsRevenue,
@@ -109,8 +128,40 @@ export class AnalyticsService {
         itemsCost,
         profit: itemsRevenue - itemsCost,
         orderCount: Number(row.orderCount ?? 0),
+        refundCount: refund?.count ?? 0,
+        refundAmount: refund?.amount ?? 0,
       };
     });
+  }
+
+  private async getRefundByPeriod(
+    format: string,
+    query: RevenueQueryDto,
+  ): Promise<Map<string, { count: number; amount: number }>> {
+    const qb = this.paymentRepository
+      .createQueryBuilder('payment')
+      .where('payment.status = :status', { status: PaymentStatus.REFUNDED });
+
+    if (query.from) {
+      qb.andWhere('payment.refundedAt >= :from', { from: query.from });
+    }
+    if (query.to) {
+      qb.andWhere('payment.refundedAt <= :to', { to: query.to });
+    }
+
+    const rows = await qb
+      .select(`DATE_FORMAT(payment.refundedAt, '${format}')`, 'period')
+      .addSelect('COUNT(*)', 'refundCount')
+      .addSelect('SUM(payment.amount)', 'refundAmount')
+      .groupBy('period')
+      .getRawMany<RefundRawRow>();
+
+    return new Map(
+      rows.map((row) => [
+        row.period,
+        { count: Number(row.refundCount ?? 0), amount: Number(row.refundAmount ?? 0) },
+      ]),
+    );
   }
 
   private async getCostByPeriod(
@@ -168,6 +219,39 @@ export class AnalyticsService {
         quantitySold: Number(row.quantitySold ?? 0),
         orderCount: Number(row.orderCount ?? 0),
         products: productsByGroup.get(row.groupKey) ?? [],
+      };
+    });
+  }
+
+  // 상품 개별/그룹 단위와 별개로, 관리자가 등록한 카테고리(예: 과일/채소/쌀·잡곡) 기준
+  // 매출 순위입니다. 카테고리는 자유 입력 문자열이라 오탈자로 나뉠 수 있는데, 이 랭킹을
+  // 보면 그런 분류 오류도 함께 드러납니다.
+  async getCategoryRevenueRanking(): Promise<CategoryRevenueDto[]> {
+    const rows = await this.orderItemRepository
+      .createQueryBuilder('item')
+      .innerJoin('item.order', 'order')
+      .innerJoin('item.product', 'product')
+      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+      .select('product.category', 'category')
+      .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
+      .addSelect('SUM(item.unitCostPrice * item.quantity)', 'cost')
+      .addSelect('SUM(item.quantity)', 'quantitySold')
+      .addSelect('COUNT(DISTINCT order.id)', 'orderCount')
+      .groupBy('product.category')
+      .orderBy('revenue', 'DESC')
+      .getRawMany<CategoryRawRow>();
+
+    return rows.map((row) => {
+      const revenue = Number(row.revenue ?? 0);
+      const cost = Number(row.cost ?? 0);
+      return {
+        category: row.category,
+        revenue,
+        cost,
+        profit: revenue - cost,
+        quantitySold: Number(row.quantitySold ?? 0),
+        orderCount: Number(row.orderCount ?? 0),
       };
     });
   }

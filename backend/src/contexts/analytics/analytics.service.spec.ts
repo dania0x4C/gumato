@@ -62,7 +62,12 @@ describe('AnalyticsService', () => {
           orderCount: '0',
         },
       ]);
-      paymentRepository.createQueryBuilder.mockReturnValue(revenueQb as never);
+      const refundQb = buildChainableQueryBuilder([
+        { period: '2026-07-01', refundCount: '1', refundAmount: '2000' },
+      ]);
+      paymentRepository.createQueryBuilder
+        .mockReturnValueOnce(revenueQb as never)
+        .mockReturnValueOnce(refundQb as never);
       const costQb = buildChainableQueryBuilder([{ period: '2026-07-01', cost: '4000' }]);
       orderItemRepository.createQueryBuilder.mockReturnValue(costQb as never);
 
@@ -79,6 +84,8 @@ describe('AnalyticsService', () => {
           itemsCost: 4000,
           profit: 6000,
           orderCount: 2,
+          refundCount: 1,
+          refundAmount: 2000,
         },
         {
           period: '2026-07-02',
@@ -88,13 +95,18 @@ describe('AnalyticsService', () => {
           itemsCost: 0,
           profit: 0,
           orderCount: 0,
+          refundCount: 0,
+          refundAmount: 0,
         },
       ]);
     });
 
-    it('from/to가 주어지면 결제확인 시각 범위로 필터링한다', async () => {
+    it('from/to가 주어지면 결제확인 시각과 환불 시각 범위로 각각 필터링한다', async () => {
       const revenueQb = buildChainableQueryBuilder([]);
-      paymentRepository.createQueryBuilder.mockReturnValue(revenueQb as never);
+      const refundQb = buildChainableQueryBuilder([]);
+      paymentRepository.createQueryBuilder
+        .mockReturnValueOnce(revenueQb as never)
+        .mockReturnValueOnce(refundQb as never);
       const costQb = buildChainableQueryBuilder([]);
       orderItemRepository.createQueryBuilder.mockReturnValue(costQb as never);
 
@@ -108,6 +120,12 @@ describe('AnalyticsService', () => {
         from: '2026-01-01',
       });
       expect(revenueQb.andWhere).toHaveBeenCalledWith('payment.confirmedAt <= :to', {
+        to: '2026-12-31',
+      });
+      expect(refundQb.andWhere).toHaveBeenCalledWith('payment.refundedAt >= :from', {
+        from: '2026-01-01',
+      });
+      expect(refundQb.andWhere).toHaveBeenCalledWith('payment.refundedAt <= :to', {
         to: '2026-12-31',
       });
     });
@@ -156,6 +174,37 @@ describe('AnalyticsService', () => {
 
       expect(result).toEqual([]);
       expect(productRepository.find).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getCategoryRevenueRanking', () => {
+    it('카테고리별로 매출-원가를 집계해 마진을 계산한다', async () => {
+      const qb = buildChainableQueryBuilder([
+        { category: '과일', revenue: '30000', cost: '12000', quantitySold: '6', orderCount: '4' },
+        { category: '채소', revenue: '10000', cost: '4000', quantitySold: '2', orderCount: '1' },
+      ]);
+      orderItemRepository.createQueryBuilder.mockReturnValue(qb as never);
+
+      const result = await service.getCategoryRevenueRanking();
+
+      expect(result).toEqual([
+        {
+          category: '과일',
+          revenue: 30000,
+          cost: 12000,
+          profit: 18000,
+          quantitySold: 6,
+          orderCount: 4,
+        },
+        {
+          category: '채소',
+          revenue: 10000,
+          cost: 4000,
+          profit: 6000,
+          quantitySold: 2,
+          orderCount: 1,
+        },
+      ]);
     });
   });
 

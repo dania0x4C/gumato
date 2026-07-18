@@ -7,6 +7,21 @@ export interface RevenuePeriodDto {
   itemsCost: number;
   profit: number;
   orderCount: number;
+  // 이 기간에 "환불된"(payment.refundedAt 기준) 건수/금액입니다. 매출과는 별개 시점
+  // 기준이라 같은 period의 매출과 직접 상계되는 값은 아니며, 참고용 지표입니다.
+  // 상품 그룹 상세(timeline)에서는 주문 단위 환불을 상품별로 정확히 배분할 수 없어
+  // 계산하지 않으므로 optional입니다(전체 매출 조회에서는 항상 채워집니다).
+  refundCount?: number;
+  refundAmount?: number;
+}
+
+export interface CategoryRevenueDto {
+  category: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  quantitySold: number;
+  orderCount: number;
 }
 
 export interface ProductGroupSummaryDto {
