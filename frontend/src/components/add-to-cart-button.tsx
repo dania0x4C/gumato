@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useCartStore } from '@/store/cart-store';
+import { apiClient } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/error-message';
 import type { Product } from '@/lib/products';
 
 export function AddToCartButton({ product }: { product: Product }): JSX.Element {
@@ -13,6 +15,10 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
   const [selectedOptionId, setSelectedOptionId] = useState(
     product.options.find((option) => option.inStock)?.id ?? product.options[0]?.id ?? '',
   );
+  const [restockContact, setRestockContact] = useState('');
+  const [restockSubmitted, setRestockSubmitted] = useState(false);
+  const [restockError, setRestockError] = useState<string | null>(null);
+  const [isSubmittingRestock, setIsSubmittingRestock] = useState(false);
 
   const selectedOption = product.options.find((option) => option.id === selectedOptionId);
   const hasOptions = product.options.length > 0;
@@ -27,6 +33,12 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
     setQuantity((current) => Math.min(current, maxQuantity));
   }, [maxQuantity]);
 
+  // 옵션을 바꾸면 재입고 알림 신청 대상도 바뀌므로 이전 신청 완료 상태를 초기화합니다.
+  useEffect(() => {
+    setRestockSubmitted(false);
+    setRestockError(null);
+  }, [selectedOptionId]);
+
   const handleClick = (): void => {
     addItem({
       productId: product.id,
@@ -38,6 +50,26 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
     });
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
+  };
+
+  const handleRestockSubscribe = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!restockContact.trim() || isSubmittingRestock) {
+      return;
+    }
+    setRestockError(null);
+    setIsSubmittingRestock(true);
+    try {
+      await apiClient.post(`/api/products/${product.id}/restock-subscriptions`, {
+        contact: restockContact.trim(),
+        productOptionId: selectedOption?.id,
+      });
+      setRestockSubmitted(true);
+    } catch (err) {
+      setRestockError(getErrorMessage(err, '재입고 알림 신청에 실패했습니다.'));
+    } finally {
+      setIsSubmittingRestock(false);
+    }
   };
 
   return (
@@ -62,13 +94,35 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
       )}
 
       {!inStock ? (
-        <button
-          type="button"
-          disabled
-          className="rounded bg-gray-300 px-6 py-3 font-medium text-white"
-        >
-          품절
-        </button>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            disabled
+            className="rounded bg-gray-300 px-6 py-3 font-medium text-white"
+          >
+            품절
+          </button>
+          {restockSubmitted ? (
+            <p className="text-sm text-brand-700">재입고 알림을 신청했어요. 재입고되면 알려드릴게요!</p>
+          ) : (
+            <form onSubmit={handleRestockSubscribe} className="flex gap-2">
+              <input
+                placeholder="이메일 또는 연락처"
+                value={restockContact}
+                onChange={(event) => setRestockContact(event.target.value)}
+                className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={isSubmittingRestock}
+                className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm disabled:text-gray-300"
+              >
+                {isSubmittingRestock ? '신청 중...' : '재입고 알림 신청'}
+              </button>
+            </form>
+          )}
+          {restockError && <p className="text-xs text-red-500">{restockError}</p>}
+        </div>
       ) : (
         <div className="flex items-center gap-3">
           <div className="flex items-center rounded border border-gray-300">

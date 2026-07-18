@@ -3,22 +3,28 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { StockMovement } from './domain/stock-movement.entity';
+import { RestockSubscription } from './domain/restock-subscription.entity';
 import { ProductService } from './product.service';
 import { StockMovementService } from './stock-movement.service';
+import { RestockSubscriptionService } from './restock-subscription.service';
 import { ProductController } from './product.controller';
 import { ProductAdminController } from './product-admin.controller';
 import { StockMovementAdminController } from './stock-movement-admin.controller';
 import { StorageModule } from '../../core/storage/storage.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
+import { EmailModule } from '../../core/email/email.module';
+import { NotificationModule } from '../../core/notification/notification.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Product, ProductOption, StockMovement]),
+    TypeOrmModule.forFeature([Product, ProductOption, StockMovement, RestockSubscription]),
     StorageModule,
     AuditLogModule,
+    EmailModule,
+    NotificationModule,
   ],
   controllers: [ProductController, ProductAdminController, StockMovementAdminController],
-  providers: [ProductService, StockMovementService],
+  providers: [ProductService, StockMovementService, RestockSubscriptionService],
   exports: [ProductService, StockMovementService],
 })
 export class ProductModule {}

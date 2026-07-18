@@ -5,9 +5,16 @@ import { ProductOption } from './domain/product-option.entity';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
+import { RestockSubscriptionService } from './restock-subscription.service';
 
 const buildStockMovementService = (): jest.Mocked<Pick<StockMovementService, 'record'>> => ({
   record: jest.fn().mockResolvedValue(undefined),
+});
+
+const buildRestockSubscriptionService = (): jest.Mocked<
+  Pick<RestockSubscriptionService, 'notifySubscribers'>
+> => ({
+  notifySubscribers: jest.fn().mockResolvedValue(undefined),
 });
 
 describe('ProductService.findAllActive', () => {
@@ -19,6 +26,9 @@ describe('ProductService.findAllActive', () => {
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
+  let restockSubscriptionService: jest.Mocked<
+    Pick<RestockSubscriptionService, 'notifySubscribers'>
+  >;
   let service: ProductService;
 
   const buildQuery = (overrides: Partial<ProductQueryDto> = {}): ProductQueryDto =>
@@ -40,11 +50,13 @@ describe('ProductService.findAllActive', () => {
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
+    restockSubscriptionService = buildRestockSubscriptionService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
       stockMovementService as unknown as StockMovementService,
+      restockSubscriptionService as unknown as RestockSubscriptionService,
     );
   });
 
@@ -98,6 +110,9 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
+  let restockSubscriptionService: jest.Mocked<
+    Pick<RestockSubscriptionService, 'notifySubscribers'>
+  >;
   let service: ProductService;
 
   beforeEach(() => {
@@ -118,11 +133,13 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
+    restockSubscriptionService = buildRestockSubscriptionService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
       stockMovementService as unknown as StockMovementService,
+      restockSubscriptionService as unknown as RestockSubscriptionService,
     );
   });
 
@@ -236,6 +253,30 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
 
     expect(stockMovementService.record).not.toHaveBeenCalled();
   });
+
+  it('품절(0)이었다가 재고가 생기면 재입고 알림을 보낸다', async () => {
+    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 0 } as Product);
+
+    await service.update('product-1', { stock: 10 }, 'admin@example.com');
+
+    expect(restockSubscriptionService.notifySubscribers).toHaveBeenCalledWith('product-1', null);
+  });
+
+  it('재고가 이미 있던 상품의 재고를 늘려도 재입고 알림을 보내지 않는다', async () => {
+    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 5 } as Product);
+
+    await service.update('product-1', { stock: 10 }, 'admin@example.com');
+
+    expect(restockSubscriptionService.notifySubscribers).not.toHaveBeenCalled();
+  });
+
+  it('재고를 0으로 줄이는 경우에는 재입고 알림을 보내지 않는다', async () => {
+    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 5 } as Product);
+
+    await service.update('product-1', { stock: 0 }, 'admin@example.com');
+
+    expect(restockSubscriptionService.notifySubscribers).not.toHaveBeenCalled();
+  });
 });
 
 describe('ProductService - 상품 옵션', () => {
@@ -245,6 +286,9 @@ describe('ProductService - 상품 옵션', () => {
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
+  let restockSubscriptionService: jest.Mocked<
+    Pick<RestockSubscriptionService, 'notifySubscribers'>
+  >;
   let service: ProductService;
 
   beforeEach(() => {
@@ -260,11 +304,13 @@ describe('ProductService - 상품 옵션', () => {
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
+    restockSubscriptionService = buildRestockSubscriptionService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
       stockMovementService as unknown as StockMovementService,
+      restockSubscriptionService as unknown as RestockSubscriptionService,
     );
   });
 

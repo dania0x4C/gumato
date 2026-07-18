@@ -1,14 +1,18 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Throttle } from '@nestjs/throttler';
 import { ProductService } from './product.service';
+import { RestockSubscriptionService } from './restock-subscription.service';
 import { ProductResponseDto, toProductResponseDto } from './dto/product-response.dto';
 import { PaginatedProductsResponseDto } from './dto/paginated-products-response.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
+import { SubscribeRestockDto } from './dto/subscribe-restock.dto';
 
 @Controller('api/products')
 export class ProductController {
   constructor(
     private readonly productService: ProductService,
+    private readonly restockSubscriptionService: RestockSubscriptionService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -30,5 +34,15 @@ export class ProductController {
     const product = await this.productService.findActiveByIdOrFail(id);
     const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
     return toProductResponseDto(product, lowStockThreshold);
+  }
+
+  @Post(':id/restock-subscriptions')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async subscribeRestock(
+    @Param('id') id: string,
+    @Body() dto: SubscribeRestockDto,
+  ): Promise<{ success: boolean }> {
+    await this.restockSubscriptionService.subscribe(id, dto.productOptionId, dto.contact);
+    return { success: true };
   }
 }

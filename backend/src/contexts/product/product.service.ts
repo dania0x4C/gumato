@@ -12,6 +12,7 @@ import { UpdateProductOptionDto } from './dto/update-product-option.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { StockMovementReason } from './domain/stock-movement.entity';
+import { RestockSubscriptionService } from './restock-subscription.service';
 
 export interface PaginatedProducts {
   items: Product[];
@@ -27,6 +28,7 @@ export class ProductService {
     private readonly productOptionRepository: Repository<ProductOption>,
     private readonly auditLogService: AuditLogService,
     private readonly stockMovementService: StockMovementService,
+    private readonly restockSubscriptionService: RestockSubscriptionService,
   ) {}
 
   async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
@@ -195,6 +197,11 @@ export class ProductService {
       stockAfter: newStock,
       actorEmail,
     });
+
+    // 품절(0)이었다가 다시 구매 가능(1 이상)해진 경우에만 재입고 알림을 신청자에게 보냅니다.
+    if (stockBefore === 0 && newStock > 0) {
+      await this.restockSubscriptionService.notifySubscribers(productId, productOptionId);
+    }
   }
 
   private async findOptionByIdOrFail(productId: string, optionId: string): Promise<ProductOption> {
