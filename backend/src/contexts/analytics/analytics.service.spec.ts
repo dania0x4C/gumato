@@ -175,5 +175,26 @@ describe('AnalyticsService', () => {
       });
       expect(orderItemRepository.createQueryBuilder).not.toHaveBeenCalled();
     });
+
+    it('from/to가 주어지면 타임라인/거래내역 쿼리에도 결제확인 시각 범위를 적용한다', async () => {
+      productRepository.find.mockResolvedValue([
+        { id: 'product-a', name: '사과', isActive: true, groupId: null } as Product,
+      ]);
+      const qb = buildChainableQueryBuilder([]);
+      orderItemRepository.createQueryBuilder.mockReturnValue(qb as never);
+
+      await service.getProductGroupDetail('product-a', {
+        granularity: AnalyticsGranularity.DAY,
+        from: '2026-01-01',
+        to: '2026-12-31',
+      } as RevenueQueryDto);
+
+      expect(qb.andWhere).toHaveBeenCalledWith('payment.confirmedAt >= :from', {
+        from: '2026-01-01',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('payment.confirmedAt <= :to', {
+        to: '2026-12-31',
+      });
+    });
   });
 });

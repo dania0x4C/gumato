@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Payment } from '../payment/domain/payment.entity';
 import { PaymentStatus } from '../payment/domain/payment-status.enum';
 import { OrderItem } from '../order/domain/order-item.entity';
@@ -58,19 +58,31 @@ export class AnalyticsService {
     }
   }
 
-  async getRevenueByPeriod(query: RevenueQueryDto): Promise<RevenuePeriodDto[]> {
-    const format = this.dateFormat(query.granularity);
-    const qb = this.paymentRepository
-      .createQueryBuilder('payment')
-      .innerJoin('payment.order', 'order')
-      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED });
-
+  // 매출/원가/그룹 상세 쿼리 모두 결제확인 시각(payment.confirmedAt) 기준으로 기간을
+  // 좁히므로, 이 필터링 로직을 한 곳에 모아둡니다. 쿼리마다 payment 조인의 별칭을
+  // 'payment'로 통일해뒀기 때문에 별도 alias 파라미터 없이 재사용할 수 있습니다.
+  private applyConfirmedAtRange<T extends object>(
+    qb: SelectQueryBuilder<T>,
+    query: RevenueQueryDto,
+  ): SelectQueryBuilder<T> {
     if (query.from) {
       qb.andWhere('payment.confirmedAt >= :from', { from: query.from });
     }
     if (query.to) {
       qb.andWhere('payment.confirmedAt <= :to', { to: query.to });
     }
+    return qb;
+  }
+
+  async getRevenueByPeriod(query: RevenueQueryDto): Promise<RevenuePeriodDto[]> {
+    const format = this.dateFormat(query.granularity);
+    const qb = this.applyConfirmedAtRange(
+      this.paymentRepository
+        .createQueryBuilder('payment')
+        .innerJoin('payment.order', 'order')
+        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED }),
+      query,
+    );
 
     const rows = await qb
       .select(`DATE_FORMAT(payment.confirmedAt, '${format}')`, 'period')
@@ -105,18 +117,14 @@ export class AnalyticsService {
     format: string,
     query: RevenueQueryDto,
   ): Promise<Map<string, number>> {
-    const qb = this.orderItemRepository
-      .createQueryBuilder('item')
-      .innerJoin('item.order', 'order')
-      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED });
-
-    if (query.from) {
-      qb.andWhere('payment.confirmedAt >= :from', { from: query.from });
-    }
-    if (query.to) {
-      qb.andWhere('payment.confirmedAt <= :to', { to: query.to });
-    }
+    const qb = this.applyConfirmedAtRange(
+      this.orderItemRepository
+        .createQueryBuilder('item')
+        .innerJoin('item.order', 'order')
+        .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED }),
+      query,
+    );
 
     const rows = await qb
       .select(`DATE_FORMAT(payment.confirmedAt, '${format}')`, 'period')
@@ -177,12 +185,15 @@ export class AnalyticsService {
     }
 
     const format = this.dateFormat(query.granularity);
-    const timelineRows = await this.orderItemRepository
-      .createQueryBuilder('item')
-      .innerJoin('item.order', 'order')
-      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
-      .andWhere('item.product_id IN (:...productIds)', { productIds })
+    const timelineRows = await this.applyConfirmedAtRange(
+      this.orderItemRepository
+        .createQueryBuilder('item')
+        .innerJoin('item.order', 'order')
+        .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+        .andWhere('item.product_id IN (:...productIds)', { productIds }),
+      query,
+    )
       .select(`DATE_FORMAT(payment.confirmedAt, '${format}')`, 'period')
       .addSelect('SUM(item.unitPrice * item.quantity)', 'itemsRevenue')
       .addSelect('0', 'shippingRevenue')
@@ -193,12 +204,15 @@ export class AnalyticsService {
       .orderBy('period', 'ASC')
       .getRawMany<RevenueRawRow & { itemsCost: string | null }>();
 
-    const transactionRows = await this.orderItemRepository
-      .createQueryBuilder('item')
-      .innerJoin('item.order', 'order')
-      .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
-      .andWhere('item.product_id IN (:...productIds)', { productIds })
+    const transactionRows = await this.applyConfirmedAtRange(
+      this.orderItemRepository
+        .createQueryBuilder('item')
+        .innerJoin('item.order', 'order')
+        .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
+        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+        .andWhere('item.product_id IN (:...productIds)', { productIds }),
+      query,
+    )
       .select('order.id', 'orderId')
       .addSelect('order.orderNumber', 'orderNumber')
       .addSelect('item.productName', 'productName')

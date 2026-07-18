@@ -109,17 +109,7 @@ export class ProductService {
     const saved = await this.productRepository.save(product);
     await this.auditLogService.record('product.update', actorEmail, id, { ...dto });
 
-    // 관리자가 재고 수량을 직접 바꾼 경우에만 입출고 이력을 남깁니다 (그 외 필드만
-    // 바뀐 경우는 재고 변동이 없으므로 기록하지 않습니다).
-    if (dto.stock !== undefined && dto.stock !== stockBefore) {
-      await this.stockMovementService.record({
-        productId: id,
-        reason: StockMovementReason.ADMIN_ADJUSTMENT,
-        quantityChange: dto.stock - stockBefore,
-        stockAfter: dto.stock,
-        actorEmail,
-      });
-    }
+    await this.recordManualStockAdjustment(id, null, stockBefore, dto.stock, actorEmail);
 
     return saved;
   }
@@ -170,16 +160,7 @@ export class ProductService {
       ...dto,
     });
 
-    if (dto.stock !== undefined && dto.stock !== stockBefore) {
-      await this.stockMovementService.record({
-        productId,
-        productOptionId: optionId,
-        reason: StockMovementReason.ADMIN_ADJUSTMENT,
-        quantityChange: dto.stock - stockBefore,
-        stockAfter: dto.stock,
-        actorEmail,
-      });
-    }
+    await this.recordManualStockAdjustment(productId, optionId, stockBefore, dto.stock, actorEmail);
 
     return saved;
   }
@@ -191,6 +172,28 @@ export class ProductService {
     await this.productOptionRepository.save(option);
     await this.auditLogService.record('product_option.deactivate', actorEmail, optionId, {
       productId,
+    });
+  }
+
+  // 상품/옵션 수정 모두 "재고 값이 실제로 바뀐 경우에만" 관리자 조정 이력을 남기는
+  // 동일한 규칙을 따르므로 한 곳에 모아둡니다.
+  private async recordManualStockAdjustment(
+    productId: string,
+    productOptionId: string | null,
+    stockBefore: number,
+    newStock: number | undefined,
+    actorEmail: string,
+  ): Promise<void> {
+    if (newStock === undefined || newStock === stockBefore) {
+      return;
+    }
+    await this.stockMovementService.record({
+      productId,
+      productOptionId,
+      reason: StockMovementReason.ADMIN_ADJUSTMENT,
+      quantityChange: newStock - stockBefore,
+      stockAfter: newStock,
+      actorEmail,
     });
   }
 

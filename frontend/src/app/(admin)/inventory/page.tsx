@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import { Pagination } from '@/components/pagination';
 
 interface AdminProduct {
   id: string;
@@ -664,23 +665,12 @@ export default function InventoryPage(): JSX.Element {
         </p>
       )}
 
-      {totalPages > 1 && (
-        <nav className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-          <span className="mr-2 text-xs text-gray-400">전체 {total.toLocaleString()}개</span>
-          {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
-            <button
-              key={pageNumber}
-              type="button"
-              onClick={() => setPage(pageNumber)}
-              className={`rounded px-3 py-1 ${
-                pageNumber === page ? 'bg-brand-600 text-white' : 'border border-gray-300'
-              }`}
-            >
-              {pageNumber}
-            </button>
-          ))}
-        </nav>
-      )}
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        onChange={setPage}
+        totalLabel={`전체 ${total.toLocaleString()}개`}
+      />
     </div>
   );
 }

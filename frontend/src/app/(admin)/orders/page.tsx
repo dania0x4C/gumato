@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import { Pagination } from '@/components/pagination';
 
 interface AdminOrderItem {
   productName: string;
@@ -403,23 +404,12 @@ export default function AdminOrdersPage(): JSX.Element {
         </table>
       </div>
 
-      {totalPages > 1 && (
-        <nav className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-          <span className="mr-2 text-xs text-gray-400">전체 {filteredOrders.length.toLocaleString()}건</span>
-          {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
-            <button
-              key={pageNumber}
-              type="button"
-              onClick={() => setPage(pageNumber)}
-              className={`rounded px-3 py-1 ${
-                pageNumber === page ? 'bg-brand-600 text-white' : 'border border-gray-300'
-              }`}
-            >
-              {pageNumber}
-            </button>
-          ))}
-        </nav>
-      )}
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        onChange={setPage}
+        totalLabel={`전체 ${filteredOrders.length.toLocaleString()}건`}
+      />
     </div>
   );
 }
