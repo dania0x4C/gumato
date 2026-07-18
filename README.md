@@ -84,8 +84,9 @@
 
 - **단위 테스트** (`backend/src/**/*.spec.ts`, 181개): 핵심 도메인 로직(재고 락, 결제-주문 트랜잭션 원자성, 상태머신, 가드, 예외 필터, 매출/마진/카테고리/환불 집계, 재고 입출고 이력, SMS/이메일 발송, 카드 결제 승인/취소 등)을 각 기능 옆에 동반. `npm run test`
 - **E2E 테스트** (`backend/test/app.e2e-spec.ts`, 17개): 실제 DB에 붙여 회원가입→로그인→인가, 상품 조회, 비회원 주문→무통장입금 결제→주문조회 전체 흐름, 입력값 검증을 HTTP 레벨로 검증. `npm run test:e2e`
-  - 카드/토스/카카오페이, 실제 SMS/카카오톡, 실제 S3 자격증명처럼 이 환경에 없는 외부 연동은 검증 대상에서 제외하고, 대신 "자격증명이 없을 때 안전하게 503을 반환하는지"처럼 그 경계 자체를 검증합니다.
-- CI에서는 MySQL 서비스 컨테이너를 띄워 lint → 단위 테스트 → 빌드 → E2E 테스트 순으로 실행됩니다.
+  - 카드(토스페이먼츠)/토스페이/카카오페이, 실제 SMS/이메일, 실제 S3 자격증명처럼 이 환경에 없는 외부 연동은 검증 대상에서 제외하고, 대신 "자격증명이 없을 때 안전하게 503을 반환하는지"처럼 그 경계 자체를 검증합니다.
+- **프론트엔드 단위 테스트** (`frontend/src/**/*.spec.ts(x)`, Jest + React Testing Library): Zustand 스토어(장바구니 병합/수량변경), 순수 유틸(에러 메시지 변환, 주문상태 라벨), 공용 컴포넌트(Pagination), 그리고 관리자 API 응답 형태가 바뀌었을 때 화면이 깨지지 않는지 확인하는 페이지 레벨 테스트(대시보드)를 포함합니다. `npm run test`
+- CI에서는 MySQL 서비스 컨테이너를 띄워 백엔드는 lint → 단위 테스트 → 빌드 → E2E 테스트, 프론트엔드는 lint → 단위 테스트 → 빌드 순으로 실행됩니다.
 
 ## 로컬 실행
 
@@ -197,9 +198,10 @@ gumato/
     │   │                          # product-reviews, add-to-cart-button, deposit-info(입금 계좌 안내),
     │   │                          # purchase-protection-notice(에스크로 미가입 고지), pagination(공용) 등
     │   ├── lib/                  # api-client(401 자동 재로그인 리다이렉트), products, order-status(한글 라벨),
-    │   │                          # daum-postcode(주소검색), bank-account, constants
+    │   │                          # daum-postcode(주소검색), toss-payments(카드 결제창 연동), bank-account, constants
     │   └── store/                # Zustand: auth-store, cart-store(hydration 안전 처리)
     │
+    ├── jest.config.js, jest.setup.ts   # 프론트엔드 단위 테스트 설정
     ├── Dockerfile
     └── package.json
 ```
