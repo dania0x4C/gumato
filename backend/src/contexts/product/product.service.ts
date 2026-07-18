@@ -32,25 +32,45 @@ export class ProductService {
   ) {}
 
   async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
+    if (query.search) {
+      return this.searchActiveByRelevance(query);
+    }
+
     const baseWhere: FindOptionsWhere<Product> = { isActive: true };
     if (query.category) {
       baseWhere.category = query.category;
     }
 
-    // 상품명 또는 설명에 검색어가 포함되면 매치되도록 OR 조건으로 묶습니다.
-    const where: FindOptionsWhere<Product> | FindOptionsWhere<Product>[] = query.search
-      ? [
-          { ...baseWhere, name: Like(`%${query.search}%`) },
-          { ...baseWhere, description: Like(`%${query.search}%`) },
-        ]
-      : baseWhere;
-
     const [items, total] = await this.productRepository.findAndCount({
-      where,
+      where: baseWhere,
       order: { createdAt: 'DESC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
+
+    return { items, total };
+  }
+
+  // 상품명/설명 FULLTEXT 인덱스(ngram)를 이용해 관련도 순으로 정렬합니다.
+  // 단순 포함 여부(LIKE)와 달리, 검색어가 많이/집중적으로 등장하는 상품이 위로 올라옵니다.
+  private async searchActiveByRelevance(query: ProductQueryDto): Promise<PaginatedProducts> {
+    const relevance =
+      'MATCH(product.name, product.description) AGAINST (:search IN NATURAL LANGUAGE MODE)';
+
+    const qb = this.productRepository
+      .createQueryBuilder('product')
+      .where('product.isActive = :isActive', { isActive: true })
+      .andWhere(relevance, { search: query.search });
+
+    if (query.category) {
+      qb.andWhere('product.category = :category', { category: query.category });
+    }
+
+    const [items, total] = await qb
+      .orderBy(relevance, 'DESC')
+      .skip((query.page - 1) * query.limit)
+      .take(query.limit)
+      .getManyAndCount();
 
     return { items, total };
   }

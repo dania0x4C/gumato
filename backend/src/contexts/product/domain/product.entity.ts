@@ -9,7 +9,12 @@ import {
 } from 'typeorm';
 import { ProductOption } from './product-option.entity';
 
+// 상품명/설명 관련도 검색(MATCH ... AGAINST)에 쓰는 FULLTEXT 인덱스입니다.
+// ngram 파서를 지정한 이유: 기본 FULLTEXT 파서는 공백으로 단어를 나누는데,
+// 한글은 띄어쓰기 없이 붙여 검색하는 경우가 많아(예: "제주감귤") ngram(2글자 단위 분할)이
+// 훨씬 잘 맞습니다.
 @Entity('products')
+@Index(['name', 'description'], { fulltext: true, parser: 'ngram' })
 export class Product {
   @PrimaryGeneratedColumn('uuid')
   id: string;

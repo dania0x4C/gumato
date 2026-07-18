@@ -17,9 +17,32 @@ const buildRestockSubscriptionService = (): jest.Mocked<
   notifySubscribers: jest.fn().mockResolvedValue(undefined),
 });
 
+type ProductQueryBuilderMock = {
+  where: jest.Mock;
+  andWhere: jest.Mock;
+  orderBy: jest.Mock;
+  skip: jest.Mock;
+  take: jest.Mock;
+  getManyAndCount: jest.Mock;
+};
+
+const buildQueryBuilderMock = (result: [Product[], number] = [[], 0]): ProductQueryBuilderMock => {
+  const qb = {} as ProductQueryBuilderMock;
+  qb.where = jest.fn().mockReturnValue(qb);
+  qb.andWhere = jest.fn().mockReturnValue(qb);
+  qb.orderBy = jest.fn().mockReturnValue(qb);
+  qb.skip = jest.fn().mockReturnValue(qb);
+  qb.take = jest.fn().mockReturnValue(qb);
+  qb.getManyAndCount = jest.fn().mockResolvedValue(result);
+  return qb;
+};
+
 describe('ProductService.findAllActive', () => {
   let productRepository: jest.Mocked<
-    Pick<Repository<Product>, 'findAndCount' | 'findOne' | 'find' | 'create' | 'save'>
+    Pick<
+      Repository<Product>,
+      'findAndCount' | 'findOne' | 'find' | 'create' | 'save' | 'createQueryBuilder'
+    >
   >;
   let productOptionRepository: jest.Mocked<
     Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
@@ -41,6 +64,14 @@ describe('ProductService.findAllActive', () => {
       find: jest.fn(),
       create: jest.fn().mockImplementation((value) => value),
       save: jest.fn().mockImplementation((value) => Promise.resolve(value)),
+      createQueryBuilder: jest
+        .fn()
+        .mockImplementation(
+          () =>
+            buildQueryBuilderMock() as unknown as ReturnType<
+              Repository<Product>['createQueryBuilder']
+            >,
+        ),
     };
     productOptionRepository = {
       findOne: jest.fn(),
@@ -82,12 +113,52 @@ describe('ProductService.findAllActive', () => {
     );
   });
 
-  it('검색어를 지정하면 상품명 또는 설명에서 매칭되도록 OR 조건으로 조회한다', async () => {
-    await service.findAllActive(buildQuery({ search: '사과' }));
+  it('검색어를 지정하면 findAndCount 대신 FULLTEXT 관련도(MATCH AGAINST) 쿼리로 조회한다', async () => {
+    const queryBuilder = buildQueryBuilderMock();
+    productRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder as unknown as ReturnType<Repository<Product>['createQueryBuilder']>,
+    );
 
-    const call = productRepository.findAndCount.mock.calls[0][0] as { where: unknown[] };
-    expect(Array.isArray(call.where)).toBe(true);
-    expect(call.where).toHaveLength(2);
+    await service.findAllActive(buildQuery({ search: '사과', page: 2, limit: 10 }));
+
+    expect(productRepository.findAndCount).not.toHaveBeenCalled();
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('MATCH(product.name, product.description) AGAINST'),
+      { search: '사과' },
+    );
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith(
+      expect.stringContaining('MATCH(product.name, product.description) AGAINST'),
+      'DESC',
+    );
+    expect(queryBuilder.skip).toHaveBeenCalledWith(10);
+    expect(queryBuilder.take).toHaveBeenCalledWith(10);
+  });
+
+  it('검색어와 카테고리를 함께 지정하면 카테고리 조건도 andWhere로 함께 걸린다', async () => {
+    const queryBuilder = buildQueryBuilderMock();
+    productRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder as unknown as ReturnType<Repository<Product>['createQueryBuilder']>,
+    );
+
+    await service.findAllActive(buildQuery({ search: '사과', category: '과일' }));
+
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith('product.category = :category', {
+      category: '과일',
+    });
+  });
+
+  it('검색어 조회 결과의 total/items도 그대로 반환한다', async () => {
+    const products = [{ id: 'p1' }, { id: 'p2' }] as Product[];
+    productRepository.createQueryBuilder.mockReturnValue(
+      buildQueryBuilderMock([products, 2]) as unknown as ReturnType<
+        Repository<Product>['createQueryBuilder']
+      >,
+    );
+
+    const result = await service.findAllActive(buildQuery({ search: '사과' }));
+
+    expect(result.items).toBe(products);
+    expect(result.total).toBe(2);
   });
 
   it('총 개수(total)와 항목(items)을 그대로 반환한다', async () => {
