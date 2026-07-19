@@ -1,5 +1,6 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
 import { IsLimitNumber, IsPageNumber } from '../../../core/validators/pagination-query.decorators';
+import { ProductSortOption } from './product-sort-option.enum';
 
 export class ProductQueryDto {
   @IsPageNumber()
@@ -15,4 +16,8 @@ export class ProductQueryDto {
   @IsOptional()
   @IsString()
   category?: string;
+
+  @IsOptional()
+  @IsEnum(ProductSortOption)
+  sort?: ProductSortOption;
 }

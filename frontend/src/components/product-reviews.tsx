@@ -13,6 +13,7 @@ interface Review {
   content: string;
   imageUrls: string[];
   createdAt: string;
+  updatedAt: string;
 }
 
 const MAX_REVIEW_IMAGES = 3;
@@ -195,6 +196,11 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
             <div className="mt-1 flex items-center justify-between">
               <p className="text-xs text-gray-400">
                 {new Date(review.createdAt).toLocaleDateString('ko-KR')}
+                {/* 재구매 후 재작성된 리뷰는 createdAt이 최초 작성일 그대로라, 수정 여부를
+                    별도로 표시하지 않으면 마치 리뷰가 조작된 것처럼 보일 수 있습니다. */}
+                {new Date(review.updatedAt).getTime() > new Date(review.createdAt).getTime() && (
+                  <span> (재구매 후 수정됨)</span>
+                )}
               </p>
               {user && user.id === review.userId && (
                 <button

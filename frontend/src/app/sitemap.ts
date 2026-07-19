@@ -7,6 +7,7 @@ const STATIC_ROUTES = [
   '/login',
   '/guest-order',
   '/guest-order-lookup',
+  '/faq',
   '/terms',
   '/privacy',
   '/refund-policy',

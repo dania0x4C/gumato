@@ -6,6 +6,9 @@ export function Footer(): JSX.Element {
     <footer className="border-t border-gray-200 py-8 text-xs text-gray-500">
       <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4">
         <nav className="flex gap-4">
+          <Link href="/faq" className="underline">
+            자주 묻는 질문
+          </Link>
           <Link href="/terms" className="underline">
             이용약관
           </Link>

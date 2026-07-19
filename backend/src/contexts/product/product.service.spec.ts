@@ -3,6 +3,7 @@ import { ProductService } from './product.service';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { ProductQueryDto } from './dto/product-query.dto';
+import { ProductSortOption } from './dto/product-sort-option.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
@@ -21,6 +22,8 @@ type ProductQueryBuilderMock = {
   where: jest.Mock;
   andWhere: jest.Mock;
   orderBy: jest.Mock;
+  addOrderBy: jest.Mock;
+  setParameter: jest.Mock;
   skip: jest.Mock;
   take: jest.Mock;
   getManyAndCount: jest.Mock;
@@ -31,6 +34,8 @@ const buildQueryBuilderMock = (result: [Product[], number] = [[], 0]): ProductQu
   qb.where = jest.fn().mockReturnValue(qb);
   qb.andWhere = jest.fn().mockReturnValue(qb);
   qb.orderBy = jest.fn().mockReturnValue(qb);
+  qb.addOrderBy = jest.fn().mockReturnValue(qb);
+  qb.setParameter = jest.fn().mockReturnValue(qb);
   qb.skip = jest.fn().mockReturnValue(qb);
   qb.take = jest.fn().mockReturnValue(qb);
   qb.getManyAndCount = jest.fn().mockResolvedValue(result);
@@ -169,6 +174,86 @@ describe('ProductService.findAllActive', () => {
 
     expect(result.items).toBe(products);
     expect(result.total).toBe(2);
+  });
+
+  it('가격 낮은순을 지정하면 price ASC로 정렬한다', async () => {
+    await service.findAllActive(buildQuery({ sort: ProductSortOption.PRICE_ASC }));
+
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({ order: { price: 'ASC' } }),
+    );
+  });
+
+  it('가격 높은순을 지정하면 price DESC로 정렬한다', async () => {
+    await service.findAllActive(buildQuery({ sort: ProductSortOption.PRICE_DESC }));
+
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({ order: { price: 'DESC' } }),
+    );
+  });
+
+  it('정렬을 지정하지 않으면 최신순(createdAt DESC)으로 정렬한다', async () => {
+    await service.findAllActive(buildQuery());
+
+    expect(productRepository.findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({ order: { createdAt: 'DESC' } }),
+    );
+  });
+
+  it('검색 중에도 가격 정렬을 지정하면 관련도 대신 가격순으로 정렬한다', async () => {
+    const queryBuilder = buildQueryBuilderMock();
+    productRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder as unknown as ReturnType<Repository<Product>['createQueryBuilder']>,
+    );
+
+    await service.findAllActive(buildQuery({ search: '사과', sort: ProductSortOption.PRICE_ASC }));
+
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith('product.price', 'ASC');
+  });
+
+  it('인기순을 지정하면 판매 수량 서브쿼리로 정렬하는 쿼리빌더를 사용한다', async () => {
+    const products = [{ id: 'p1' }, { id: 'p2' }] as Product[];
+    const queryBuilder = buildQueryBuilderMock([products, 2]);
+    productRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder as unknown as ReturnType<Repository<Product>['createQueryBuilder']>,
+    );
+
+    const result = await service.findAllActive(
+      buildQuery({ sort: ProductSortOption.POPULARITY, page: 2, limit: 10 }),
+    );
+
+    expect(productRepository.findAndCount).not.toHaveBeenCalled();
+    expect(queryBuilder.where).toHaveBeenCalledWith('product.isActive = :isActive', {
+      isActive: true,
+    });
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith(
+      expect.stringContaining('SUM(item.quantity)'),
+      'DESC',
+    );
+    expect(queryBuilder.setParameter).toHaveBeenCalledWith('paymentStatus', 'CONFIRMED');
+    expect(queryBuilder.skip).toHaveBeenCalledWith(10);
+    expect(queryBuilder.take).toHaveBeenCalledWith(10);
+    expect(result.items).toBe(products);
+    expect(result.total).toBe(2);
+  });
+
+  it('인기순 + 카테고리/검색어를 함께 지정하면 두 조건 모두 andWhere로 걸린다', async () => {
+    const queryBuilder = buildQueryBuilderMock();
+    productRepository.createQueryBuilder.mockReturnValue(
+      queryBuilder as unknown as ReturnType<Repository<Product>['createQueryBuilder']>,
+    );
+
+    await service.findAllActive(
+      buildQuery({ sort: ProductSortOption.POPULARITY, category: '과일', search: '사과' }),
+    );
+
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith('product.category = :category', {
+      category: '과일',
+    });
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('MATCH(product.name, product.description) AGAINST'),
+      { search: '사과' },
+    );
   });
 
   it('findActiveCategories는 판매중인 상품의 중복 없는 카테고리 목록을 반환한다', async () => {

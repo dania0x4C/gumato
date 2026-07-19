@@ -1,25 +1,32 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { getProducts, getCategories } from '@/lib/products';
+import { getProducts, getCategories, ProductSortOption } from '@/lib/products';
 import { ProductCard } from '@/components/product-card';
+import { ProductSortSelect } from '@/components/product-sort-select';
 
 export const metadata: Metadata = {
   description: '산지에서 직접 배송하는 신선한 농산물을 만나보세요.',
 };
 
 const PAGE_SIZE = 12;
+const VALID_SORT_OPTIONS: ProductSortOption[] = ['latest', 'popularity', 'price_asc', 'price_desc'];
 
 export default async function ShopHomePage({
   searchParams,
 }: {
-  searchParams: { page?: string; search?: string; category?: string };
+  searchParams: { page?: string; search?: string; category?: string; sort?: string };
 }): Promise<JSX.Element> {
   const page = Math.max(1, Number(searchParams.page ?? 1) || 1);
   const search = searchParams.search ?? '';
   const category = searchParams.category ?? '';
+  const sort: ProductSortOption = VALID_SORT_OPTIONS.includes(
+    searchParams.sort as ProductSortOption,
+  )
+    ? (searchParams.sort as ProductSortOption)
+    : 'latest';
 
   const [{ items, totalPages }, categories] = await Promise.all([
-    getProducts({ page, limit: PAGE_SIZE, search, category: category || undefined }),
+    getProducts({ page, limit: PAGE_SIZE, search, category: category || undefined, sort }),
     getCategories(),
   ]);
 
@@ -27,6 +34,7 @@ export default async function ShopHomePage({
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     if (category) params.set('category', category);
+    if (sort !== 'latest') params.set('sort', sort);
     params.set('page', String(targetPage));
     return `/?${params.toString()}`;
   };
@@ -35,6 +43,7 @@ export default async function ShopHomePage({
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     if (targetCategory) params.set('category', targetCategory);
+    if (sort !== 'latest') params.set('sort', sort);
     return params.toString() ? `/?${params.toString()}` : '/';
   };
 
@@ -87,6 +96,10 @@ export default async function ShopHomePage({
           ))}
         </nav>
       )}
+
+      <div className="mb-3 flex justify-end">
+        <ProductSortSelect sort={sort} search={search} category={category} />
+      </div>
 
       <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
         {items.map((product) => (

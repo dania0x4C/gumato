@@ -22,12 +22,15 @@ export interface ProductResponseDto {
   // min(실제 재고, MAX_ORDER_QUANTITY). 재고가 넉넉하면 항상 MAX_ORDER_QUANTITY로만
   // 보여서 정확한 재고 수는 노출되지 않고, 품절임박 상황에서만 실제 상한이 드러납니다.
   maxOrderQuantity: number;
+  averageRating: number;
+  reviewCount: number;
   options: ProductOptionResponseDto[];
 }
 
 export const toProductResponseDto = (
   product: Product,
   lowStockThreshold: number,
+  rating: { averageRating: number; reviewCount: number } = { averageRating: 0, reviewCount: 0 },
 ): ProductResponseDto => ({
   id: product.id,
   name: product.name,
@@ -41,6 +44,8 @@ export const toProductResponseDto = (
   // 정확한 재고 수는 노출하지 않고, "얼마 안 남았다"는 힌트만 boolean으로 제공합니다.
   lowStock: product.stock > 0 && product.stock <= lowStockThreshold,
   maxOrderQuantity: Math.min(product.stock, MAX_ORDER_QUANTITY),
+  averageRating: rating.averageRating,
+  reviewCount: rating.reviewCount,
   options: (product.options ?? [])
     .filter((option) => option.isActive)
     .map((option) => toProductOptionResponseDto(option, lowStockThreshold)),

@@ -6,6 +6,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
   Unique,
+  UpdateDateColumn,
 } from 'typeorm';
 import { Product } from '../../product/domain/product.entity';
 import { User } from '../../user/domain/user.entity';
@@ -38,4 +39,9 @@ export class Review {
 
   @CreateDateColumn()
   createdAt: Date;
+
+  // 재구매 후 리뷰 재작성 허용 여부를 판단할 때, "마지막으로 리뷰를 쓴 시점" 기준이
+  // 필요합니다. createdAt은 최초 작성일에서 바뀌지 않으므로 별도 컬럼이 필요합니다.
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

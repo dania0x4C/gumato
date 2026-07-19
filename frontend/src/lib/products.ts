@@ -21,6 +21,8 @@ export interface Product {
   inStock: boolean;
   lowStock: boolean;
   maxOrderQuantity: number;
+  averageRating: number;
+  reviewCount: number;
   options: ProductOption[];
 }
 
@@ -32,11 +34,14 @@ export interface PaginatedProducts {
   totalPages: number;
 }
 
+export type ProductSortOption = 'latest' | 'price_asc' | 'price_desc' | 'popularity';
+
 export interface GetProductsOptions {
   page?: number;
   limit?: number;
   search?: string;
   category?: string;
+  sort?: ProductSortOption;
 }
 
 const EMPTY_RESULT: PaginatedProducts = { items: [], total: 0, page: 1, limit: 20, totalPages: 1 };
@@ -47,6 +52,7 @@ export async function getProducts(options: GetProductsOptions = {}): Promise<Pag
   if (options.limit) params.set('limit', String(options.limit));
   if (options.search) params.set('search', options.search);
   if (options.category) params.set('category', options.category);
+  if (options.sort) params.set('sort', options.sort);
 
   const response = await fetch(`${SERVER_API_BASE_URL}/api/products?${params.toString()}`, {
     cache: 'no-store',

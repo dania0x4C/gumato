@@ -16,6 +16,8 @@ export class WishlistService {
   async findAllForUser(userId: string): Promise<WishlistItem[]> {
     return this.wishlistRepository.find({
       where: { user: { id: userId } },
+      // 위시리스트에서 바로 장바구니에 담을 수 있으려면 옵션별 재고/가격이 필요합니다.
+      relations: ['product.options'],
       order: { createdAt: 'DESC' },
     });
   }

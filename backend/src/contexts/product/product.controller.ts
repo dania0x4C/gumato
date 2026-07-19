@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { ProductService } from './product.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
+import { ReviewService } from '../review/review.service';
 import { ProductResponseDto, toProductResponseDto } from './dto/product-response.dto';
 import { PaginatedProductsResponseDto } from './dto/paginated-products-response.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
@@ -14,6 +15,7 @@ export class ProductController {
   constructor(
     private readonly productService: ProductService,
     private readonly restockSubscriptionService: RestockSubscriptionService,
+    private readonly reviewService: ReviewService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -21,8 +23,13 @@ export class ProductController {
   async findAll(@Query() query: ProductQueryDto): Promise<PaginatedProductsResponseDto> {
     const { items, total } = await this.productService.findAllActive(query);
     const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    const ratingSummaries = await this.reviewService.getRatingSummaries(
+      items.map((item) => item.id),
+    );
     return {
-      items: items.map((item) => toProductResponseDto(item, lowStockThreshold)),
+      items: items.map((item) =>
+        toProductResponseDto(item, lowStockThreshold, ratingSummaries.get(item.id)),
+      ),
       total,
       page: query.page,
       limit: query.limit,
@@ -50,7 +57,8 @@ export class ProductController {
   async findOne(@Param('id') id: string): Promise<ProductResponseDto> {
     const product = await this.productService.findActiveByIdOrFail(id);
     const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
-    return toProductResponseDto(product, lowStockThreshold);
+    const ratingSummaries = await this.reviewService.getRatingSummaries([product.id]);
+    return toProductResponseDto(product, lowStockThreshold, ratingSummaries.get(product.id));
   }
 
   @Post(':id/restock-subscriptions')

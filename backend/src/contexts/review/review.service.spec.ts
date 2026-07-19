@@ -9,7 +9,10 @@ describe('ReviewService', () => {
   const dto = { productId: 'product-1', rating: 5, content: '아주 좋아요' };
 
   let reviewRepository: jest.Mocked<
-    Pick<Repository<Review>, 'find' | 'findOne' | 'create' | 'save' | 'delete' | 'findAndCount'>
+    Pick<
+      Repository<Review>,
+      'find' | 'findOne' | 'create' | 'save' | 'delete' | 'findAndCount' | 'createQueryBuilder'
+    >
   >;
   let orderItemRepository: jest.Mocked<Pick<Repository<OrderItem>, 'createQueryBuilder'>>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
@@ -18,6 +21,13 @@ describe('ReviewService', () => {
     where: jest.Mock;
     andWhere: jest.Mock;
     getExists: jest.Mock;
+  };
+  let ratingQueryBuilderMock: {
+    select: jest.Mock;
+    addSelect: jest.Mock;
+    where: jest.Mock;
+    groupBy: jest.Mock;
+    getRawMany: jest.Mock;
   };
   let service: ReviewService;
 
@@ -28,6 +38,13 @@ describe('ReviewService', () => {
       andWhere: jest.fn().mockReturnThis(),
       getExists: jest.fn(),
     };
+    ratingQueryBuilderMock = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([]),
+    };
     reviewRepository = {
       find: jest.fn(),
       findOne: jest.fn(),
@@ -35,6 +52,7 @@ describe('ReviewService', () => {
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'review-1', ...value })),
       delete: jest.fn(),
       findAndCount: jest.fn().mockResolvedValue([[], 0]),
+      createQueryBuilder: jest.fn().mockReturnValue(ratingQueryBuilderMock),
     };
     orderItemRepository = {
       createQueryBuilder: jest.fn().mockReturnValue(queryBuilderMock),
@@ -56,12 +74,44 @@ describe('ReviewService', () => {
       expect(reviewRepository.save).not.toHaveBeenCalled();
     });
 
-    it('이미 리뷰를 작성한 상품이면 중복 작성을 거부한다', async () => {
-      queryBuilderMock.getExists.mockResolvedValue(true);
-      reviewRepository.findOne.mockResolvedValue({ id: 'review-1' } as Review);
+    it('이미 리뷰를 작성했고 그 이후 새로 배송완료된 주문이 없으면 재작성을 거부한다', async () => {
+      queryBuilderMock.getExists
+        .mockResolvedValueOnce(true) // 최초 배송완료 구매 이력 확인
+        .mockResolvedValueOnce(false); // 마지막 리뷰 작성 이후 새 배송완료 구매는 없음
+      reviewRepository.findOne.mockResolvedValue({
+        id: 'review-1',
+        updatedAt: new Date('2026-01-01'),
+      } as Review);
 
       await expect(service.create('user-1', dto)).rejects.toThrow(ConflictException);
       expect(reviewRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('이미 리뷰를 작성했더라도 그 이후 재구매해 배송완료되면 기존 리뷰를 덮어쓴다', async () => {
+      queryBuilderMock.getExists
+        .mockResolvedValueOnce(true) // 최초 배송완료 구매 이력 확인
+        .mockResolvedValueOnce(true); // 마지막 리뷰 작성 이후 새 배송완료 구매 있음
+      reviewRepository.findOne
+        .mockResolvedValueOnce({
+          id: 'review-1',
+          rating: 3,
+          content: '예전 리뷰',
+          updatedAt: new Date('2026-01-01'),
+        } as Review)
+        .mockResolvedValueOnce({
+          id: 'review-1',
+          rating: 5,
+          content: '아주 좋아요',
+          user: { id: 'user-1', name: '홍길동' },
+        } as Review);
+
+      const result = await service.create('user-1', dto);
+
+      expect(reviewRepository.create).not.toHaveBeenCalled();
+      expect(reviewRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'review-1', rating: 5, content: '아주 좋아요' }),
+      );
+      expect(result.id).toBe('review-1');
     });
 
     it('배송완료 구매 이력이 있고 첫 리뷰면 정상 생성된다', async () => {
@@ -178,6 +228,31 @@ describe('ReviewService', () => {
       );
       expect(result.items).toBe(reviews);
       expect(result.total).toBe(2);
+    });
+  });
+
+  describe('getRatingSummaries', () => {
+    it('상품 ID가 없으면 쿼리 없이 빈 맵을 반환한다', async () => {
+      const result = await service.getRatingSummaries([]);
+
+      expect(result.size).toBe(0);
+      expect(reviewRepository.createQueryBuilder).not.toHaveBeenCalled();
+    });
+
+    it('상품별 평균 별점을 소수 첫째자리로 반올림하고 리뷰 수를 숫자로 변환해서 맵으로 반환한다', async () => {
+      ratingQueryBuilderMock.getRawMany.mockResolvedValue([
+        { productId: 'product-1', averageRating: '4.25', reviewCount: '4' },
+        { productId: 'product-2', averageRating: '5.0000', reviewCount: '1' },
+      ]);
+
+      const result = await service.getRatingSummaries(['product-1', 'product-2']);
+
+      expect(ratingQueryBuilderMock.where).toHaveBeenCalledWith(
+        'review.product_id IN (:...productIds)',
+        { productIds: ['product-1', 'product-2'] },
+      );
+      expect(result.get('product-1')).toEqual({ averageRating: 4.3, reviewCount: 4 });
+      expect(result.get('product-2')).toEqual({ averageRating: 5, reviewCount: 1 });
     });
   });
 

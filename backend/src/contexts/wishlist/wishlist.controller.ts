@@ -1,4 +1,5 @@
 import { Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { WishlistService } from './wishlist.service';
 import { WishlistItemResponseDto, toWishlistItemResponseDto } from './dto/wishlist-response.dto';
@@ -9,12 +10,16 @@ import { AuthenticatedUser } from '../../core/guards/authenticated-user.interfac
 @Controller('api/wishlist')
 @UseGuards(JwtAuthGuard)
 export class WishlistController {
-  constructor(private readonly wishlistService: WishlistService) {}
+  constructor(
+    private readonly wishlistService: WishlistService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Get()
   async findAll(@CurrentUser() currentUser: AuthenticatedUser): Promise<WishlistItemResponseDto[]> {
     const items = await this.wishlistService.findAllForUser(currentUser.userId);
-    return items.map(toWishlistItemResponseDto);
+    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    return items.map((item) => toWishlistItemResponseDto(item, lowStockThreshold));
   }
 
   // 상품 상세 페이지의 찜 버튼이 전체 목록 대신 단건으로 확인할 때 씁니다.
@@ -34,7 +39,8 @@ export class WishlistController {
     @Param('productId') productId: string,
   ): Promise<WishlistItemResponseDto> {
     const item = await this.wishlistService.add(currentUser.userId, productId);
-    return toWishlistItemResponseDto(item);
+    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    return toWishlistItemResponseDto(item, lowStockThreshold);
   }
 
   @Delete(':productId')

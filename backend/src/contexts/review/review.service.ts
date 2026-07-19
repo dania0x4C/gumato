@@ -21,6 +21,11 @@ export interface PaginatedReviews {
   total: number;
 }
 
+export interface RatingSummary {
+  averageRating: number;
+  reviewCount: number;
+}
+
 @Injectable()
 export class ReviewService {
   constructor(
@@ -48,6 +53,32 @@ export class ReviewService {
     };
   }
 
+  // 상품 목록/카드에 평점을 함께 보여주기 위한 집계입니다. 상품마다 리뷰를 따로
+  // 조회하면 N+1이 되므로, 한 페이지에 필요한 상품 ID를 모아 한 번에 집계합니다.
+  async getRatingSummaries(productIds: string[]): Promise<Map<string, RatingSummary>> {
+    const summaries = new Map<string, RatingSummary>();
+    if (productIds.length === 0) {
+      return summaries;
+    }
+
+    const rows = await this.reviewRepository
+      .createQueryBuilder('review')
+      .select('review.product_id', 'productId')
+      .addSelect('AVG(review.rating)', 'averageRating')
+      .addSelect('COUNT(*)', 'reviewCount')
+      .where('review.product_id IN (:...productIds)', { productIds })
+      .groupBy('review.product_id')
+      .getRawMany<{ productId: string; averageRating: string; reviewCount: string }>();
+
+    for (const row of rows) {
+      summaries.set(row.productId, {
+        averageRating: Math.round(Number(row.averageRating) * 10) / 10,
+        reviewCount: Number(row.reviewCount),
+      });
+    }
+    return summaries;
+  }
+
   // 관리자가 허위/악성 리뷰를 찾아 삭제할 수 있으려면 목록 조회 자체가 있어야 하는데,
   // 지금까지는 삭제(DELETE) API만 있고 그 대상을 찾을 방법이 없었습니다. 최신순으로
   // 전체 리뷰를 보여줍니다(신고 대응은 최근 작성분이 가장 우선순위가 높음).
@@ -62,14 +93,7 @@ export class ReviewService {
 
   async create(userId: string, dto: CreateReviewDto): Promise<Review> {
     // 배송까지 완료된 실구매자만 리뷰를 남길 수 있도록 해서 허위 리뷰를 막습니다.
-    const hasDeliveredPurchase = await this.orderItemRepository
-      .createQueryBuilder('orderItem')
-      .innerJoin('orderItem.order', 'order')
-      .where('order.user_id = :userId', { userId })
-      .andWhere('orderItem.product_id = :productId', { productId: dto.productId })
-      .andWhere('order.status = :status', { status: OrderStatus.DELIVERED })
-      .getExists();
-
+    const hasDeliveredPurchase = await this.hasDeliveredPurchaseSince(userId, dto.productId);
     if (!hasDeliveredPurchase) {
       throw new BadRequestException('배송이 완료된 구매 건에 대해서만 리뷰를 작성할 수 있습니다.');
     }
@@ -77,8 +101,26 @@ export class ReviewService {
     const existing = await this.reviewRepository.findOne({
       where: { product: { id: dto.productId }, user: { id: userId } },
     });
+
     if (existing) {
-      throw new ConflictException('이미 이 상품에 리뷰를 작성하셨습니다.');
+      // 재구매 후에는 리뷰를 다시 쓸 수 있도록 허용합니다. 지난 리뷰 작성/수정 이후
+      // 새로 배송완료된 주문이 있어야만 재작성으로 인정합니다(단순 재시도 방지).
+      const hasNewDeliveredPurchase = await this.hasDeliveredPurchaseSince(
+        userId,
+        dto.productId,
+        existing.updatedAt,
+      );
+      if (!hasNewDeliveredPurchase) {
+        throw new ConflictException(
+          '이미 이 상품에 리뷰를 작성하셨습니다. 재구매 후 배송이 완료되면 리뷰를 다시 쓸 수 있어요.',
+        );
+      }
+
+      existing.rating = dto.rating;
+      existing.content = dto.content;
+      existing.imageUrls = dto.imageUrls ?? null;
+      await this.reviewRepository.save(existing);
+      return this.findByIdOrFail(existing.id);
     }
 
     const review = this.reviewRepository.create({
@@ -92,6 +134,23 @@ export class ReviewService {
     // save()는 전달받은 관계를 그대로 반환할 뿐 eager 관계를 다시 조회하지 않으므로,
     // user.name 등 마스킹에 필요한 필드를 채우기 위해 다시 조회합니다.
     return this.findByIdOrFail(saved.id);
+  }
+
+  private async hasDeliveredPurchaseSince(
+    userId: string,
+    productId: string,
+    since?: Date,
+  ): Promise<boolean> {
+    const qb = this.orderItemRepository
+      .createQueryBuilder('orderItem')
+      .innerJoin('orderItem.order', 'order')
+      .where('order.user_id = :userId', { userId })
+      .andWhere('orderItem.product_id = :productId', { productId })
+      .andWhere('order.status = :status', { status: OrderStatus.DELIVERED });
+    if (since) {
+      qb.andWhere('order.deliveredAt > :since', { since });
+    }
+    return qb.getExists();
   }
 
   async remove(userId: string, reviewId: string): Promise<void> {

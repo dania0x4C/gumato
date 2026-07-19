@@ -12,5 +12,6 @@ import { StorageModule } from '../../core/storage/storage.module';
   imports: [TypeOrmModule.forFeature([Review, OrderItem]), AuditLogModule, StorageModule],
   controllers: [ReviewController, ReviewAdminController],
   providers: [ReviewService],
+  exports: [ReviewService],
 })
 export class ReviewModule {}

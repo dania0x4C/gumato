@@ -1,11 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Like, Repository } from 'typeorm';
+import { FindOptionsOrder, FindOptionsWhere, Like, Repository } from 'typeorm';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
+import { ProductSortOption } from './dto/product-sort-option.enum';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { CreateProductOptionDto } from './dto/create-product-option.dto';
 import { UpdateProductOptionDto } from './dto/update-product-option.dto';
@@ -13,6 +14,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { StockMovementReason } from './domain/stock-movement.entity';
 import { RestockSubscriptionService } from './restock-subscription.service';
+import { PaymentStatus } from '../payment/domain/payment-status.enum';
 
 export interface PaginatedProducts {
   items: Product[];
@@ -32,6 +34,9 @@ export class ProductService {
   ) {}
 
   async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
+    if (query.sort === ProductSortOption.POPULARITY) {
+      return this.findAllActiveByPopularity(query);
+    }
     if (query.search) {
       return this.searchActiveByRelevance(query);
     }
@@ -43,7 +48,7 @@ export class ProductService {
 
     const [items, total] = await this.productRepository.findAndCount({
       where: baseWhere,
-      order: { createdAt: 'DESC' },
+      order: this.resolvePriceOrDefaultOrder(query.sort),
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
@@ -51,8 +56,19 @@ export class ProductService {
     return { items, total };
   }
 
+  private resolvePriceOrDefaultOrder(sort?: ProductSortOption): FindOptionsOrder<Product> {
+    if (sort === ProductSortOption.PRICE_ASC) {
+      return { price: 'ASC' };
+    }
+    if (sort === ProductSortOption.PRICE_DESC) {
+      return { price: 'DESC' };
+    }
+    return { createdAt: 'DESC' };
+  }
+
   // 상품명/설명 FULLTEXT 인덱스(ngram)를 이용해 관련도 순으로 정렬합니다.
   // 단순 포함 여부(LIKE)와 달리, 검색어가 많이/집중적으로 등장하는 상품이 위로 올라옵니다.
+  // 단, 가격순 정렬을 함께 요청한 경우에는 검색 중에도 가격 정렬이 우선합니다.
   private async searchActiveByRelevance(query: ProductQueryDto): Promise<PaginatedProducts> {
     const relevance =
       'MATCH(product.name, product.description) AGAINST (:search IN NATURAL LANGUAGE MODE)';
@@ -66,8 +82,50 @@ export class ProductService {
       qb.andWhere('product.category = :category', { category: query.category });
     }
 
+    if (query.sort === ProductSortOption.PRICE_ASC) {
+      qb.orderBy('product.price', 'ASC');
+    } else if (query.sort === ProductSortOption.PRICE_DESC) {
+      qb.orderBy('product.price', 'DESC');
+    } else {
+      qb.orderBy(relevance, 'DESC');
+    }
+
     const [items, total] = await qb
-      .orderBy(relevance, 'DESC')
+      .skip((query.page - 1) * query.limit)
+      .take(query.limit)
+      .getManyAndCount();
+
+    return { items, total };
+  }
+
+  // "인기순"은 결제 확인(CONFIRMED)된 주문의 실제 판매 수량 합계 기준입니다. 상관 서브쿼리로
+  // 계산해서 LEFT JOIN + GROUP BY로 인한 페이지네이션 카운트 왜곡(COUNT DISTINCT 필요 등)을 피합니다.
+  private async findAllActiveByPopularity(query: ProductQueryDto): Promise<PaginatedProducts> {
+    const soldQuantityExpr = `(
+      SELECT COALESCE(SUM(item.quantity), 0)
+      FROM order_items item
+      INNER JOIN payments payment ON payment.order_id = item.order_id
+      WHERE item.product_id = product.id AND payment.status = :paymentStatus
+    )`;
+
+    const qb = this.productRepository
+      .createQueryBuilder('product')
+      .where('product.isActive = :isActive', { isActive: true })
+      .setParameter('paymentStatus', PaymentStatus.CONFIRMED)
+      .orderBy(soldQuantityExpr, 'DESC')
+      .addOrderBy('product.createdAt', 'DESC');
+
+    if (query.category) {
+      qb.andWhere('product.category = :category', { category: query.category });
+    }
+    if (query.search) {
+      qb.andWhere(
+        'MATCH(product.name, product.description) AGAINST (:search IN NATURAL LANGUAGE MODE)',
+        { search: query.search },
+      );
+    }
+
+    const [items, total] = await qb
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();

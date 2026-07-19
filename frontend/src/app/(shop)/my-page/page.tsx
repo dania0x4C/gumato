@@ -199,10 +199,19 @@ export default function MyPage(): JSX.Element {
       const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
       const isStaleCartItem =
         errorMessage.includes('찾을 수 없습니다') || errorMessage.includes('재고가 부족합니다');
+      // 미리보기 이후 다른 주문이 먼저 몰려 쿠폰 한도가 그 사이 소진됐을 수 있습니다.
+      // 쿠폰을 지워두지 않으면 같은 오류로 재시도가 계속 실패하기만 합니다.
+      const isCouponConflict = errorMessage.includes('쿠폰');
+      if (isCouponConflict) {
+        setAppliedCoupon(null);
+        setCouponCode('');
+      }
       setMessage(
         isStaleCartItem
           ? `${errorMessage} 장바구니에 담긴 상품 정보가 최신이 아닐 수 있어요. 문제가 계속되면 장바구니를 비우고 다시 담아주세요.`
-          : errorMessage,
+          : isCouponConflict
+            ? `${errorMessage} 다른 주문과 겹쳐 쿠폰이 먼저 소진됐을 수 있어요. 쿠폰 적용이 해제되었으니 다시 시도해주세요.`
+            : errorMessage,
       );
     } finally {
       setIsCheckingOut(false);

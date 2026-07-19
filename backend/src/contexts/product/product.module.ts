@@ -15,6 +15,7 @@ import { StorageModule } from '../../core/storage/storage.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { EmailModule } from '../../core/email/email.module';
 import { NotificationModule } from '../../core/notification/notification.module';
+import { ReviewModule } from '../review/review.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { NotificationModule } from '../../core/notification/notification.module'
     AuditLogModule,
     EmailModule,
     NotificationModule,
+    ReviewModule,
   ],
   controllers: [ProductController, ProductAdminController, StockMovementAdminController],
   providers: [ProductService, StockMovementService, RestockSubscriptionService],

@@ -192,6 +192,9 @@ export default function InventoryPage(): JSX.Element {
     if (!expandedProductId) {
       return;
     }
+    if (!window.confirm('이 옵션을 판매중지 하시겠습니까? 고객 화면에서 즉시 사라집니다.')) {
+      return;
+    }
     setOptionError(null);
     try {
       await apiClient.patch(
@@ -200,6 +203,23 @@ export default function InventoryPage(): JSX.Element {
       loadOptions(expandedProductId);
     } catch (err) {
       setOptionError(getErrorMessage(err, '옵션 비활성화에 실패했습니다.'));
+    }
+  };
+
+  // 상품 자체(판매재개)와 달리 옵션은 그동안 되돌릴 방법이 UI에 없어, 옵션을 잘못
+  // 판매중지하면 재고를 다시 넣을 수 없는 것처럼 보이는 문제가 있었습니다.
+  const handleReactivateOption = async (optionId: string): Promise<void> => {
+    if (!expandedProductId) {
+      return;
+    }
+    setOptionError(null);
+    try {
+      await apiClient.patch(`/api/admin/products/${expandedProductId}/options/${optionId}`, {
+        isActive: true,
+      });
+      loadOptions(expandedProductId);
+    } catch (err) {
+      setOptionError(getErrorMessage(err, '옵션 판매재개에 실패했습니다.'));
     }
   };
 
@@ -542,13 +562,21 @@ export default function InventoryPage(): JSX.Element {
                                   <td>{option.stock}</td>
                                   <td>{option.isActive ? '판매중' : '판매중지'}</td>
                                   <td>
-                                    {option.isActive && (
+                                    {option.isActive ? (
                                       <button
                                         type="button"
                                         onClick={() => handleDeactivateOption(option.id)}
                                         className="text-xs text-red-500"
                                       >
                                         판매중지
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReactivateOption(option.id)}
+                                        className="text-xs text-brand-700"
+                                      >
+                                        판매재개
                                       </button>
                                     )}
                                   </td>
