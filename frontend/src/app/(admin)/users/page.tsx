@@ -22,6 +22,11 @@ export default function AdminUsersPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  // 관리자 승격은 본인 비밀번호 재확인이 필요한데, window.prompt는 입력이 화면에
+  // 그대로 노출돼(마스킹 없음) 옆에서 지켜보는 사람에게 그대로 보일 수 있었습니다.
+  const [promotionTarget, setPromotionTarget] = useState<AdminUser | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [isConfirming, setIsConfirming] = useState(false);
 
   const loadUsers = (): void => {
     apiClient.get<AdminUser[]>('/api/admin/users').then((response) => setUsers(response.data));
@@ -47,35 +52,43 @@ export default function AdminUsersPage(): JSX.Element {
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
   const pagedUsers = filteredUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const handleRoleChange = async (
-    id: string,
-    email: string,
-    role: AdminUser['role'],
-  ): Promise<void> => {
-    let currentPassword: string | undefined;
-
-    if (role === 'ADMIN') {
-      // 관리자 권한 부여는 되돌리기 번거로운 민감한 작업이라, 본인 비밀번호를 다시
-      // 확인받습니다. 자리를 비운 세션이 도용되어도 비밀번호 없이는 권한을 늘릴 수 없습니다.
-      const password = window.prompt(
-        `${email} 계정에 관리자 권한을 부여합니다.\n본인 확인을 위해 비밀번호를 입력해주세요.`,
-      );
-      if (!password) {
-        return;
-      }
-      currentPassword = password;
-    } else {
-      if (!window.confirm(`${email} 계정의 관리자 권한을 해제하시겠습니까?`)) {
-        return;
-      }
+  const handleDemote = async (user: AdminUser): Promise<void> => {
+    if (!window.confirm(`${user.email} 계정의 관리자 권한을 해제하시겠습니까?`)) {
+      return;
     }
-
     setError(null);
     try {
-      await apiClient.patch(`/api/admin/users/${id}/role`, { role, currentPassword });
+      await apiClient.patch(`/api/admin/users/${user.id}/role`, { role: 'CUSTOMER' });
       loadUsers();
     } catch (err) {
       setError(getErrorMessage(err, '권한 변경에 실패했습니다.'));
+    }
+  };
+
+  const closePromotionModal = (): void => {
+    setPromotionTarget(null);
+    setPasswordInput('');
+  };
+
+  const handleConfirmPromotion = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!promotionTarget || isConfirming) {
+      return;
+    }
+    setIsConfirming(true);
+    setError(null);
+    try {
+      await apiClient.patch(`/api/admin/users/${promotionTarget.id}/role`, {
+        role: 'ADMIN',
+        currentPassword: passwordInput,
+      });
+      loadUsers();
+      closePromotionModal();
+    } catch (err) {
+      // 모달은 닫지 않고 그대로 둬서, 비밀번호를 잘못 입력했을 때 다시 열지 않고 바로 재시도할 수 있게 합니다.
+      setError(getErrorMessage(err, '권한 변경에 실패했습니다.'));
+    } finally {
+      setIsConfirming(false);
     }
   };
 
@@ -127,7 +140,7 @@ export default function AdminUsersPage(): JSX.Element {
                   ) : user.role === 'ADMIN' ? (
                     <button
                       type="button"
-                      onClick={() => handleRoleChange(user.id, user.email, 'CUSTOMER')}
+                      onClick={() => handleDemote(user)}
                       className="text-xs text-red-500"
                     >
                       관리자 해제
@@ -135,7 +148,7 @@ export default function AdminUsersPage(): JSX.Element {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => handleRoleChange(user.id, user.email, 'ADMIN')}
+                      onClick={() => setPromotionTarget(user)}
                       className="text-xs text-brand-700"
                     >
                       관리자로 추가
@@ -156,6 +169,45 @@ export default function AdminUsersPage(): JSX.Element {
       </table>
       </div>
       <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+
+      {promotionTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+            <h2 className="mb-2 text-base font-bold">관리자 권한 부여</h2>
+            <p className="mb-4 text-sm text-gray-600">
+              <strong>{promotionTarget.email}</strong> 계정에 관리자 권한을 부여합니다. 본인 확인을
+              위해 비밀번호를 입력해주세요.
+            </p>
+            <form onSubmit={handleConfirmPromotion} className="flex flex-col gap-3">
+              <input
+                type="password"
+                autoFocus
+                value={passwordInput}
+                onChange={(event) => setPasswordInput(event.target.value)}
+                placeholder="비밀번호"
+                className="rounded border border-gray-300 px-3 py-2 text-sm"
+                required
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closePromotionModal}
+                  className="rounded px-4 py-2 text-sm text-gray-600"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isConfirming}
+                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                >
+                  {isConfirming ? '확인 중...' : '권한 부여'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { Coupon } from './domain/coupon.entity';
+import { CouponUsage } from './domain/coupon-usage.entity';
 import { CouponDiscountType } from './domain/coupon-discount-type.enum';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
@@ -17,6 +18,8 @@ export class CouponService {
   constructor(
     @InjectRepository(Coupon)
     private readonly couponRepository: Repository<Coupon>,
+    @InjectRepository(CouponUsage)
+    private readonly couponUsageRepository: Repository<CouponUsage>,
     private readonly auditLogService: AuditLogService,
   ) {}
 
@@ -74,21 +77,35 @@ export class CouponService {
   // 체크아웃 화면에서 주문을 실제로 만들기 전에 할인 금액을 미리 보여주기 위한 읽기 전용
   // 검증입니다. 사용 횟수를 소비하지 않으므로, 최종 확정은 반드시 applyCoupon으로 다시
   // 검증해야 합니다(그 사이 한도가 소진되거나 만료될 수 있음).
-  async previewDiscount(code: string, itemsAmount: number): Promise<AppliedDiscount> {
+  // identifier(연락처)가 아직 입력되지 않은 시점이면 1인당 한도 체크는 건너뛰고,
+  // 최종 확정 시점(applyCoupon)에서 걸러집니다.
+  async previewDiscount(
+    code: string,
+    itemsAmount: number,
+    identifier?: string,
+  ): Promise<AppliedDiscount> {
     const coupon = await this.couponRepository.findOne({ where: { code: code.toUpperCase() } });
     if (!coupon) {
       throw new BadRequestException('존재하지 않는 쿠폰입니다.');
     }
     this.assertUsable(coupon, itemsAmount);
+    if (identifier) {
+      const usedByIdentifier = await this.couponUsageRepository.count({
+        where: { coupon: { id: coupon.id }, identifier },
+      });
+      this.assertWithinPerUserLimit(coupon, usedByIdentifier);
+    }
     return { coupon, discountAmount: this.computeDiscount(coupon, itemsAmount) };
   }
 
   // 주문 생성 트랜잭션 안에서 호출됩니다. 행 잠금을 걸고 다시 검증한 뒤 사용 횟수를
   // 증가시켜, 한도가 얼마 안 남은 쿠폰을 동시에 여러 명이 써도 한도를 넘기지 않습니다.
+  // identifier는 "한 사람"을 식별하는 값으로 recipientPhone을 씁니다(회원/비회원 공통 필수값).
   async applyCoupon(
     code: string,
     itemsAmount: number,
     manager: EntityManager,
+    identifier: string,
   ): Promise<AppliedDiscount> {
     const coupon = await manager
       .createQueryBuilder(Coupon, 'coupon')
@@ -100,9 +117,17 @@ export class CouponService {
     }
     this.assertUsable(coupon, itemsAmount);
 
+    // 같은 트랜잭션의 행 잠금 덕분에, 동시에 여러 주문이 들어와도 이 카운트는
+    // 안전하게 순차적으로 반영됩니다(usedCount 증가와 동일한 보호 범위).
+    const usedByIdentifier = await manager.count(CouponUsage, {
+      where: { coupon: { id: coupon.id }, identifier },
+    });
+    this.assertWithinPerUserLimit(coupon, usedByIdentifier);
+
     const discountAmount = this.computeDiscount(coupon, itemsAmount);
     coupon.usedCount += 1;
     await manager.save(Coupon, coupon);
+    await manager.save(CouponUsage, manager.create(CouponUsage, { coupon, identifier }));
 
     return { coupon, discountAmount };
   }
@@ -125,6 +150,12 @@ export class CouponService {
       throw new BadRequestException(
         `최소 주문금액 ${Number(coupon.minOrderAmount).toLocaleString()}원 이상 구매 시 사용할 수 있습니다.`,
       );
+    }
+  }
+
+  private assertWithinPerUserLimit(coupon: Coupon, usedByIdentifier: number): void {
+    if (coupon.perUserLimit !== null && usedByIdentifier >= coupon.perUserLimit) {
+      throw new BadRequestException('이 쿠폰의 1인당 사용 한도를 초과했습니다.');
     }
   }
 

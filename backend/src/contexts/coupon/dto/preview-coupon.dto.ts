@@ -1,4 +1,4 @@
-import { IsInt, IsNotEmpty, IsString, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class PreviewCouponDto {
   @IsString()
@@ -8,4 +8,10 @@ export class PreviewCouponDto {
   @IsInt()
   @Min(0)
   itemsAmount: number;
+
+  // 체크아웃 화면에서 연락처를 아직 입력하지 않았을 수 있어 선택값입니다. 있으면
+  // 1인당 사용 한도까지 미리보기에 반영하고, 없으면 최종 주문 시점에만 걸러집니다.
+  @IsOptional()
+  @IsString()
+  recipientPhone?: string;
 }

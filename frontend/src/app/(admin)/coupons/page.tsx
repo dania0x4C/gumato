@@ -17,6 +17,7 @@ interface AdminCoupon {
   validFrom: string | null;
   validUntil: string | null;
   usageLimit: number | null;
+  perUserLimit: number | null;
   usedCount: number;
   isActive: boolean;
   createdAt: string;
@@ -32,6 +33,7 @@ const EMPTY_FORM = {
   validFrom: '',
   validUntil: '',
   usageLimit: '',
+  perUserLimit: '',
 };
 
 export default function AdminCouponsPage(): JSX.Element {
@@ -64,6 +66,7 @@ export default function AdminCouponsPage(): JSX.Element {
         validFrom: form.validFrom || undefined,
         validUntil: form.validUntil || undefined,
         usageLimit: form.usageLimit ? Number(form.usageLimit) : undefined,
+        perUserLimit: form.perUserLimit ? Number(form.perUserLimit) : undefined,
       });
       setForm(EMPTY_FORM);
       loadCoupons();
@@ -144,6 +147,14 @@ export default function AdminCouponsPage(): JSX.Element {
           onChange={(event) => setForm({ ...form, usageLimit: event.target.value })}
           className="rounded border border-gray-300 px-3 py-2"
         />
+        <input
+          placeholder="1인당 사용 한도(선택, 연락처 기준)"
+          type="number"
+          min={1}
+          value={form.perUserLimit}
+          onChange={(event) => setForm({ ...form, perUserLimit: event.target.value })}
+          className="rounded border border-gray-300 px-3 py-2"
+        />
         <label className="flex flex-col text-xs text-gray-500">
           시작일(선택)
           <input
@@ -220,8 +231,11 @@ export default function AdminCouponsPage(): JSX.Element {
                   )}
                 </td>
                 <td className="text-xs text-gray-500">
-                  {coupon.usedCount}
-                  {coupon.usageLimit ? ` / ${coupon.usageLimit}` : ''}
+                  <p>
+                    {coupon.usedCount}
+                    {coupon.usageLimit ? ` / ${coupon.usageLimit}` : ''}
+                  </p>
+                  {coupon.perUserLimit && <p>1인당 {coupon.perUserLimit}회</p>}
                 </td>
                 <td>
                   <span

@@ -54,7 +54,7 @@ export class ProductAdminController {
 
   @Post('uploads/presign')
   async createUploadUrl(@Body() dto: CreateUploadUrlDto): Promise<UploadUrlResult> {
-    return this.storageService.createUploadUrl(dto.fileName, dto.contentType);
+    return this.storageService.createUploadUrl(dto.fileName, dto.contentType, dto.fileSize);
   }
 
   @Get()

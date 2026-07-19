@@ -40,6 +40,12 @@ export class Coupon {
   @Column({ type: 'int', nullable: true })
   usageLimit: number | null;
 
+  // 한 사람(연락처 기준)이 이 쿠폰을 최대 몇 번까지 쓸 수 있는지입니다. null이면 제한
+  // 없음(전체 usageLimit만 적용). 계정 없이도 반복 생성 가능한 비회원 주문에서, 한
+  // 사람이 같은 쿠폰으로 여러 번 주문해 프로모션 한도를 혼자 소진하는 것을 막습니다.
+  @Column({ type: 'int', nullable: true })
+  perUserLimit: number | null;
+
   @Column({ type: 'int', default: 0 })
   usedCount: number;
 

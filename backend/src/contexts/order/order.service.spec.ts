@@ -714,7 +714,12 @@ describe('OrderService', () => {
         couponCode: 'welcome3000',
       });
 
-      expect(couponService.applyCoupon).toHaveBeenCalledWith('welcome3000', 10000, manager);
+      expect(couponService.applyCoupon).toHaveBeenCalledWith(
+        'welcome3000',
+        10000,
+        manager,
+        '010-1234-5678',
+      );
       expect(order.couponCode).toBe('WELCOME3000');
       expect(Number(order.discountAmount)).toBe(3000);
       // 상품금액 10000 + 배송비 3000(무료배송 기준 미달) - 할인 3000

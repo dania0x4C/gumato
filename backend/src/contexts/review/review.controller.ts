@@ -27,7 +27,7 @@ export class ReviewController {
   @UseGuards(JwtAuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async createUploadUrl(@Body() dto: CreateReviewUploadUrlDto): Promise<UploadUrlResult> {
-    return this.storageService.createUploadUrl(dto.fileName, dto.contentType);
+    return this.storageService.createUploadUrl(dto.fileName, dto.contentType, dto.fileSize);
   }
 
   @Get('products/:productId/reviews')

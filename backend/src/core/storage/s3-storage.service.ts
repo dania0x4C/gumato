@@ -12,7 +12,11 @@ const SAFE_EXTENSION_PATTERN = /^[a-zA-Z0-9]{1,10}$/;
 export class S3StorageService implements StorageService {
   constructor(private readonly configService: ConfigService) {}
 
-  async createUploadUrl(fileName: string, contentType: string): Promise<UploadUrlResult> {
+  async createUploadUrl(
+    fileName: string,
+    contentType: string,
+    fileSize: number,
+  ): Promise<UploadUrlResult> {
     const bucket = this.configService.get<string>('storage.bucket');
     const region = this.configService.get<string>('storage.region');
     const accessKeyId = this.configService.get<string>('storage.accessKeyId');
@@ -37,7 +41,12 @@ export class S3StorageService implements StorageService {
       credentials: { accessKeyId, secretAccessKey },
       ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
     });
-    const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType });
+    const command = new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ContentType: contentType,
+      ContentLength: fileSize,
+    });
     const uploadUrl = await getSignedUrl(client, command, { expiresIn: UPLOAD_URL_EXPIRY_SECONDS });
 
     const publicBaseUrl = this.configService.get<string>('storage.publicBaseUrl');

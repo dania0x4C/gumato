@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { EntityManager, Repository } from 'typeorm';
 import { CouponService } from './coupon.service';
 import { Coupon } from './domain/coupon.entity';
+import { CouponUsage } from './domain/coupon-usage.entity';
 import { CouponDiscountType } from './domain/coupon-discount-type.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
 
@@ -18,6 +19,7 @@ describe('CouponService', () => {
       validFrom: null,
       validUntil: null,
       usageLimit: null,
+      perUserLimit: null,
       usedCount: 0,
       isActive: true,
       createdAt: new Date(),
@@ -27,6 +29,7 @@ describe('CouponService', () => {
   let couponRepository: jest.Mocked<
     Pick<Repository<Coupon>, 'findOne' | 'find' | 'create' | 'save'>
   >;
+  let couponUsageRepository: jest.Mocked<Pick<Repository<CouponUsage>, 'count'>>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let service: CouponService;
 
@@ -37,9 +40,11 @@ describe('CouponService', () => {
       create: jest.fn().mockImplementation((value) => value),
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'coupon-1', ...value })),
     };
+    couponUsageRepository = { count: jest.fn().mockResolvedValue(0) };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     service = new CouponService(
       couponRepository as unknown as Repository<Coupon>,
+      couponUsageRepository as unknown as Repository<CouponUsage>,
       auditLogService as unknown as AuditLogService,
     );
   });
@@ -222,15 +227,78 @@ describe('CouponService', () => {
       };
       const managerMock = {
         createQueryBuilder: jest.fn().mockReturnValue(queryBuilderMock),
+        count: jest.fn().mockResolvedValue(0),
         save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+        create: jest.fn().mockImplementation((_entity, value) => value),
       } as unknown as EntityManager;
 
-      const result = await service.applyCoupon('welcome10', 10000, managerMock);
+      const result = await service.applyCoupon('welcome10', 10000, managerMock, '010-1234-5678');
 
       expect(queryBuilderMock.setLock).toHaveBeenCalledWith('pessimistic_write');
       expect(result.discountAmount).toBe(1000);
       expect(coupon.usedCount).toBe(3);
       expect(managerMock.save).toHaveBeenCalledWith(Coupon, coupon);
+      expect(managerMock.save).toHaveBeenCalledWith(
+        CouponUsage,
+        expect.objectContaining({ coupon, identifier: '010-1234-5678' }),
+      );
+    });
+
+    it('1인당 사용 한도를 채운 연락처는 거부한다', async () => {
+      const coupon = buildCoupon({ perUserLimit: 1 });
+      const queryBuilderMock = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(coupon),
+      };
+      const managerMock = {
+        createQueryBuilder: jest.fn().mockReturnValue(queryBuilderMock),
+        count: jest.fn().mockResolvedValue(1),
+        save: jest.fn(),
+        create: jest.fn(),
+      } as unknown as EntityManager;
+
+      await expect(
+        service.applyCoupon('welcome10', 10000, managerMock, '010-1234-5678'),
+      ).rejects.toThrow(BadRequestException);
+      expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    it('1인당 한도가 남아있으면(사용 이력 < perUserLimit) 통과한다', async () => {
+      const coupon = buildCoupon({ perUserLimit: 2 });
+      const queryBuilderMock = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(coupon),
+      };
+      const managerMock = {
+        createQueryBuilder: jest.fn().mockReturnValue(queryBuilderMock),
+        count: jest.fn().mockResolvedValue(1),
+        save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      } as unknown as EntityManager;
+
+      await expect(
+        service.applyCoupon('welcome10', 10000, managerMock, '010-1234-5678'),
+      ).resolves.toBeDefined();
+    });
+  });
+
+  describe('previewDiscount - 1인당 사용 한도', () => {
+    it('연락처를 함께 전달하고 한도를 채웠으면 거부한다', async () => {
+      couponRepository.findOne.mockResolvedValue(buildCoupon({ perUserLimit: 1 }));
+      couponUsageRepository.count.mockResolvedValue(1);
+
+      await expect(service.previewDiscount('WELCOME10', 10000, '010-1234-5678')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('연락처를 전달하지 않으면 1인당 한도 체크를 건너뛴다', async () => {
+      couponRepository.findOne.mockResolvedValue(buildCoupon({ perUserLimit: 1 }));
+
+      await expect(service.previewDiscount('WELCOME10', 10000)).resolves.toBeDefined();
+      expect(couponUsageRepository.count).not.toHaveBeenCalled();
     });
   });
 });

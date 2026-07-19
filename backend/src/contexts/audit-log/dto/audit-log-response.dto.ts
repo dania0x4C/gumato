@@ -6,6 +6,8 @@ export interface AuditLogResponseDto {
   actorEmail: string;
   targetId: string | null;
   detail: Record<string, unknown> | null;
+  ipAddress: string | null;
+  userAgent: string | null;
   createdAt: Date;
 }
 
@@ -15,6 +17,8 @@ export const toAuditLogResponseDto = (log: AdminAuditLog): AuditLogResponseDto =
   actorEmail: log.actorEmail,
   targetId: log.targetId,
   detail: log.detail,
+  ipAddress: log.ipAddress,
+  userAgent: log.userAgent,
   createdAt: log.createdAt,
 });
 

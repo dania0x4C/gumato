@@ -36,7 +36,7 @@ describe('S3StorageService', () => {
     const configService = buildConfigService({ 'storage.bucket': '' });
     const service = new S3StorageService(configService as unknown as ConfigService);
 
-    await expect(service.createUploadUrl('photo.png', 'image/png')).rejects.toThrow(
+    await expect(service.createUploadUrl('photo.png', 'image/png', 1024)).rejects.toThrow(
       ServiceUnavailableException,
     );
   });
@@ -45,7 +45,7 @@ describe('S3StorageService', () => {
     const configService = buildConfigService();
     const service = new S3StorageService(configService as unknown as ConfigService);
 
-    const result = await service.createUploadUrl('photo.png', 'image/png');
+    const result = await service.createUploadUrl('photo.png', 'image/png', 1024);
 
     expect(result.uploadUrl).toBe('https://signed-upload-url');
     expect(result.key).toMatch(/^products\/[0-9a-f-]+\.png$/);
@@ -58,7 +58,7 @@ describe('S3StorageService', () => {
     const configService = buildConfigService();
     const service = new S3StorageService(configService as unknown as ConfigService);
 
-    const result = await service.createUploadUrl('../../etc/passwd', 'image/png');
+    const result = await service.createUploadUrl('../../etc/passwd', 'image/png', 1024);
 
     expect(result.key).toMatch(/^products\/[0-9a-f-]+$/);
     expect(result.key).not.toContain('..');
@@ -69,7 +69,7 @@ describe('S3StorageService', () => {
     const configService = buildConfigService({ 'storage.publicBaseUrl': 'https://cdn.gumato.kr/' });
     const service = new S3StorageService(configService as unknown as ConfigService);
 
-    const result = await service.createUploadUrl('photo.png', 'image/png');
+    const result = await service.createUploadUrl('photo.png', 'image/png', 1024);
 
     expect(result.fileUrl).toBe(`https://cdn.gumato.kr/${result.key}`);
   });
@@ -80,7 +80,7 @@ describe('S3StorageService', () => {
     });
     const service = new S3StorageService(configService as unknown as ConfigService);
 
-    await service.createUploadUrl('photo.png', 'image/png');
+    await service.createUploadUrl('photo.png', 'image/png', 1024);
 
     expect(S3Client).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -90,11 +90,27 @@ describe('S3StorageService', () => {
     );
   });
 
+  it('요청받은 파일 크기를 ContentLength로 서명해, 실제 업로드가 다른 크기면 S3가 거부하도록 한다', async () => {
+    const configService = buildConfigService();
+    const service = new S3StorageService(configService as unknown as ConfigService);
+
+    const result = await service.createUploadUrl('photo.png', 'image/png', 2048);
+
+    // PutObjectCommand는 이 파일에서 (input) => input으로 모킹되어 있어, getSignedUrl에
+    // 전달된 커맨드 객체를 그대로 검사할 수 있습니다.
+    expect(getSignedUrl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ContentLength: 2048 }),
+      expect.anything(),
+    );
+    expect(result.uploadUrl).toBe('https://signed-upload-url');
+  });
+
   it('endpoint가 비어있으면 실제 AWS S3용 클라이언트를 만든다 (endpoint 옵션 없음)', async () => {
     const configService = buildConfigService();
     const service = new S3StorageService(configService as unknown as ConfigService);
 
-    await service.createUploadUrl('photo.png', 'image/png');
+    await service.createUploadUrl('photo.png', 'image/png', 1024);
 
     expect(S3Client).toHaveBeenCalledWith(
       expect.not.objectContaining({ endpoint: expect.anything() }),

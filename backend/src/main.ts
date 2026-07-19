@@ -6,6 +6,7 @@ import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './core/filters/http-exception.filter';
+import { requestContextMiddleware } from './core/context/request-context.middleware';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -24,6 +25,7 @@ async function bootstrap(): Promise<void> {
   }
 
   app.use(helmet());
+  app.use(requestContextMiddleware);
   app.enableCors({ origin: configService.get<string>('app.frontendUrl'), credentials: true });
   app.useGlobalPipes(
     new ValidationPipe({

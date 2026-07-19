@@ -57,6 +57,7 @@ export default function GuestOrderPage(): JSX.Element {
       const { data } = await apiClient.post<{ discountAmount: number }>('/api/coupons/preview', {
         code: couponCode.trim(),
         itemsAmount: itemsTotal,
+        recipientPhone: recipientPhone || undefined,
       });
       setAppliedCoupon({ code: couponCode.trim(), discountAmount: data.discountAmount });
     } catch (err) {

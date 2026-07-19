@@ -1,6 +1,7 @@
 import { Repository } from 'typeorm';
 import { AuditLogService } from './audit-log.service';
 import { AdminAuditLog } from './domain/audit-log.entity';
+import { requestContextStorage } from '../../core/context/request-context';
 
 describe('AuditLogService', () => {
   let auditLogRepository: jest.Mocked<
@@ -36,6 +37,24 @@ describe('AuditLogService', () => {
 
       expect(auditLogRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({ detail: null }),
+      );
+    });
+
+    it('요청 컨텍스트(IP/User-Agent)가 있으면 함께 저장한다', async () => {
+      await requestContextStorage.run({ ipAddress: '203.0.113.10', userAgent: 'Mozilla/5.0' }, () =>
+        service.record('product.update', 'admin@example.com', 'product-1'),
+      );
+
+      expect(auditLogRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ ipAddress: '203.0.113.10', userAgent: 'Mozilla/5.0' }),
+      );
+    });
+
+    it('요청 컨텍스트 밖(배치/크론 등)에서 호출되면 IP/User-Agent를 null로 저장한다', async () => {
+      await service.record('order.system_cancel', 'system', 'order-1');
+
+      expect(auditLogRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ ipAddress: null, userAgent: null }),
       );
     });
   });

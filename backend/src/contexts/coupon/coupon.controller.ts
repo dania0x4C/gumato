@@ -16,6 +16,7 @@ export class CouponController {
     const { coupon, discountAmount } = await this.couponService.previewDiscount(
       dto.code,
       dto.itemsAmount,
+      dto.recipientPhone,
     );
     return { discountAmount, description: coupon.description };
   }

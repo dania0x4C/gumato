@@ -157,7 +157,12 @@ export class OrderService {
       let discountAmount = 0;
       let appliedCouponCode: string | null = null;
       if (dto.couponCode) {
-        const applied = await this.couponService.applyCoupon(dto.couponCode, itemsAmount, manager);
+        const applied = await this.couponService.applyCoupon(
+          dto.couponCode,
+          itemsAmount,
+          manager,
+          dto.recipientPhone,
+        );
         discountAmount = applied.discountAmount;
         appliedCouponCode = applied.coupon.code;
       }

@@ -19,6 +19,14 @@ export class AdminAuditLog {
   @Column({ type: 'json', nullable: true })
   detail: Record<string, unknown> | null;
 
+  // 계정 탈취 등 이상 접근을 조사할 때 "평소와 다른 곳에서의 접근"을 구분할 최소한의
+  // 단서입니다. 요청 미들웨어(request-context.middleware.ts)가 채워둔 값을 그대로 씁니다.
+  @Column({ type: 'varchar', nullable: true })
+  ipAddress: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  userAgent: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }

@@ -56,7 +56,7 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
     try {
       const { data } = await apiClient.post<{ uploadUrl: string; fileUrl: string }>(
         '/api/reviews/uploads/presign',
-        { fileName: file.name, contentType: file.type },
+        { fileName: file.name, contentType: file.type, fileSize: file.size },
       );
       // presigned URL은 서명에 포함된 헤더만 허용하므로, 인증 토큰이 붙는 apiClient 대신 순수 fetch로 업로드합니다.
       await fetch(data.uploadUrl, {

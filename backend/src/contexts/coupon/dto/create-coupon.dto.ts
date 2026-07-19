@@ -50,4 +50,9 @@ export class CreateCouponDto {
   @IsInt({ message: '사용 한도는 정수로 입력해주세요.' })
   @Min(1)
   usageLimit?: number;
+
+  @IsOptional()
+  @IsInt({ message: '1인당 사용 한도는 정수로 입력해주세요.' })
+  @Min(1)
+  perUserLimit?: number;
 }
