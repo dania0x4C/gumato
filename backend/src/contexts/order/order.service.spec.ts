@@ -27,7 +27,7 @@ describe('OrderService', () => {
       ...overrides,
     }) as unknown as Order;
 
-  let orderRepository: jest.Mocked<Pick<Repository<Order>, 'findOne' | 'find'>>;
+  let orderRepository: jest.Mocked<Pick<Repository<Order>, 'findOne' | 'find' | 'update'>>;
   let dataSource: { transaction: jest.Mock };
   let managerMock: jest.Mocked<
     Pick<EntityManager, 'save' | 'create' | 'find' | 'createQueryBuilder'>
@@ -73,7 +73,11 @@ describe('OrderService', () => {
         .fn()
         .mockImplementation((cb) => cb(managerMock as unknown as EntityManager)),
     };
-    orderRepository = { findOne: jest.fn(), find: jest.fn() };
+    orderRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 0 }),
+    };
     configService = { get: jest.fn().mockReturnValue(24) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
     emailService = { send: jest.fn().mockResolvedValue(undefined) };
@@ -720,6 +724,57 @@ describe('OrderService', () => {
 
       expect(count).toBe(0);
       expect(managerMock.save).not.toHaveBeenCalled();
+    });
+
+    it('자동 취소되면 고객에게 취소 안내 문자를 보낸다', async () => {
+      const overdue = buildOrder(OrderStatus.PENDING_PAYMENT, {
+        paymentDueAt: new Date(Date.now() - 1000),
+        items: [],
+        recipientPhone: '010-9999-8888',
+        orderNumber: 'G20260719-ABC123',
+      });
+      orderRepository.find.mockResolvedValue([overdue]);
+      currentLockedOrder = overdue;
+
+      await service.expireOverdueOrders();
+
+      expect(notificationService.send).toHaveBeenCalledWith(
+        '010-9999-8888',
+        expect.stringContaining('취소'),
+      );
+    });
+  });
+
+  describe('sendPaymentReminders', () => {
+    it('입금 기한이 임박한 주문에 리마인드를 보내고 발송 시각을 기록한다', async () => {
+      const dueSoon = buildOrder(OrderStatus.PENDING_PAYMENT, {
+        id: 'order-1',
+        recipientPhone: '010-9999-8888',
+        orderNumber: 'G20260719-ABC123',
+      });
+      orderRepository.find.mockResolvedValue([dueSoon]);
+
+      const count = await service.sendPaymentReminders();
+
+      expect(count).toBe(1);
+      expect(notificationService.send).toHaveBeenCalledWith(
+        '010-9999-8888',
+        expect.stringContaining('입금 기한'),
+      );
+      expect(orderRepository.update).toHaveBeenCalledWith(
+        { id: expect.anything() },
+        expect.objectContaining({ paymentReminderSentAt: expect.any(Date) }),
+      );
+    });
+
+    it('임박한 주문이 없으면 아무 것도 하지 않는다', async () => {
+      orderRepository.find.mockResolvedValue([]);
+
+      const count = await service.sendPaymentReminders();
+
+      expect(count).toBe(0);
+      expect(notificationService.send).not.toHaveBeenCalled();
+      expect(orderRepository.update).not.toHaveBeenCalled();
     });
   });
 });

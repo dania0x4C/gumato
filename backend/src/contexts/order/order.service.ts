@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, EntityManager, IsNull, LessThan, Repository } from 'typeorm';
+import { Between, DataSource, EntityManager, In, IsNull, LessThan, Repository } from 'typeorm';
 import { Order } from './domain/order.entity';
 import { OrderItem } from './domain/order-item.entity';
 import { OrderStatus } from './domain/order-status.enum';
@@ -332,9 +332,54 @@ export class OrderService {
         'system',
         '입금 기한 초과로 자동 취소',
       );
+      // 리마인드도 없이 조용히 취소되면, 고객은 사이트에 다시 들어와보고서야 주문이
+      // 사라진 걸 알게 됩니다. 취소 자체는 이미 끝났으므로 알림 실패가 취소를
+      // 되돌리지는 않습니다.
+      void this.notificationService
+        .send(
+          order.recipientPhone,
+          `[Gumato] 입금 기한이 지나 주문(${order.orderNumber})이 취소되었습니다.`,
+        )
+        .catch((error) => Sentry.captureException(error));
     }
 
     return overdueOrders.length;
+  }
+
+  // 입금 기한이 얼마 남지 않은 주문에 리마인드 문자를 보냅니다. 마감 임박을 몰라
+  // 깜빡하고 놓치는 경우를 줄이기 위함이며, 스케줄러가 주기적으로 호출합니다.
+  // 5분마다 도는 크론이 매번 다시 훑어도 같은 주문에 중복 발송되지 않도록
+  // paymentReminderSentAt으로 이미 보낸 건은 걸러냅니다.
+  async sendPaymentReminders(): Promise<number> {
+    const leadHours = this.configService.get<number>('order.paymentReminderLeadHours') ?? 3;
+    const reminderThreshold = new Date(Date.now() + leadHours * 60 * 60 * 1000);
+
+    const dueSoonOrders = await this.orderRepository.find({
+      where: {
+        status: OrderStatus.PENDING_PAYMENT,
+        paymentReminderSentAt: IsNull(),
+        paymentDueAt: Between(new Date(), reminderThreshold),
+      },
+    });
+    if (dueSoonOrders.length === 0) {
+      return 0;
+    }
+
+    for (const order of dueSoonOrders) {
+      void this.notificationService
+        .send(
+          order.recipientPhone,
+          `[Gumato] 주문(${order.orderNumber}) 입금 기한이 얼마 남지 않았습니다. 기한이 지나면 자동으로 취소됩니다.`,
+        )
+        .catch((error) => Sentry.captureException(error));
+    }
+
+    await this.orderRepository.update(
+      { id: In(dueSoonOrders.map((order) => order.id)) },
+      { paymentReminderSentAt: new Date() },
+    );
+
+    return dueSoonOrders.length;
   }
 
   // 송장 등록은 배송 시작(PREPARING -> SHIPPED) 전이와 함께 이뤄집니다.

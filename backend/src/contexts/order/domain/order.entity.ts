@@ -77,6 +77,12 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   paymentDueAt: Date | null;
 
+  // 입금기한 리마인드 문자를 보냈는지 여부입니다. 5분마다 도는 크론이 매번 다시
+  // 훑기 때문에, 이 값이 없으면 마감이 다가오는 동안 같은 주문에 리마인드가
+  // 반복해서 발송됩니다.
+  @Column({ type: 'timestamp', nullable: true })
+  paymentReminderSentAt: Date | null;
+
   @Column({ type: 'timestamp', nullable: true })
   shippedAt: Date | null;
 
