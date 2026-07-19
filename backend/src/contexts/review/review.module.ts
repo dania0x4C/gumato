@@ -6,9 +6,10 @@ import { ReviewService } from './review.service';
 import { ReviewController } from './review.controller';
 import { ReviewAdminController } from './review-admin.controller';
 import { AuditLogModule } from '../audit-log/audit-log.module';
+import { StorageModule } from '../../core/storage/storage.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Review, OrderItem]), AuditLogModule],
+  imports: [TypeOrmModule.forFeature([Review, OrderItem]), AuditLogModule, StorageModule],
   controllers: [ReviewController, ReviewAdminController],
   providers: [ReviewService],
 })

@@ -6,6 +6,7 @@ export interface ReviewResponseDto {
   reviewerName: string;
   rating: number;
   content: string;
+  imageUrls: string[];
   createdAt: Date;
 }
 
@@ -26,5 +27,6 @@ export const toReviewResponseDto = (review: Review): ReviewResponseDto => ({
   reviewerName: maskName(review.user.name),
   rating: review.rating,
   content: review.content,
+  imageUrls: review.imageUrls ?? [],
   createdAt: review.createdAt,
 });

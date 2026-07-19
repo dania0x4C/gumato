@@ -80,6 +80,34 @@ describe('ReviewService', () => {
       );
     });
 
+    it('사진 URL을 함께 보내면 그대로 저장한다', async () => {
+      queryBuilderMock.getExists.mockResolvedValue(true);
+      reviewRepository.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: 'review-1',
+        user: { id: 'user-1', name: '홍길동' },
+      } as Review);
+
+      await service.create('user-1', { ...dto, imageUrls: ['https://cdn.example.com/a.jpg'] });
+
+      expect(reviewRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ imageUrls: ['https://cdn.example.com/a.jpg'] }),
+      );
+    });
+
+    it('사진 URL이 없으면 null로 저장한다', async () => {
+      queryBuilderMock.getExists.mockResolvedValue(true);
+      reviewRepository.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: 'review-1',
+        user: { id: 'user-1', name: '홍길동' },
+      } as Review);
+
+      await service.create('user-1', dto);
+
+      expect(reviewRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ imageUrls: null }),
+      );
+    });
+
     it('save() 결과에는 eager 관계가 채워지지 않으므로 저장 후 다시 조회해서 반환한다', async () => {
       queryBuilderMock.getExists.mockResolvedValue(true);
       reviewRepository.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({

@@ -10,6 +10,7 @@ export interface AdminReviewResponseDto {
   reviewerName: string;
   rating: number;
   content: string;
+  imageUrls: string[];
   createdAt: Date;
 }
 
@@ -29,5 +30,6 @@ export const toAdminReviewResponseDto = (review: Review): AdminReviewResponseDto
   reviewerName: review.user.name,
   rating: review.rating,
   content: review.content,
+  imageUrls: review.imageUrls ?? [],
   createdAt: review.createdAt,
 });

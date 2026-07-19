@@ -86,6 +86,7 @@ export class ReviewService {
       user: { id: userId },
       rating: dto.rating,
       content: dto.content,
+      imageUrls: dto.imageUrls ?? null,
     });
     const saved = await this.reviewRepository.save(review);
     // save()는 전달받은 관계를 그대로 반환할 뿐 eager 관계를 다시 조회하지 않으므로,
