@@ -9,6 +9,7 @@ import { OrderStatusHistory } from './domain/order-status-history.entity';
 import { ProductOption } from '../product/domain/product-option.entity';
 import { StockMovementService } from '../product/stock-movement.service';
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
+import { RestockSubscriptionService } from '../product/restock-subscription.service';
 import { NotificationService } from '../../core/notification/notification.interface';
 import { EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
@@ -35,6 +36,9 @@ describe('OrderService', () => {
   let notificationService: jest.Mocked<NotificationService>;
   let emailService: jest.Mocked<EmailService>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
+  let restockSubscriptionService: jest.Mocked<
+    Pick<RestockSubscriptionService, 'autoSubscribeWishlistedUsers'>
+  >;
   let couponService: jest.Mocked<Pick<CouponService, 'applyCoupon'>>;
   let service: OrderService;
   // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
@@ -74,6 +78,9 @@ describe('OrderService', () => {
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
     emailService = { send: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = { record: jest.fn().mockResolvedValue(undefined) };
+    restockSubscriptionService = {
+      autoSubscribeWishlistedUsers: jest.fn().mockResolvedValue(undefined),
+    };
     couponService = { applyCoupon: jest.fn() };
 
     service = new OrderService(
@@ -82,6 +89,7 @@ describe('OrderService', () => {
       dataSource as unknown as DataSource,
       configService as unknown as ConfigService,
       stockMovementService as unknown as StockMovementService,
+      restockSubscriptionService as unknown as RestockSubscriptionService,
       notificationService,
       emailService,
       couponService as unknown as CouponService,
@@ -106,6 +114,19 @@ describe('OrderService', () => {
       expect(result.trackingNumber).toBe('123456789');
       // 주문 저장 1회 + 상태 이력 저장 1회
       expect(managerMock.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('배송 시작 시 발송 알림을 보낸다 (기존엔 배송 관련 알림이 전혀 없었음)', async () => {
+      const order = buildOrder(OrderStatus.PREPARING, { recipientPhone: '010-9999-8888' });
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
+
+      await service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com');
+
+      expect(notificationService.send).toHaveBeenCalledWith(
+        '010-9999-8888',
+        expect.stringContaining('발송'),
+      );
     });
 
     it('배송 준비 전 상태(PENDING_PAYMENT)에서는 송장 등록을 거부한다', async () => {
@@ -139,6 +160,31 @@ describe('OrderService', () => {
         service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
       ).rejects.toThrow(BadRequestException);
       expect(managerMock.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateStatus - 배송완료 알림', () => {
+    it('DELIVERED로 전이하면 배송완료 알림을 보낸다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, { recipientPhone: '010-9999-8888' });
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
+
+      await service.updateStatus('order-1', OrderStatus.DELIVERED, 'admin@example.com');
+
+      expect(notificationService.send).toHaveBeenCalledWith(
+        '010-9999-8888',
+        expect.stringContaining('배송이 완료'),
+      );
+    });
+
+    it('DELIVERED가 아닌 전이(예: PAID -> PREPARING)에서는 배송 알림을 보내지 않는다', async () => {
+      const order = buildOrder(OrderStatus.PAID);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
+
+      await service.updateStatus('order-1', OrderStatus.PREPARING, 'admin@example.com');
+
+      expect(notificationService.send).not.toHaveBeenCalled();
     });
   });
 
@@ -383,6 +429,65 @@ describe('OrderService', () => {
       });
 
       expect(notificationService.send).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('createOrder - 찜한 상품 품절 시 재입고 알림 자동 등록', () => {
+    const buildManagerForStock = (product: {
+      id: string;
+      isActive: boolean;
+      stock: number;
+      name: string;
+      price: number;
+    }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
+      createQueryBuilder: jest.fn().mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([product]),
+      }),
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+    });
+
+    beforeEach(() => {
+      configService.get.mockImplementation((key: unknown) => {
+        if (key === 'order.paymentDueHours') return 24;
+        if (key === 'inventory.lowStockThreshold') return 5;
+        if (key === 'admin.adminEmails') return [];
+        return undefined;
+      });
+    });
+
+    it('재고가 0으로 막 떨어지면 자동 재입고 등록을 호출한다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 1, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(restockSubscriptionService.autoSubscribeWishlistedUsers).toHaveBeenCalledWith(
+        'product-1',
+      );
+    });
+
+    it('재고가 아직 남아있으면 호출하지 않는다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder('user-1', {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(restockSubscriptionService.autoSubscribeWishlistedUsers).not.toHaveBeenCalled();
     });
   });
 

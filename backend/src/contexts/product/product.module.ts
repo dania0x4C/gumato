@@ -4,6 +4,7 @@ import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { StockMovement } from './domain/stock-movement.entity';
 import { RestockSubscription } from './domain/restock-subscription.entity';
+import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { ProductService } from './product.service';
 import { StockMovementService } from './stock-movement.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
@@ -17,7 +18,13 @@ import { NotificationModule } from '../../core/notification/notification.module'
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Product, ProductOption, StockMovement, RestockSubscription]),
+    TypeOrmModule.forFeature([
+      Product,
+      ProductOption,
+      StockMovement,
+      RestockSubscription,
+      WishlistItem,
+    ]),
     StorageModule,
     AuditLogModule,
     EmailModule,
@@ -25,6 +32,6 @@ import { NotificationModule } from '../../core/notification/notification.module'
   ],
   controllers: [ProductController, ProductAdminController, StockMovementAdminController],
   providers: [ProductService, StockMovementService, RestockSubscriptionService],
-  exports: [ProductService, StockMovementService],
+  exports: [ProductService, StockMovementService, RestockSubscriptionService],
 })
 export class ProductModule {}

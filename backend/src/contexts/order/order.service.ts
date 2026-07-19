@@ -12,6 +12,7 @@ import { Product } from '../product/domain/product.entity';
 import { ProductOption } from '../product/domain/product-option.entity';
 import { RecordStockMovementInput, StockMovementService } from '../product/stock-movement.service';
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
+import { RestockSubscriptionService } from '../product/restock-subscription.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
 import {
@@ -34,6 +35,7 @@ export class OrderService {
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
     private readonly stockMovementService: StockMovementService,
+    private readonly restockSubscriptionService: RestockSubscriptionService,
     @Inject(NOTIFICATION_SERVICE)
     private readonly notificationService: NotificationService,
     @Inject(EMAIL_SERVICE)
@@ -44,6 +46,9 @@ export class OrderService {
   async createOrder(userId: string | null, dto: CreateOrderDto): Promise<Order> {
     const lowStockAlerts: string[] = [];
     const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    // 위시리스트는 옵션이 아니라 상품 단위라, 옵션 재고가 아닌 "상품 자체" 재고가 0이
+    // 되는 경우만 모아둡니다.
+    const outOfStockProductIds: string[] = [];
 
     const order = await this.dataSource.transaction(async (manager) => {
       const productIds = dto.items.map((item) => item.productId);
@@ -109,6 +114,11 @@ export class OrderService {
         if (stockBefore >= lowStockThreshold && stockHolder.stock < lowStockThreshold) {
           const label = option ? `${product.name} (${option.name})` : product.name;
           lowStockAlerts.push(`- ${label}: 남은 재고 ${stockHolder.stock}개`);
+        }
+        // 마찬가지로 0에 "막 도달하는 순간"에만 자동 등록하면 되므로, 이전 재고가
+        // 있었을 때만 기록합니다.
+        if (!option && stockBefore > 0 && stockHolder.stock === 0) {
+          outOfStockProductIds.push(product.id);
         }
 
         pendingStockMovements.push({
@@ -207,6 +217,14 @@ export class OrderService {
           .send(adminEmail, '[Gumato] 재고 부족 알림', message)
           .catch((error) => Sentry.captureException(error));
       }
+    }
+
+    // 방금 품절된 상품을 찜해둔 회원이 있다면, 재입고 알림을 또 신청하지 않아도 되도록
+    // 자동으로 등록합니다.
+    for (const productId of outOfStockProductIds) {
+      void this.restockSubscriptionService
+        .autoSubscribeWishlistedUsers(productId)
+        .catch((error) => Sentry.captureException(error));
     }
 
     return order;
@@ -399,10 +417,28 @@ export class OrderService {
 
     // 결제 확인처럼 이미 트랜잭션 안에서 호출되는 경우, 새 트랜잭션을 열지 않고
     // 전달받은 manager를 그대로 사용해 하나의 원자적 작업으로 묶습니다.
-    if (externalManager) {
-      return run(externalManager);
+    const savedOrder = externalManager
+      ? await run(externalManager)
+      : await this.dataSource.transaction(run);
+
+    // 배송 시작/완료는 고객이 가장 궁금해하는 순간인데도 지금까지 아무 알림이 가지
+    // 않았습니다(주문접수/입금확인 알림만 있었음). 상태 전이 자체는 이미 끝났으므로
+    // 알림 실패가 전이를 되돌리지 않도록 트랜잭션 밖에서 별도로 처리합니다.
+    if (toStatus === OrderStatus.SHIPPED) {
+      void this.notificationService
+        .send(
+          savedOrder.recipientPhone,
+          `[Gumato] 상품이 발송되었습니다. (${savedOrder.courier} ${savedOrder.trackingNumber})`,
+        )
+        .catch((error) => Sentry.captureException(error));
     }
-    return this.dataSource.transaction(run);
+    if (toStatus === OrderStatus.DELIVERED) {
+      void this.notificationService
+        .send(savedOrder.recipientPhone, '[Gumato] 배송이 완료되었습니다. 이용해주셔서 감사합니다.')
+        .catch((error) => Sentry.captureException(error));
+    }
+
+    return savedOrder;
   }
 
   private async restoreStock(

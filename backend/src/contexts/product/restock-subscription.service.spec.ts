@@ -4,6 +4,7 @@ import { RestockSubscriptionService } from './restock-subscription.service';
 import { RestockSubscription } from './domain/restock-subscription.entity';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
+import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { EmailService } from '../../core/email/email.interface';
 import { NotificationService } from '../../core/notification/notification.interface';
 
@@ -13,6 +14,7 @@ describe('RestockSubscriptionService', () => {
   >;
   let productRepository: jest.Mocked<Pick<Repository<Product>, 'findOne'>>;
   let productOptionRepository: jest.Mocked<Pick<Repository<ProductOption>, 'findOne'>>;
+  let wishlistItemRepository: jest.Mocked<Pick<Repository<WishlistItem>, 'find'>>;
   let emailService: jest.Mocked<EmailService>;
   let notificationService: jest.Mocked<NotificationService>;
   let service: RestockSubscriptionService;
@@ -26,6 +28,7 @@ describe('RestockSubscriptionService', () => {
     };
     productRepository = { findOne: jest.fn() };
     productOptionRepository = { findOne: jest.fn() };
+    wishlistItemRepository = { find: jest.fn() };
     emailService = { send: jest.fn().mockResolvedValue(undefined) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
 
@@ -33,6 +36,7 @@ describe('RestockSubscriptionService', () => {
       repository as unknown as Repository<RestockSubscription>,
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
+      wishlistItemRepository as unknown as Repository<WishlistItem>,
       emailService,
       notificationService,
     );
@@ -125,6 +129,47 @@ describe('RestockSubscriptionService', () => {
       await expect(
         service.subscribe('p1', 'missing-option', 'customer@example.com'),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('autoSubscribeWishlistedUsers', () => {
+    it('찜한 회원이 없으면 아무 것도 하지 않는다', async () => {
+      wishlistItemRepository.find.mockResolvedValue([]);
+
+      await service.autoSubscribeWishlistedUsers('p1');
+
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('찜한 회원 전원을 재입고 알림에 등록한다', async () => {
+      wishlistItemRepository.find.mockResolvedValue([
+        { user: { email: 'a@example.com' } },
+        { user: { email: 'b@example.com' } },
+      ] as never);
+      productRepository.findOne.mockResolvedValue({ id: 'p1' } as Product);
+      repository.find.mockResolvedValue([]);
+
+      await service.autoSubscribeWishlistedUsers('p1');
+
+      expect(repository.save).toHaveBeenCalledWith([
+        expect.objectContaining({ email: 'a@example.com', productOption: null }),
+        expect.objectContaining({ email: 'b@example.com', productOption: null }),
+      ]);
+    });
+
+    it('이미 등록된 이메일은 중복으로 다시 등록하지 않는다', async () => {
+      wishlistItemRepository.find.mockResolvedValue([
+        { user: { email: 'a@example.com' } },
+        { user: { email: 'b@example.com' } },
+      ] as never);
+      productRepository.findOne.mockResolvedValue({ id: 'p1' } as Product);
+      repository.find.mockResolvedValue([{ email: 'a@example.com' }] as never);
+
+      await service.autoSubscribeWishlistedUsers('p1');
+
+      expect(repository.save).toHaveBeenCalledWith([
+        expect.objectContaining({ email: 'b@example.com' }),
+      ]);
     });
   });
 

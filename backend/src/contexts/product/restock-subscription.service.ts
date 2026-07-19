@@ -4,6 +4,7 @@ import { IsNull, Repository } from 'typeorm';
 import { RestockSubscription } from './domain/restock-subscription.entity';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
+import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { KOREAN_PHONE_PATTERN } from '../../core/validators/korean-phone.pattern';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 import {
@@ -23,6 +24,8 @@ export class RestockSubscriptionService {
     private readonly productRepository: Repository<Product>,
     @InjectRepository(ProductOption)
     private readonly productOptionRepository: Repository<ProductOption>,
+    @InjectRepository(WishlistItem)
+    private readonly wishlistItemRepository: Repository<WishlistItem>,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
     @Inject(NOTIFICATION_SERVICE)
@@ -82,6 +85,49 @@ export class RestockSubscriptionService {
         notified: false,
       }),
     );
+  }
+
+  // 찜한 상품이 품절되면(재고가 0이 되면), 그 상품을 찜한 회원들을 재입고 알림에 자동으로
+  // 등록합니다. 찜하기 자체가 "이 상품에 관심 있다"는 신호인데, 지금까지는 품절돼도
+  // 회원이 재입고 알림을 또 직접 신청해야만 했습니다. 위시리스트는 상품 단위(옵션 구분
+  // 없음)라 옵션 상관없이 상품 전체 재입고 알림으로 등록합니다.
+  async autoSubscribeWishlistedUsers(productId: string): Promise<void> {
+    const wishlistItems = await this.wishlistItemRepository.find({
+      where: { product: { id: productId } },
+    });
+    if (wishlistItems.length === 0) {
+      return;
+    }
+
+    const product = await this.productRepository.findOne({ where: { id: productId } });
+    if (!product) {
+      return;
+    }
+
+    const existing = await this.repository.find({
+      where: { product: { id: productId }, productOption: IsNull(), notified: false },
+    });
+    const alreadySubscribedEmails = new Set(
+      existing
+        .map((subscription) => subscription.email)
+        .filter((email): email is string => !!email),
+    );
+
+    const newSubscriptions = wishlistItems
+      .filter((item) => !alreadySubscribedEmails.has(item.user.email))
+      .map((item) =>
+        this.repository.create({
+          product,
+          productOption: null,
+          email: item.user.email,
+          phone: null,
+          notified: false,
+        }),
+      );
+    if (newSubscriptions.length === 0) {
+      return;
+    }
+    await this.repository.save(newSubscriptions);
   }
 
   // 관리자가 재고를 0에서 1 이상으로 바꿨을 때 ProductService가 호출합니다.
