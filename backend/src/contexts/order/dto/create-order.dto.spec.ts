@@ -51,3 +51,27 @@ describe('CreateOrderDto - recipientPhone 형식 검증', () => {
     },
   );
 });
+
+describe('CreateOrderDto - recipientEmail (선택 입력)', () => {
+  it('생략해도 통과한다', async () => {
+    const dto = plainToInstance(CreateOrderDto, { ...basePayload });
+    const errors = await validate(dto);
+    expect(errors).toHaveLength(0);
+  });
+
+  it('올바른 이메일이면 통과한다', async () => {
+    const dto = plainToInstance(CreateOrderDto, {
+      ...basePayload,
+      recipientEmail: 'customer@example.com',
+    });
+    const errors = await validate(dto);
+    expect(errors).toHaveLength(0);
+  });
+
+  it('형식이 잘못되면 거부된다', async () => {
+    const dto = plainToInstance(CreateOrderDto, { ...basePayload, recipientEmail: 'not-an-email' });
+    const errors = await validate(dto);
+    const emailError = errors.find((error) => error.property === 'recipientEmail');
+    expect(emailError).toBeDefined();
+  });
+});

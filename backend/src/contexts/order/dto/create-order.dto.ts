@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsEmail,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -52,6 +53,13 @@ export class CreateOrderDto {
   @IsString()
   @IsNotEmpty({ message: '배송지 주소를 입력해주세요.' })
   shippingAddress: string;
+
+  // 특히 비회원 주문에서 의미가 큽니다. 지금까지 비회원 주문은 이메일을 받지 않아,
+  // 주문 완료 화면을 놓치거나 SMS가 실패하면 스스로 주문을 다시 찾을 방법이
+  // 없었습니다. 선택 입력이라 안 남겨도 주문 자체는 그대로 진행됩니다.
+  @IsOptional()
+  @IsEmail({}, { message: '올바른 이메일 형식이 아닙니다.' })
+  recipientEmail?: string;
 
   @IsOptional()
   @IsString()

@@ -20,6 +20,7 @@ export interface OrderResponseDto {
   totalAmount: number;
   recipientName: string;
   recipientPhone: string;
+  recipientEmail: string | null;
   shippingAddress: string;
   items: OrderItemResponseDto[];
   cancelReason: string | null;
@@ -43,6 +44,7 @@ export const toOrderResponseDto = (order: Order): OrderResponseDto => ({
   totalAmount: Number(order.totalAmount),
   recipientName: order.recipientName,
   recipientPhone: order.recipientPhone,
+  recipientEmail: order.recipientEmail,
   shippingAddress: order.shippingAddress,
   items: order.items.map((item) => ({
     productId: item.product.id,

@@ -20,6 +20,7 @@ export default function GuestOrderPage(): JSX.Element {
 
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
+  const [recipientEmail, setRecipientEmail] = useState('');
   const [zonecode, setZonecode] = useState('');
   const [baseAddress, setBaseAddress] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
@@ -103,6 +104,7 @@ export default function GuestOrderPage(): JSX.Element {
         })),
         recipientName,
         recipientPhone,
+        recipientEmail: recipientEmail || undefined,
         shippingAddress,
         couponCode: appliedCoupon?.code,
       });
@@ -303,6 +305,14 @@ export default function GuestOrderPage(): JSX.Element {
           autoComplete="tel"
           className="rounded border border-gray-300 px-3 py-2"
           required
+        />
+        <input
+          type="email"
+          placeholder="이메일 (선택 — 입력하면 주문 확인 메일을 보내드려요)"
+          value={recipientEmail}
+          onChange={(event) => setRecipientEmail(event.target.value)}
+          autoComplete="email"
+          className="rounded border border-gray-300 px-3 py-2"
         />
         <div className="flex gap-2">
           <input

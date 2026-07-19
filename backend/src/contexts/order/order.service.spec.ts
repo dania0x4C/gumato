@@ -436,6 +436,68 @@ describe('OrderService', () => {
     });
   });
 
+  describe('createOrder - 비회원 주문확인 이메일', () => {
+    const buildManagerForStock = (product: {
+      id: string;
+      isActive: boolean;
+      stock: number;
+      name: string;
+      price: number;
+    }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
+      createQueryBuilder: jest.fn().mockReturnValue({
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([product]),
+      }),
+      save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      create: jest.fn().mockImplementation((_entity, value) => value),
+    });
+
+    beforeEach(() => {
+      configService.get.mockImplementation((key: unknown) => {
+        if (key === 'order.paymentDueHours') return 24;
+        if (key === 'inventory.lowStockThreshold') return 5;
+        if (key === 'admin.adminEmails') return [];
+        return undefined;
+      });
+    });
+
+    it('이메일을 남기면 주문확인 메일을 보낸다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder(null, {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        recipientEmail: 'guest@example.com',
+        shippingAddress: '서울',
+      });
+
+      expect(emailService.send).toHaveBeenCalledWith(
+        'guest@example.com',
+        expect.any(String),
+        expect.any(String),
+      );
+    });
+
+    it('이메일을 남기지 않으면 이메일을 보내지 않는다', async () => {
+      const product = { id: 'product-1', isActive: true, stock: 10, name: '당근', price: 5000 };
+      const manager = buildManagerForStock(product);
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await service.createOrder(null, {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+      });
+
+      expect(emailService.send).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createOrder - 찜한 상품 품절 시 재입고 알림 자동 등록', () => {
     const buildManagerForStock = (product: {
       id: string;

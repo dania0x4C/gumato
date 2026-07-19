@@ -57,6 +57,11 @@ export class Order {
   @Column()
   recipientPhone: string;
 
+  // 선택 입력입니다. 특히 비회원 주문에서, SMS를 놓치거나 실패해도 이메일로 주문
+  // 확인을 다시 받아볼 수 있도록 합니다.
+  @Column({ type: 'varchar', nullable: true })
+  recipientEmail: string | null;
+
   @Column()
   shippingAddress: string;
 

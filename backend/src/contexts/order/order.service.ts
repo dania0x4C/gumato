@@ -178,6 +178,7 @@ export class OrderService {
         totalAmount,
         recipientName: dto.recipientName,
         recipientPhone: dto.recipientPhone,
+        recipientEmail: dto.recipientEmail ?? null,
         shippingAddress: dto.shippingAddress,
         paymentDueAt,
         items,
@@ -208,6 +209,18 @@ export class OrderService {
     void this.notificationService
       .send(order.recipientPhone, `[Gumato] 주문이 접수되었습니다. 주문번호: ${order.orderNumber}`)
       .catch((error) => Sentry.captureException(error));
+
+    // 특히 비회원 주문은 문자를 놓치거나 실패하면 스스로 주문을 다시 찾을 방법이
+    // 없었습니다(주문번호를 받을 다른 통로가 없었음). 이메일을 남긴 경우에만 발송합니다.
+    if (order.recipientEmail) {
+      void this.emailService
+        .send(
+          order.recipientEmail,
+          '[Gumato] 주문이 접수되었습니다',
+          `주문번호: ${order.orderNumber}\n결제 금액: ${order.totalAmount.toLocaleString()}원\n\n이 이메일로 주문 내역을 다시 확인하실 수 있습니다.`,
+        )
+        .catch((error) => Sentry.captureException(error));
+    }
 
     if (lowStockAlerts.length > 0) {
       const adminEmails = this.configService.get<string[]>('admin.adminEmails') ?? [];
