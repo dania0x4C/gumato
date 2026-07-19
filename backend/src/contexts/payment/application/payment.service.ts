@@ -7,6 +7,7 @@ import { PaymentStatus } from '../domain/payment-status.enum';
 import { Order } from '../../order/domain/order.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
+import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 // 이 상태들은 아직 발송 전이라, 환불되면 자동으로 주문을 취소하고 재고를 복구해도 안전합니다.
 // 발송/배송완료 이후에는 실물 반품 확인이 필요한 영역이라 자동으로 건드리지 않습니다.
@@ -136,6 +137,7 @@ export class PaymentService {
     paymentId: string,
     reason: string,
     actorEmail: string,
+    reasonCategory: CancellationReasonCategory,
     refundAccount?: string,
   ): Promise<Payment> {
     const payment = await this.findByIdOrFail(paymentId);
@@ -145,8 +147,13 @@ export class PaymentService {
 
     const strategy = this.resolveStrategy(payment.method);
     const refunded = await strategy.refund(payment, reason, refundAccount);
+    // strategy.refund()는 환불 자체(상태/금액/계좌)만 책임지므로, 분류값은 여기서
+    // 별도로 갱신합니다(전략 인터페이스를 굳이 늘리지 않기 위함).
+    refunded.refundReasonCategory = reasonCategory;
+    await this.paymentRepository.update(paymentId, { refundReasonCategory: reasonCategory });
     await this.auditLogService.record('payment.refund', actorEmail, paymentId, {
       reason,
+      reasonCategory,
       amount: Number(payment.amount),
       refundAccount: refundAccount ?? null,
     });
@@ -158,6 +165,7 @@ export class PaymentService {
         payment.order.id,
         '결제 환불로 인한 자동 취소',
         actorEmail,
+        reasonCategory,
       );
     }
 

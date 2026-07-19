@@ -40,6 +40,7 @@ export class PaymentAdminController {
       id,
       dto.reason,
       currentUser.email,
+      dto.reasonCategory,
       dto.refundAccount,
     );
     return toPaymentResponseDto(payment);

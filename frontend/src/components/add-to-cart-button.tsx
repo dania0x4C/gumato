@@ -103,7 +103,9 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
             품절
           </button>
           {restockSubmitted ? (
-            <p className="text-sm text-brand-700">재입고 알림을 신청했어요. 재입고되면 알려드릴게요!</p>
+            <p className="text-sm text-brand-700">
+              확인 메시지를 보냈어요. 받으신 링크를 눌러야 신청이 완료돼요!
+            </p>
           ) : (
             <form onSubmit={handleRestockSubscribe} className="flex gap-2">
               <input

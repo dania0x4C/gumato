@@ -12,6 +12,7 @@ import {
 import { User } from '../../user/domain/user.entity';
 import { OrderStatus } from './order-status.enum';
 import { OrderItem } from './order-item.entity';
+import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 // 입금기한 자동취소 크론(expireOverdueOrders)이 'WHERE status = PENDING_PAYMENT AND
 // paymentDueAt < now()'로 주기적으로 스캔하므로, 두 컬럼을 함께 인덱싱합니다.
@@ -67,6 +68,11 @@ export class Order {
 
   @Column({ type: 'varchar', nullable: true })
   cancelReason: string | null;
+
+  // 자유 텍스트인 cancelReason과 별개로, 취소 건수를 근본 원인별로 집계할 수 있도록
+  // 분류값을 함께 남깁니다.
+  @Column({ type: 'enum', enum: CancellationReasonCategory, nullable: true })
+  cancelReasonCategory: CancellationReasonCategory | null;
 
   @Column({ type: 'timestamp', nullable: true })
   canceledAt: Date | null;

@@ -11,6 +11,7 @@ import {
 import { Order } from '../../order/domain/order.entity';
 import { PaymentMethod } from './payment-method.enum';
 import { PaymentStatus } from './payment-status.enum';
+import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 @Entity('payments')
 export class Payment {
@@ -47,6 +48,11 @@ export class Payment {
 
   @Column({ type: 'varchar', nullable: true })
   refundReason: string | null;
+
+  // 자유 텍스트인 refundReason과 별개로, 환불 건수를 근본 원인별로 집계할 수 있도록
+  // 분류값을 함께 남깁니다(주문 취소와 동일한 분류 체계를 씁니다).
+  @Column({ type: 'enum', enum: CancellationReasonCategory, nullable: true })
+  refundReasonCategory: CancellationReasonCategory | null;
 
   // 무통장입금 환불 시 실제로 돈을 돌려보낸 계좌입니다. 지금까지는 이 정보를 시스템에
   // 남길 곳이 없어, 관리자가 환불 버튼을 누르는 순간 고객에게 별도로 계좌를 물어봐야

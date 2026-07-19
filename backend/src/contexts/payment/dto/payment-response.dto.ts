@@ -2,6 +2,7 @@ import { Payment } from '../domain/payment.entity';
 import { PaymentMethod } from '../domain/payment-method.enum';
 import { PaymentStatus } from '../domain/payment-status.enum';
 import { BankConfig } from '../../../core/config/bank.config';
+import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 export interface PaymentResponseDto {
   id: string;
@@ -13,6 +14,7 @@ export interface PaymentResponseDto {
   confirmedAt: Date | null;
   refundedAt: Date | null;
   refundReason: string | null;
+  refundReasonCategory: CancellationReasonCategory | null;
   refundAccount: string | null;
   createdAt: Date;
   bankAccount?: BankConfig;
@@ -31,6 +33,7 @@ export const toPaymentResponseDto = (
   confirmedAt: payment.confirmedAt,
   refundedAt: payment.refundedAt,
   refundReason: payment.refundReason,
+  refundReasonCategory: payment.refundReasonCategory,
   refundAccount: payment.refundAccount,
   createdAt: payment.createdAt,
   bankAccount: payment.method === PaymentMethod.BANK_TRANSFER ? bankAccount : undefined,

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
-import { CancelOrderDto } from './dto/cancel-order.dto';
+import { AdminCancelOrderDto } from './dto/admin-cancel-order.dto';
 import { RegisterShipmentDto } from './dto/register-shipment.dto';
 import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
 import {
@@ -53,9 +53,14 @@ export class OrderAdminController {
   async cancel(
     @CurrentUser() currentUser: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() dto: CancelOrderDto,
+    @Body() dto: AdminCancelOrderDto,
   ): Promise<OrderResponseDto> {
-    const order = await this.orderService.cancelOrderAsAdmin(id, dto.reason, currentUser.email);
+    const order = await this.orderService.cancelOrderAsAdmin(
+      id,
+      dto.reason,
+      currentUser.email,
+      dto.reasonCategory,
+    );
     return toOrderResponseDto(order);
   }
 

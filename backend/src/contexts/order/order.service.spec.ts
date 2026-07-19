@@ -13,6 +13,7 @@ import { RestockSubscriptionService } from '../product/restock-subscription.serv
 import { NotificationService } from '../../core/notification/notification.interface';
 import { EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
+import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
 
 describe('OrderService', () => {
   const buildOrder = (status: OrderStatus, overrides: Partial<Order> = {}): Order =>
@@ -592,7 +593,12 @@ describe('OrderService', () => {
       );
       orderRepository.findOne.mockResolvedValue(order);
 
-      await service.cancelOrderAsAdmin('order-1', '재고 복구 테스트', 'admin@example.com');
+      await service.cancelOrderAsAdmin(
+        'order-1',
+        '재고 복구 테스트',
+        'admin@example.com',
+        CancellationReasonCategory.OTHER,
+      );
 
       expect(option.stock).toBe(5);
       expect(stockMovementService.record).toHaveBeenCalledWith(

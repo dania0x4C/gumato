@@ -22,6 +22,7 @@ interface AdminOrder {
   recipientPhone: string;
   shippingAddress: string;
   cancelReason: string | null;
+  cancelReasonCategory: string | null;
   courier: string | null;
   trackingNumber: string | null;
   shippedAt: string | null;
@@ -78,6 +79,28 @@ const SORT_LABELS: Record<SortBy, string> = {
 
 const PAGE_SIZE = 20;
 
+const REASON_CATEGORY_LABELS: Record<string, string> = {
+  CUSTOMER_CHANGE_OF_MIND: '고객 변심',
+  OUT_OF_STOCK: '재고 부족',
+  WRONG_ITEM_SHIPPED: '오배송',
+  DAMAGED_OR_DEFECTIVE: '파손/불량',
+  DELIVERY_DELAY: '배송 지연',
+  // 입금기한 초과 시 시스템이 자동으로 붙이는 값이라 표시에만 쓰고, 관리자가 직접
+  // 고를 선택지(SELECTABLE_REASON_CATEGORIES)에는 넣지 않습니다.
+  PAYMENT_TIMEOUT: '입금기한 초과(자동)',
+  OTHER: '기타',
+};
+
+const SELECTABLE_REASON_CATEGORIES = Object.keys(REASON_CATEGORY_LABELS).filter(
+  (key) => key !== 'PAYMENT_TIMEOUT',
+);
+
+interface ReasonModalState {
+  kind: 'cancel' | 'refund';
+  orderId?: string;
+  payment?: AdminPayment;
+}
+
 export default function AdminOrdersPage(): JSX.Element {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [payments, setPayments] = useState<AdminPayment[]>([]);
@@ -86,6 +109,11 @@ export default function AdminOrdersPage(): JSX.Element {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('paymentConfirmed');
   const [page, setPage] = useState(1);
+  const [reasonModal, setReasonModal] = useState<ReasonModalState | null>(null);
+  const [reasonText, setReasonText] = useState('');
+  const [reasonCategory, setReasonCategory] = useState('');
+  const [refundAccountInput, setRefundAccountInput] = useState('');
+  const [isSubmittingReason, setIsSubmittingReason] = useState(false);
 
   const loadData = (): void => {
     apiClient.get<AdminOrder[]>('/api/admin/orders').then((response) => setOrders(response.data));
@@ -109,23 +137,52 @@ export default function AdminOrdersPage(): JSX.Element {
     }
   };
 
-  const handleRefund = async (payment: AdminPayment): Promise<void> => {
-    const reason = window.prompt('환불 사유를 입력해주세요.');
-    if (!reason) {
+  const openReasonModal = (state: ReasonModalState): void => {
+    setReasonModal(state);
+    setReasonText('');
+    setReasonCategory('');
+    setRefundAccountInput('');
+  };
+
+  const closeReasonModal = (): void => {
+    setReasonModal(null);
+    setIsSubmittingReason(false);
+  };
+
+  const handleSubmitReason = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!reasonModal || isSubmittingReason) {
       return;
     }
-    // 카드 결제는 PG(토스)가 결제한 카드로 자동 환불하므로 계좌가 필요 없습니다.
-    // 무통장입금은 관리자가 직접 이체해야 해서, 어디로 보냈는지 기록으로 남겨둡니다.
-    let refundAccount: string | undefined;
-    if (payment.method === 'BANK_TRANSFER') {
-      refundAccount = window.prompt('환불(송금)한 계좌를 입력해주세요. (예: 국민은행 123-456 홍길동)') ?? undefined;
-    }
+    setIsSubmittingReason(true);
     setError(null);
     try {
-      await apiClient.patch(`/api/admin/payments/${payment.id}/refund`, { reason, refundAccount });
+      if (reasonModal.kind === 'cancel' && reasonModal.orderId) {
+        await apiClient.patch(`/api/admin/orders/${reasonModal.orderId}/cancel`, {
+          reason: reasonText,
+          reasonCategory,
+        });
+      } else if (reasonModal.kind === 'refund' && reasonModal.payment) {
+        // 카드 결제는 PG(토스)가 결제한 카드로 자동 환불하므로 계좌가 필요 없습니다.
+        // 무통장입금은 관리자가 직접 이체해야 해서, 어디로 보냈는지 기록으로 남겨둡니다.
+        const refundAccount =
+          reasonModal.payment.method === 'BANK_TRANSFER' ? refundAccountInput || undefined : undefined;
+        await apiClient.patch(`/api/admin/payments/${reasonModal.payment.id}/refund`, {
+          reason: reasonText,
+          reasonCategory,
+          refundAccount,
+        });
+      }
       loadData();
+      closeReasonModal();
     } catch (err) {
-      setError(getErrorMessage(err, '환불 처리에 실패했습니다.'));
+      setError(
+        getErrorMessage(
+          err,
+          reasonModal.kind === 'cancel' ? '주문 취소에 실패했습니다.' : '환불 처리에 실패했습니다.',
+        ),
+      );
+      setIsSubmittingReason(false);
     }
   };
 
@@ -139,19 +196,6 @@ export default function AdminOrdersPage(): JSX.Element {
     }
   };
 
-  const handleCancelOrder = async (orderId: string): Promise<void> => {
-    const reason = window.prompt('취소 사유를 입력해주세요.');
-    if (!reason) {
-      return;
-    }
-    setError(null);
-    try {
-      await apiClient.patch(`/api/admin/orders/${orderId}/cancel`, { reason });
-      loadData();
-    } catch (err) {
-      setError(getErrorMessage(err, '주문 취소에 실패했습니다.'));
-    }
-  };
 
   const handleRegisterShipment = async (orderId: string): Promise<void> => {
     const courier = window.prompt('택배사를 입력해주세요. (예: CJ대한통운)');
@@ -343,7 +387,12 @@ export default function AdminOrdersPage(): JSX.Element {
                   <td>
                     <p>{STATUS_LABELS[order.status] ?? order.status}</p>
                     {order.status === 'CANCELED' && order.cancelReason && (
-                      <p className="text-xs text-gray-400">사유: {order.cancelReason}</p>
+                      <p className="text-xs text-gray-400">
+                        사유:{' '}
+                        {order.cancelReasonCategory &&
+                          `[${REASON_CATEGORY_LABELS[order.cancelReasonCategory] ?? order.cancelReasonCategory}] `}
+                        {order.cancelReason}
+                      </p>
                     )}
                     {payment?.confirmedAt && (
                       <p className="text-xs text-gray-400">
@@ -381,7 +430,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     {payment && payment.status === 'CONFIRMED' && (
                       <button
                         type="button"
-                        onClick={() => handleRefund(payment)}
+                        onClick={() => openReasonModal({ kind: 'refund', payment })}
                         className="rounded border border-red-300 px-3 py-1 text-xs text-red-500"
                       >
                         환불 처리
@@ -414,7 +463,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     {CANCELABLE_STATUSES.includes(order.status) && (
                       <button
                         type="button"
-                        onClick={() => handleCancelOrder(order.id)}
+                        onClick={() => openReasonModal({ kind: 'cancel', orderId: order.id })}
                         className="text-xs text-red-500"
                       >
                         주문 취소
@@ -441,6 +490,75 @@ export default function AdminOrdersPage(): JSX.Element {
         onChange={setPage}
         totalLabel={`전체 ${filteredOrders.length.toLocaleString()}건`}
       />
+
+      {reasonModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+            <h2 className="mb-4 text-base font-bold">
+              {reasonModal.kind === 'cancel' ? '주문 취소' : '환불 처리'}
+            </h2>
+            <form onSubmit={handleSubmitReason} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                사유 분류
+                <select
+                  value={reasonCategory}
+                  onChange={(event) => setReasonCategory(event.target.value)}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                >
+                  <option value="" disabled>
+                    선택해주세요
+                  </option>
+                  {SELECTABLE_REASON_CATEGORIES.map((value) => (
+                    <option key={value} value={value}>
+                      {REASON_CATEGORY_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                상세 사유
+                <textarea
+                  value={reasonText}
+                  onChange={(event) => setReasonText(event.target.value)}
+                  rows={3}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  required
+                  minLength={2}
+                />
+              </label>
+              {reasonModal.kind === 'refund' && reasonModal.payment?.method === 'BANK_TRANSFER' && (
+                <label className="flex flex-col gap-1 text-xs text-gray-500">
+                  환불(송금)한 계좌 (선택)
+                  <input
+                    type="text"
+                    value={refundAccountInput}
+                    onChange={(event) => setRefundAccountInput(event.target.value)}
+                    placeholder="예: 국민은행 123-456 홍길동"
+                    className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  />
+                </label>
+              )}
+              <div className="mt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeReasonModal}
+                  className="rounded px-4 py-2 text-sm text-gray-600"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingReason}
+                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                >
+                  {isSubmittingReason ? '처리 중...' : '확인'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

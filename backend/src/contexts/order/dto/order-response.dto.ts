@@ -1,5 +1,6 @@
 import { Order } from '../domain/order.entity';
 import { OrderStatus } from '../domain/order-status.enum';
+import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 export interface OrderItemResponseDto {
   productId: string;
@@ -24,6 +25,7 @@ export interface OrderResponseDto {
   shippingAddress: string;
   items: OrderItemResponseDto[];
   cancelReason: string | null;
+  cancelReasonCategory: CancellationReasonCategory | null;
   canceledAt: Date | null;
   courier: string | null;
   trackingNumber: string | null;
@@ -54,6 +56,7 @@ export const toOrderResponseDto = (order: Order): OrderResponseDto => ({
     quantity: item.quantity,
   })),
   cancelReason: order.cancelReason,
+  cancelReasonCategory: order.cancelReasonCategory,
   canceledAt: order.canceledAt,
   courier: order.courier,
   trackingNumber: order.trackingNumber,

@@ -9,6 +9,7 @@ import { OrderService } from '../../order/order.service';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { InitiatePaymentDto } from '../dto/initiate-payment.dto';
 import { AuditLogService } from '../../audit-log/audit-log.service';
+import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 describe('PaymentService', () => {
   const buildOrder = (
@@ -31,7 +32,7 @@ describe('PaymentService', () => {
       ...overrides,
     }) as Payment;
 
-  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne'>>;
+  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne' | 'update'>>;
   let orderService: jest.Mocked<
     Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest' | 'cancelOrderAsAdmin'>
   >;
@@ -41,7 +42,10 @@ describe('PaymentService', () => {
   let service: PaymentService;
 
   beforeEach(() => {
-    paymentRepository = { findOne: jest.fn() };
+    paymentRepository = {
+      findOne: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
     orderService = {
       findByIdForUser: jest.fn(),
       findByOrderNumberForGuest: jest.fn(),
@@ -292,9 +296,14 @@ describe('PaymentService', () => {
     it('CONFIRMED 상태가 아닌 결제는 환불을 거부한다', async () => {
       paymentRepository.findOne.mockResolvedValue(buildPayment({ status: PaymentStatus.PENDING }));
 
-      await expect(service.refund('payment-1', '단순 변심', 'admin@example.com')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.refund(
+          'payment-1',
+          '단순 변심',
+          'admin@example.com',
+          CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+        ),
+      ).rejects.toThrow(BadRequestException);
       expect(bankTransferStrategy.refund).not.toHaveBeenCalled();
     });
 
@@ -303,9 +312,17 @@ describe('PaymentService', () => {
       paymentRepository.findOne.mockResolvedValue(payment);
       bankTransferStrategy.refund.mockResolvedValue({ ...payment, status: PaymentStatus.REFUNDED });
 
-      await service.refund('payment-1', '단순 변심', 'admin@example.com');
+      await service.refund(
+        'payment-1',
+        '단순 변심',
+        'admin@example.com',
+        CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+      );
 
       expect(bankTransferStrategy.refund).toHaveBeenCalledWith(payment, '단순 변심', undefined);
+      expect(paymentRepository.update).toHaveBeenCalledWith('payment-1', {
+        refundReasonCategory: CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+      });
       expect(auditLogService.record).toHaveBeenCalledWith(
         'payment.refund',
         'admin@example.com',
@@ -323,6 +340,7 @@ describe('PaymentService', () => {
         'payment-1',
         '단순 변심',
         'admin@example.com',
+        CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
         '국민은행 123-456 홍길동',
       );
 
@@ -350,12 +368,18 @@ describe('PaymentService', () => {
           status: PaymentStatus.REFUNDED,
         });
 
-        await service.refund('payment-1', '단순 변심', 'admin@example.com');
+        await service.refund(
+          'payment-1',
+          '단순 변심',
+          'admin@example.com',
+          CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+        );
 
         expect(orderService.cancelOrderAsAdmin).toHaveBeenCalledWith(
           'order-1',
           '결제 환불로 인한 자동 취소',
           'admin@example.com',
+          CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
         );
       },
     );
@@ -371,7 +395,12 @@ describe('PaymentService', () => {
           status: PaymentStatus.REFUNDED,
         });
 
-        await service.refund('payment-1', '단순 변심', 'admin@example.com');
+        await service.refund(
+          'payment-1',
+          '단순 변심',
+          'admin@example.com',
+          CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+        );
 
         expect(orderService.cancelOrderAsAdmin).not.toHaveBeenCalled();
       },

@@ -7,6 +7,7 @@ import { ProductResponseDto, toProductResponseDto } from './dto/product-response
 import { PaginatedProductsResponseDto } from './dto/paginated-products-response.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { SubscribeRestockDto } from './dto/subscribe-restock.dto';
+import { ConfirmRestockSubscriptionDto } from './dto/confirm-restock-subscription.dto';
 
 @Controller('api/products')
 export class ProductController {
@@ -33,6 +34,16 @@ export class ProductController {
   @Get('categories')
   async findCategories(): Promise<string[]> {
     return this.productService.findActiveCategories();
+  }
+
+  // 이 역시 :id 라우트보다 먼저 선언합니다.
+  @Post('restock-subscriptions/confirm')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async confirmRestockSubscription(
+    @Body() dto: ConfirmRestockSubscriptionDto,
+  ): Promise<{ success: boolean }> {
+    await this.restockSubscriptionService.confirm(dto.token);
+    return { success: true };
   }
 
   @Get(':id')

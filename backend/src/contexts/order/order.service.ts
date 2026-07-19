@@ -21,6 +21,7 @@ import {
 } from '../../core/notification/notification.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
+import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
 import * as Sentry from '@sentry/nestjs';
 
 const CANCELABLE_BY_CUSTOMER: OrderStatus[] = [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID];
@@ -323,18 +324,43 @@ export class OrderService {
     return this.transitionStatus(order, OrderStatus.PAID, changedByEmail, null, manager);
   }
 
-  async cancelOrder(userId: string, orderId: string, reason: string): Promise<Order> {
+  async cancelOrder(
+    userId: string,
+    orderId: string,
+    reason: string,
+    reasonCategory?: CancellationReasonCategory,
+  ): Promise<Order> {
     const order = await this.findByIdForUser(userId, orderId);
     if (!CANCELABLE_BY_CUSTOMER.includes(order.status)) {
       throw new BadRequestException('배송 준비가 시작된 주문은 직접 취소할 수 없습니다.');
     }
     // findByIdForUser가 user.id === userId 조건으로 조회했으므로 user는 항상 존재합니다.
-    return this.transitionStatus(order, OrderStatus.CANCELED, order.user!.email, reason);
+    // 고객 본인이 취소하는 것 자체가 "고객 변심"의 의미이므로, 분류를 따로 안 골라도 기본값을 채웁니다.
+    return this.transitionStatus(
+      order,
+      OrderStatus.CANCELED,
+      order.user!.email,
+      reason,
+      undefined,
+      reasonCategory ?? CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+    );
   }
 
-  async cancelOrderAsAdmin(orderId: string, reason: string, adminEmail: string): Promise<Order> {
+  async cancelOrderAsAdmin(
+    orderId: string,
+    reason: string,
+    adminEmail: string,
+    reasonCategory: CancellationReasonCategory,
+  ): Promise<Order> {
     const order = await this.findByIdOrFail(orderId);
-    return this.transitionStatus(order, OrderStatus.CANCELED, adminEmail, reason);
+    return this.transitionStatus(
+      order,
+      OrderStatus.CANCELED,
+      adminEmail,
+      reason,
+      undefined,
+      reasonCategory,
+    );
   }
 
   // 입금 기한을 넘긴 결제대기 주문을 자동으로 취소하고 재고를 복구합니다. 스케줄러가 주기적으로 호출합니다.
@@ -349,6 +375,8 @@ export class OrderService {
         OrderStatus.CANCELED,
         'system',
         '입금 기한 초과로 자동 취소',
+        undefined,
+        CancellationReasonCategory.PAYMENT_TIMEOUT,
       );
       // 리마인드도 없이 조용히 취소되면, 고객은 사이트에 다시 들어와보고서야 주문이
       // 사라진 걸 알게 됩니다. 취소 자체는 이미 끝났으므로 알림 실패가 취소를
@@ -419,6 +447,7 @@ export class OrderService {
     changedByEmail: string,
     reason: string | null,
     externalManager?: EntityManager,
+    reasonCategory: CancellationReasonCategory | null = null,
   ): Promise<Order> {
     const run = async (manager: EntityManager): Promise<Order> => {
       // 관리자의 입금확인/취소와 입금기한 초과 자동취소 크론처럼, 서로 다른 경로가
@@ -453,6 +482,7 @@ export class OrderService {
         await this.restoreStock(manager, lockedOrder, changedByEmail);
         lockedOrder.canceledAt = new Date();
         lockedOrder.cancelReason = reason;
+        lockedOrder.cancelReasonCategory = reasonCategory;
       }
       if (toStatus === OrderStatus.SHIPPED) {
         lockedOrder.shippedAt = new Date();
