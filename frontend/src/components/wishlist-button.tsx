@@ -5,10 +5,6 @@ import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { apiClient } from '@/lib/api-client';
 
-interface WishlistItem {
-  productId: string;
-}
-
 export function WishlistButton({ productId }: { productId: string }): JSX.Element {
   const user = useAuthStore((state) => state.user);
   const [wishlisted, setWishlisted] = useState(false);
@@ -20,9 +16,10 @@ export function WishlistButton({ productId }: { productId: string }): JSX.Elemen
       setIsChecking(false);
       return;
     }
+    // 이 상품 하나의 찜 여부만 필요하므로, 위시리스트 전체 목록 대신 단건 확인 API를 씁니다.
     apiClient
-      .get<WishlistItem[]>('/api/wishlist')
-      .then((response) => setWishlisted(response.data.some((item) => item.productId === productId)))
+      .get<{ wishlisted: boolean }>(`/api/wishlist/${productId}`)
+      .then((response) => setWishlisted(response.data.wishlisted))
       .finally(() => setIsChecking(false));
   }, [user, productId]);
 

@@ -22,8 +22,11 @@ export class PaymentAdminController {
   }
 
   @Patch(':id/confirm')
-  async confirm(@Param('id') id: string): Promise<PaymentResponseDto> {
-    const payment = await this.paymentService.confirm(id);
+  async confirm(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<PaymentResponseDto> {
+    const payment = await this.paymentService.confirm(id, currentUser.email);
     return toPaymentResponseDto(payment);
   }
 

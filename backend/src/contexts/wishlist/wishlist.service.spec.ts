@@ -6,7 +6,7 @@ import { Product } from '../product/domain/product.entity';
 
 describe('WishlistService', () => {
   let wishlistRepository: jest.Mocked<
-    Pick<Repository<WishlistItem>, 'find' | 'findOne' | 'create' | 'save' | 'delete'>
+    Pick<Repository<WishlistItem>, 'find' | 'findOne' | 'create' | 'save' | 'delete' | 'count'>
   >;
   let productRepository: jest.Mocked<Pick<Repository<Product>, 'findOne'>>;
   let service: WishlistService;
@@ -18,6 +18,7 @@ describe('WishlistService', () => {
       create: jest.fn().mockImplementation((value) => value),
       save: jest.fn().mockImplementation((value) => Promise.resolve(value)),
       delete: jest.fn(),
+      count: jest.fn(),
     };
     productRepository = { findOne: jest.fn() };
     service = new WishlistService(
@@ -51,6 +52,20 @@ describe('WishlistService', () => {
       await service.add('user-1', 'p1');
 
       expect(wishlistRepository.save).toHaveBeenCalled();
+    });
+  });
+
+  describe('isWishlisted', () => {
+    it('찜한 상품이면 true를 반환한다', async () => {
+      wishlistRepository.count.mockResolvedValue(1);
+
+      await expect(service.isWishlisted('user-1', 'p1')).resolves.toBe(true);
+    });
+
+    it('찜하지 않은 상품이면 false를 반환한다', async () => {
+      wishlistRepository.count.mockResolvedValue(0);
+
+      await expect(service.isWishlisted('user-1', 'p1')).resolves.toBe(false);
     });
   });
 

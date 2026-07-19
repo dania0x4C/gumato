@@ -93,7 +93,7 @@ export class PaymentService {
     return code === 'ER_DUP_ENTRY';
   }
 
-  async confirm(paymentId: string): Promise<Payment> {
+  async confirm(paymentId: string, actorEmail: string): Promise<Payment> {
     const payment = await this.findByIdOrFail(paymentId);
     if (payment.status !== PaymentStatus.PENDING) {
       throw new BadRequestException('입금 대기 상태의 결제만 확인 처리할 수 있습니다.');
@@ -104,7 +104,13 @@ export class PaymentService {
     }
 
     const strategy = this.resolveStrategy(payment.method);
-    return strategy.confirm(payment);
+    const confirmed = await strategy.confirm(payment);
+    // 환불(refund)과 동일하게, 관리자가 육안으로 확인하고 수동 승인하는 만큼 누가 언제
+    // 확인했는지 감사로그에 남깁니다.
+    await this.auditLogService.record('payment.confirm', actorEmail, paymentId, {
+      amount: Number(payment.amount),
+    });
+    return confirmed;
   }
 
   // 카드(토스페이먼츠 위젯) 결제는 관리자가 아니라 결제위젯 리다이렉트 콜백에서

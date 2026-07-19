@@ -1,4 +1,4 @@
-import { IsInt, IsNotEmpty, IsString, Max, Min, MinLength } from 'class-validator';
+import { IsInt, IsNotEmpty, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class CreateReviewDto {
   @IsString()
@@ -12,5 +12,6 @@ export class CreateReviewDto {
 
   @IsString()
   @MinLength(2, { message: '리뷰 내용은 2자 이상 입력해주세요.' })
+  @MaxLength(1000, { message: '리뷰 내용은 1000자 이하여야 합니다.' })
   content: string;
 }

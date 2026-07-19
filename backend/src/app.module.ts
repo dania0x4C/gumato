@@ -83,6 +83,10 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
         database: configService.get<string>('database.name'),
         autoLoadEntities: true,
         synchronize: configService.get<string>('app.nodeEnv') !== 'production',
+        // 컨테이너/서버의 시스템 타임존이 보통 UTC라, 이 값이 없으면 날짜/시간 컬럼이
+        // UTC 기준으로 저장·조회됩니다. 매출 집계(DATE_FORMAT)와 주문번호 날짜 접두어가
+        // 한국 자정 기준이 아니라 UTC 자정 기준으로 계산되는 문제가 있었습니다.
+        timezone: '+09:00',
       }),
     }),
     UserModule,

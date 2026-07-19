@@ -70,12 +70,21 @@ nano backend/.env    # 아래 "환경변수 채우기" 참고
 nano frontend/.env
 
 # 저장소 루트에 도메인 지정용 .env 생성 (docker-compose.prod.yml이 읽습니다)
-echo "DOMAIN=your-domain.com" > .env
+# MYSQL_* 값은 docker-compose.yml의 mysql 컨테이너 자격증명입니다. 기본값(root/gumato)은
+# 로컬 개발용이라 운영에서는 반드시 강력한 값으로 바꾸세요 — MYSQL_USER/MYSQL_PASSWORD는
+# backend/.env의 DB_USER/DB_PASSWORD와 반드시 같은 값이어야 합니다(둘이 다르면 백엔드가
+# DB에 연결하지 못합니다).
+cat <<'EOF' > .env
+DOMAIN=your-domain.com
+MYSQL_ROOT_PASSWORD=change-me-to-a-strong-random-value
+MYSQL_USER=gumato
+MYSQL_PASSWORD=change-me-to-a-strong-random-value
+EOF
 ```
 저장소가 비공개(private)라면 `git clone`에 인증이 필요합니다 — GitHub 저장소 Settings → Deploy keys에 VM의 공개키(`~/.ssh/id_ed25519.pub` 등, 없으면 `ssh-keygen`으로 생성)를 읽기 전용으로 등록하고 SSH 주소(`git@github.com:...`)로 클론하세요.
 
 **환경변수 채우기 (README의 "실제 배포 전 체크리스트" 참고)**
-- `backend/.env`: `JWT_SECRET`(랜덤 문자열), `FRONTEND_URL=https://your-domain.com`, `BANK_*`(입금 계좌), `ADMIN_EMAILS`, `TRUST_PROXY=true` (Caddy 뒤에 있으므로 반드시 true)
+- `backend/.env`: `JWT_SECRET`(랜덤 문자열), `FRONTEND_URL=https://your-domain.com`, `BANK_*`(입금 계좌), `ADMIN_EMAILS`, `TRUST_PROXY=true` (Caddy 뒤에 있으므로 반드시 true), `DB_USER`/`DB_PASSWORD`는 위 저장소 루트 `.env`의 `MYSQL_USER`/`MYSQL_PASSWORD`와 동일한 값
 - `frontend/.env`: `NEXT_PUBLIC_API_BASE_URL=https://your-domain.com` (도메인 하나로 합쳐지므로 백엔드와 동일 도메인), `NEXT_PUBLIC_SITE_URL=https://your-domain.com`, `NEXT_PUBLIC_COMPANY_*` 등 사업자정보
 
 ### 6. 도메인 구매 + DNS 연결

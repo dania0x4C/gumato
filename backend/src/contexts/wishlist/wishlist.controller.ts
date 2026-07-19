@@ -17,6 +17,16 @@ export class WishlistController {
     return items.map(toWishlistItemResponseDto);
   }
 
+  // 상품 상세 페이지의 찜 버튼이 전체 목록 대신 단건으로 확인할 때 씁니다.
+  @Get(':productId')
+  async isWishlisted(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('productId') productId: string,
+  ): Promise<{ wishlisted: boolean }> {
+    const wishlisted = await this.wishlistService.isWishlisted(currentUser.userId, productId);
+    return { wishlisted };
+  }
+
   @Post(':productId')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async add(

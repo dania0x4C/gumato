@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { MAX_CART_QUANTITY } from '@/lib/constants';
 
 export interface CartItem {
   productId: string;
@@ -35,12 +36,20 @@ export const useCartStore = create<CartState>()(
             return {
               items: state.items.map((candidate) =>
                 cartKey(candidate) === cartKey(item)
-                  ? { ...candidate, quantity: candidate.quantity + item.quantity }
+                  ? {
+                      ...candidate,
+                      // "장바구니 담기"를 여러 번 누르면 상한 없이 계속 쌓이던 문제로,
+                      // 상품 상세 화면의 상한(MAX_CART_QUANTITY)과 동일하게 클램프합니다.
+                      // 실제 재고 검증은 결제 시점에 서버에서 다시 이뤄집니다.
+                      quantity: Math.min(candidate.quantity + item.quantity, MAX_CART_QUANTITY),
+                    }
                   : candidate,
               ),
             };
           }
-          return { items: [...state.items, item] };
+          return {
+            items: [...state.items, { ...item, quantity: Math.min(item.quantity, MAX_CART_QUANTITY) }],
+          };
         }),
       removeItem: (productId, productOptionId) =>
         set((state) => ({
@@ -52,7 +61,7 @@ export const useCartStore = create<CartState>()(
         set((state) => ({
           items: state.items.map((candidate) =>
             cartKey(candidate) === cartKey({ productId, productOptionId })
-              ? { ...candidate, quantity }
+              ? { ...candidate, quantity: Math.min(quantity, MAX_CART_QUANTITY) }
               : candidate,
           ),
         })),

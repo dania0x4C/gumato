@@ -95,6 +95,7 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
             placeholder="상품은 어떠셨나요? (배송완료된 구매 건만 작성 가능합니다)"
             className="rounded border border-gray-300 px-3 py-2 text-sm"
             rows={3}
+            maxLength={1000}
             required
           />
           <button

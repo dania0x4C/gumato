@@ -56,7 +56,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto): Promise<TokenResponseDto> {
-    const user = await this.userService.findByEmail(dto.email);
+    const user = await this.userService.findByEmailForLogin(dto.email);
     // 사용자가 없어도 동일하게 bcrypt.compare를 실행해 응답 시간을 일정하게 맞춥니다.
     const isPasswordValid = await bcrypt.compare(
       dto.password,

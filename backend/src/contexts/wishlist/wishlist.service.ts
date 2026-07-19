@@ -20,6 +20,15 @@ export class WishlistService {
     });
   }
 
+  // 상품 상세 페이지의 찜 버튼이 "이 상품 하나"의 찜 여부만 확인하려고 전체 위시리스트를
+  // 매번 불러오던 것을 대체하는, 가벼운 단건 존재 확인용입니다.
+  async isWishlisted(userId: string, productId: string): Promise<boolean> {
+    const count = await this.wishlistRepository.count({
+      where: { product: { id: productId }, user: { id: userId } },
+    });
+    return count > 0;
+  }
+
   async add(userId: string, productId: string): Promise<WishlistItem> {
     const product = await this.productRepository.findOne({ where: { id: productId } });
     if (!product) {

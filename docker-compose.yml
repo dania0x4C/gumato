@@ -9,16 +9,23 @@ services:
     container_name: gumato-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      # 기본값(root/gumato)은 로컬 개발 편의용입니다. 운영 배포 시에는 저장소 루트 .env에
+      # MYSQL_ROOT_PASSWORD/MYSQL_USER/MYSQL_PASSWORD를 반드시 강력한 값으로 설정하세요
+      # (backend/.env의 DB_USER/DB_PASSWORD와 값이 같아야 합니다. DEPLOYMENT.md 참고).
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
       MYSQL_DATABASE: gumato
-      MYSQL_USER: gumato
-      MYSQL_PASSWORD: gumato
+      MYSQL_USER: ${MYSQL_USER:-gumato}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-gumato}
     ports:
       - '127.0.0.1:3306:3306'
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-u', 'root', '-proot']
+      test:
+        [
+          'CMD-SHELL',
+          'mysqladmin ping -h localhost -u root -p"$$MYSQL_ROOT_PASSWORD"',
+        ]
       interval: 10s
       timeout: 5s
       retries: 10

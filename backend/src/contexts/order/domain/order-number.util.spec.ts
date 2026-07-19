@@ -2,11 +2,13 @@ import { generateOrderNumber } from './order-number.util';
 
 describe('generateOrderNumber', () => {
   it('G{YYYYMMDD}-{6자리} 형식으로 생성한다', () => {
+    // UTC로는 07-16 15:30이지만 KST(UTC+9)로는 07-17 00:30이라, 날짜 부분은 KST 기준인
+    // 20260717이어야 합니다 (UTC 자정 근처 생성 시 날짜가 하루 밀리던 문제의 회귀 테스트).
     const fixedDate = new Date('2026-07-16T15:30:00.000Z');
 
     const orderNumber = generateOrderNumber(fixedDate);
 
-    expect(orderNumber).toMatch(/^G20260716-[A-Z0-9]{6}$/);
+    expect(orderNumber).toMatch(/^G20260717-[A-Z0-9]{6}$/);
   });
 
   it('날짜가 다르면 날짜 부분도 다르게 생성한다', () => {

@@ -24,6 +24,15 @@ export class UserService {
     return this.userRepository.findOne({ where: { email } });
   }
 
+  // 로그인 시 비밀번호 검증에만 쓰는 조회입니다. passwordHash는 select: false라 기본
+  // 조회에서 빠지므로, 필요한 이 경로에서만 명시적으로 함께 가져옵니다.
+  async findByEmailForLogin(email: string): Promise<User | null> {
+    return this.userRepository.findOne({
+      where: { email },
+      select: { id: true, email: true, name: true, role: true, passwordHash: true },
+    });
+  }
+
   async findById(id: string): Promise<User | null> {
     return this.userRepository.findOne({ where: { id } });
   }
@@ -61,7 +70,11 @@ export class UserService {
       if (!currentPassword) {
         throw new BadRequestException('관리자 권한을 부여하려면 비밀번호를 입력해주세요.');
       }
-      const actor = await this.findById(actorUserId);
+      // passwordHash는 select: false라 findById로는 가져올 수 없어, 여기서만 명시적으로 선택합니다.
+      const actor = await this.userRepository.findOne({
+        where: { id: actorUserId },
+        select: { id: true, passwordHash: true },
+      });
       const isPasswordValid =
         actor != null && (await bcrypt.compare(currentPassword, actor.passwordHash));
       if (!isPasswordValid) {

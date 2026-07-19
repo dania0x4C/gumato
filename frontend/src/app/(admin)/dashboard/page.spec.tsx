@@ -33,6 +33,14 @@ describe('DashboardPage', () => {
           },
         });
       }
+      if (url === '/api/admin/analytics/revenue') {
+        return Promise.resolve({
+          data: [
+            { period: '2025', itemsRevenue: 8000, shippingRevenue: 1000, totalRevenue: 9000, orderCount: 1 },
+            { period: '2026', itemsRevenue: 2000, shippingRevenue: 0, totalRevenue: 2000, orderCount: 1 },
+          ],
+        });
+      }
       return Promise.reject(new Error(`unexpected url: ${url}`));
     });
   });
@@ -51,5 +59,16 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
 
     await waitFor(() => expect(screen.getByText('2건')).toBeInTheDocument());
+  });
+
+  // "매출" 스탯카드가 주문(order.status)을 자체 합산하면, 배송 이후 환불된 주문처럼
+  // order.status는 그대로인데 매출에서는 빠져야 하는 경우를 놓칩니다. 결제확인(CONFIRMED)
+  // 기준 집계 API(기간별 매출 패널과 동일한 소스)의 합계를 표시해야 합니다.
+  it('매출 카드는 주문 목록이 아니라 결제확인 기준 집계(analytics/revenue) 합계를 표시한다', async () => {
+    render(<DashboardPage />);
+
+    // orders 응답 기준 합계(10,000원)가 아니라 analytics/revenue 응답 기준 합계(11,000원)여야 함
+    await waitFor(() => expect(screen.getByText('11,000원')).toBeInTheDocument());
+    expect(screen.queryByText('10,000원')).not.toBeInTheDocument();
   });
 });

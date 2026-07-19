@@ -93,6 +93,7 @@ export default function DashboardPage(): JSX.Element {
   const [groupDetail, setGroupDetail] = useState<ProductGroupDetail | null>(null);
 
   const [productTotal, setProductTotal] = useState(0);
+  const [revenueStatTotal, setRevenueStatTotal] = useState(0);
 
   useEffect(() => {
     apiClient.get<AdminOrder[]>('/api/admin/orders').then((response) => setOrders(response.data));
@@ -104,6 +105,15 @@ export default function DashboardPage(): JSX.Element {
       .then((response) => {
         setProducts(response.data.items);
         setProductTotal(response.data.total);
+      });
+    // "매출" 스탯카드는 아래 "기간별 매출" 상세 패널과 동일하게 결제확인(CONFIRMED) 기준
+    // 집계 API 결과를 씁니다. 예전에는 order.status만 보고 자체 합산해서, 배송 이후
+    // 환불된 주문(order.status는 그대로라 안 걸러짐)이 상세 패널과 다르게 매출로
+    // 잡히는 불일치가 있었습니다. year 단위로 묶어 요청해 행 수를 최소화합니다.
+    apiClient
+      .get<RevenuePeriod[]>('/api/admin/analytics/revenue', { params: { granularity: 'year' } })
+      .then((response) => {
+        setRevenueStatTotal(response.data.reduce((sum, period) => sum + period.totalRevenue, 0));
       });
   }, []);
 
@@ -152,9 +162,6 @@ export default function DashboardPage(): JSX.Element {
       .then((response) => setGroupDetail(response.data));
   }, [selectedGroupKey, granularity]);
 
-  const revenueForStat = orders
-    .filter((order) => order.status !== 'PENDING_PAYMENT' && order.status !== 'CANCELED')
-    .reduce((sum, order) => sum + order.totalAmount, 0);
   const lowStockCount = products.filter((product) => product.stock <= LOW_STOCK_THRESHOLD).length;
 
   const handleToggle = (card: ExpandedCard): void => {
@@ -174,7 +181,7 @@ export default function DashboardPage(): JSX.Element {
         />
         <StatCard
           label="매출"
-          value={`${revenueForStat.toLocaleString()}원`}
+          value={`${revenueStatTotal.toLocaleString()}원`}
           isActive={expandedCard === 'revenue'}
           onClick={() => handleToggle('revenue')}
         />

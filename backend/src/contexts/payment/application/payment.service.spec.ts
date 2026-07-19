@@ -186,7 +186,9 @@ describe('PaymentService', () => {
         buildPayment({ status: PaymentStatus.CONFIRMED }),
       );
 
-      await expect(service.confirm('payment-1')).rejects.toThrow(BadRequestException);
+      await expect(service.confirm('payment-1', 'admin@example.com')).rejects.toThrow(
+        BadRequestException,
+      );
       expect(bankTransferStrategy.confirm).not.toHaveBeenCalled();
     });
 
@@ -198,7 +200,7 @@ describe('PaymentService', () => {
         status: PaymentStatus.CONFIRMED,
       });
 
-      await service.confirm('payment-1');
+      await service.confirm('payment-1', 'admin@example.com');
 
       expect(bankTransferStrategy.confirm).toHaveBeenCalledWith(payment);
     });
@@ -207,7 +209,9 @@ describe('PaymentService', () => {
       const overdueOrder = buildOrder(OrderStatus.PENDING_PAYMENT, new Date(Date.now() - 1000));
       paymentRepository.findOne.mockResolvedValue(buildPayment({ order: overdueOrder }));
 
-      await expect(service.confirm('payment-1')).rejects.toThrow(BadRequestException);
+      await expect(service.confirm('payment-1', 'admin@example.com')).rejects.toThrow(
+        BadRequestException,
+      );
       expect(bankTransferStrategy.confirm).not.toHaveBeenCalled();
     });
 
@@ -223,9 +227,27 @@ describe('PaymentService', () => {
         status: PaymentStatus.CONFIRMED,
       });
 
-      await service.confirm('payment-1');
+      await service.confirm('payment-1', 'admin@example.com');
 
       expect(bankTransferStrategy.confirm).toHaveBeenCalledWith(payment);
+    });
+
+    it('감사로그에 입금확인 이력을 남긴다', async () => {
+      const payment = buildPayment();
+      paymentRepository.findOne.mockResolvedValue(payment);
+      bankTransferStrategy.confirm.mockResolvedValue({
+        ...payment,
+        status: PaymentStatus.CONFIRMED,
+      });
+
+      await service.confirm('payment-1', 'admin@example.com');
+
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'payment.confirm',
+        'admin@example.com',
+        'payment-1',
+        expect.objectContaining({ amount: expect.any(Number) }),
+      );
     });
   });
 

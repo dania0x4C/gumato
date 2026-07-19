@@ -22,6 +22,7 @@ describe('AuthService', () => {
       UserService,
       | 'create'
       | 'findByEmail'
+      | 'findByEmailForLogin'
       | 'setPasswordResetToken'
       | 'findByValidResetTokenHash'
       | 'resetPassword'
@@ -36,6 +37,7 @@ describe('AuthService', () => {
     userService = {
       create: jest.fn(),
       findByEmail: jest.fn(),
+      findByEmailForLogin: jest.fn(),
       setPasswordResetToken: jest.fn(),
       findByValidResetTokenHash: jest.fn(),
       resetPassword: jest.fn(),
@@ -203,7 +205,7 @@ describe('AuthService', () => {
 
   describe('login', () => {
     it('존재하지 않는 이메일이면 일반적인 오류 메시지로 거부한다', async () => {
-      userService.findByEmail.mockResolvedValue(null);
+      userService.findByEmailForLogin.mockResolvedValue(null);
 
       await expect(
         service.login({ email: 'nobody@example.com', password: 'password123' }),
@@ -211,7 +213,7 @@ describe('AuthService', () => {
     });
 
     it('존재하지 않는 이메일이어도 응답 시간 차이로 가입 여부가 드러나지 않도록 bcrypt 비교를 동일하게 실행한다', async () => {
-      userService.findByEmail.mockResolvedValue(null);
+      userService.findByEmailForLogin.mockResolvedValue(null);
       (bcrypt.compare as jest.Mock).mockClear();
 
       await expect(service.login({ email: 'nobody@example.com', password: 'x' })).rejects.toThrow(
@@ -223,7 +225,7 @@ describe('AuthService', () => {
 
     it('비밀번호가 틀리면 (이메일 존재 여부와 구분 없이) 동일한 오류로 거부한다', async () => {
       const passwordHash = await bcrypt.hash('correct-password', 10);
-      userService.findByEmail.mockResolvedValue({
+      userService.findByEmailForLogin.mockResolvedValue({
         id: 'user-1',
         email: 'customer@example.com',
         passwordHash,
@@ -237,7 +239,7 @@ describe('AuthService', () => {
 
     it('이메일과 비밀번호가 모두 맞으면 JWT를 발급한다', async () => {
       const passwordHash = await bcrypt.hash('correct-password', 10);
-      userService.findByEmail.mockResolvedValue({
+      userService.findByEmailForLogin.mockResolvedValue({
         id: 'user-1',
         email: 'customer@example.com',
         passwordHash,
