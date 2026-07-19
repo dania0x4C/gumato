@@ -48,6 +48,13 @@ export class Payment {
   @Column({ type: 'varchar', nullable: true })
   refundReason: string | null;
 
+  // 무통장입금 환불 시 실제로 돈을 돌려보낸 계좌입니다. 지금까지는 이 정보를 시스템에
+  // 남길 곳이 없어, 관리자가 환불 버튼을 누르는 순간 고객에게 별도로 계좌를 물어봐야
+  // 했고 그 정보는 메모장/메신저 등 시스템 밖에 흩어졌습니다. 카드 결제는 PG가 결제한
+  // 카드로 자동 환불하므로 계좌가 필요 없어 null로 남습니다.
+  @Column({ type: 'varchar', nullable: true })
+  refundAccount: string | null;
+
   // PG(토스페이먼츠 등)가 발급하는 결제 건 식별자. 환불(결제취소) API 호출 시 필요해
   // 승인 성공 시점에 저장해둡니다. 무통장입금처럼 PG를 거치지 않는 결제수단은 null입니다.
   @Column({ type: 'varchar', nullable: true })

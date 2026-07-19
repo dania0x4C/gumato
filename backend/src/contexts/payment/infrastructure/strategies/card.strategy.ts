@@ -119,6 +119,7 @@ export class CardStrategy implements PaymentStrategy {
     return confirmed;
   }
 
+  // 카드 결제는 PG(토스)가 결제한 카드로 자동 환불하므로 계좌 정보가 필요 없습니다.
   async refund(payment: Payment, reason: string): Promise<Payment> {
     const secretKey = this.getSecretKeyOrFail();
     if (!payment.providerPaymentKey) {

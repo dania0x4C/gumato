@@ -71,10 +71,17 @@ export class BankTransferStrategy implements PaymentStrategy {
   }
 
   // 무통장입금은 관리자가 실제로 계좌 이체를 완료한 뒤 이 상태를 기록하는 수동 확인용입니다.
-  async refund(payment: Payment, reason: string): Promise<Payment> {
+  // PG를 거치지 않아 돈을 보낸 계좌를 시스템이 알 방법이 없으므로, 관리자가 입력한
+  // 값을 그대로 기록해둡니다(나중에 "어디로 보냈는지" 확인할 수 있도록).
+  async refund(payment: Payment, reason: string, refundAccount?: string): Promise<Payment> {
     const result = await this.paymentRepository.update(
       { id: payment.id, status: PaymentStatus.CONFIRMED },
-      { status: PaymentStatus.REFUNDED, refundedAt: new Date(), refundReason: reason },
+      {
+        status: PaymentStatus.REFUNDED,
+        refundedAt: new Date(),
+        refundReason: reason,
+        refundAccount: refundAccount ?? null,
+      },
     );
     if (result.affected === 0) {
       throw new BadRequestException('이미 처리된 결제입니다.');
@@ -84,6 +91,7 @@ export class BankTransferStrategy implements PaymentStrategy {
       status: PaymentStatus.REFUNDED,
       refundedAt: new Date(),
       refundReason: reason,
+      refundAccount: refundAccount ?? null,
     };
   }
 }

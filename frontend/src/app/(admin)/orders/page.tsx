@@ -33,10 +33,12 @@ interface AdminOrder {
 interface AdminPayment {
   id: string;
   orderId: string;
+  method: string;
   status: string;
   depositorName: string;
   confirmedAt: string | null;
   refundedAt: string | null;
+  refundAccount: string | null;
 }
 
 // PREPARING -> SHIPPED 전이는 송장 등록과 함께 이뤄져야 해서 별도 버튼으로 분리했습니다.
@@ -107,14 +109,20 @@ export default function AdminOrdersPage(): JSX.Element {
     }
   };
 
-  const handleRefund = async (paymentId: string): Promise<void> => {
+  const handleRefund = async (payment: AdminPayment): Promise<void> => {
     const reason = window.prompt('환불 사유를 입력해주세요.');
     if (!reason) {
       return;
     }
+    // 카드 결제는 PG(토스)가 결제한 카드로 자동 환불하므로 계좌가 필요 없습니다.
+    // 무통장입금은 관리자가 직접 이체해야 해서, 어디로 보냈는지 기록으로 남겨둡니다.
+    let refundAccount: string | undefined;
+    if (payment.method === 'BANK_TRANSFER') {
+      refundAccount = window.prompt('환불(송금)한 계좌를 입력해주세요. (예: 국민은행 123-456 홍길동)') ?? undefined;
+    }
     setError(null);
     try {
-      await apiClient.patch(`/api/admin/payments/${paymentId}/refund`, { reason });
+      await apiClient.patch(`/api/admin/payments/${payment.id}/refund`, { reason, refundAccount });
       loadData();
     } catch (err) {
       setError(getErrorMessage(err, '환불 처리에 실패했습니다.'));
@@ -356,6 +364,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     {payment?.refundedAt && (
                       <p className="text-xs text-gray-400">
                         환불: {new Date(payment.refundedAt).toLocaleString('ko-KR')}
+                        {payment.refundAccount && ` (${payment.refundAccount})`}
                       </p>
                     )}
                   </td>
@@ -372,7 +381,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     {payment && payment.status === 'CONFIRMED' && (
                       <button
                         type="button"
-                        onClick={() => handleRefund(payment.id)}
+                        onClick={() => handleRefund(payment)}
                         className="rounded border border-red-300 px-3 py-1 text-xs text-red-500"
                       >
                         환불 처리

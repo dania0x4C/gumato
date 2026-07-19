@@ -15,7 +15,7 @@ describe('BankTransferStrategy.confirm', () => {
       ...overrides,
     }) as unknown as Payment;
 
-  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'create' | 'save'>>;
+  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'create' | 'save' | 'update'>>;
   let dataSource: { transaction: jest.Mock };
   let orderService: jest.Mocked<Pick<OrderService, 'markPaidWithinTransaction'>>;
   let notificationService: jest.Mocked<NotificationService>;
@@ -43,7 +43,11 @@ describe('BankTransferStrategy.confirm', () => {
         .fn()
         .mockImplementation((cb) => cb(managerMock as unknown as EntityManager)),
     };
-    paymentRepository = { create: jest.fn(), save: jest.fn() };
+    paymentRepository = {
+      create: jest.fn(),
+      save: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
     orderService = { markPaidWithinTransaction: jest.fn().mockResolvedValue(undefined) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
 
@@ -74,5 +78,37 @@ describe('BankTransferStrategy.confirm', () => {
 
     await expect(strategy.confirm(buildPayment())).rejects.toThrow(BadRequestException);
     expect(orderService.markPaidWithinTransaction).not.toHaveBeenCalled();
+  });
+
+  describe('refund', () => {
+    it('환불 계좌를 함께 넘기면 refundAccount 컬럼에 저장한다', async () => {
+      const payment = buildPayment({ status: PaymentStatus.CONFIRMED });
+
+      const result = await strategy.refund(payment, '단순 변심', '국민은행 123-456 홍길동');
+
+      expect(paymentRepository.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'payment-1' }),
+        expect.objectContaining({ refundAccount: '국민은행 123-456 홍길동' }),
+      );
+      expect(result.refundAccount).toBe('국민은행 123-456 홍길동');
+    });
+
+    it('환불 계좌 없이 호출하면 null로 저장한다', async () => {
+      const payment = buildPayment({ status: PaymentStatus.CONFIRMED });
+
+      await strategy.refund(payment, '단순 변심');
+
+      expect(paymentRepository.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ refundAccount: null }),
+      );
+    });
+
+    it('이미 처리된 결제는 환불을 거부한다', async () => {
+      paymentRepository.update.mockResolvedValue({ affected: 0 } as never);
+      const payment = buildPayment({ status: PaymentStatus.REFUNDED });
+
+      await expect(strategy.refund(payment, '단순 변심')).rejects.toThrow(BadRequestException);
+    });
   });
 });

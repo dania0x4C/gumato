@@ -13,6 +13,7 @@ export interface PaymentResponseDto {
   confirmedAt: Date | null;
   refundedAt: Date | null;
   refundReason: string | null;
+  refundAccount: string | null;
   createdAt: Date;
   bankAccount?: BankConfig;
 }
@@ -30,6 +31,7 @@ export const toPaymentResponseDto = (
   confirmedAt: payment.confirmedAt,
   refundedAt: payment.refundedAt,
   refundReason: payment.refundReason,
+  refundAccount: payment.refundAccount,
   createdAt: payment.createdAt,
   bankAccount: payment.method === PaymentMethod.BANK_TRANSFER ? bankAccount : undefined,
 });

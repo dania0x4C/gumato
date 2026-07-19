@@ -305,12 +305,37 @@ describe('PaymentService', () => {
 
       await service.refund('payment-1', '단순 변심', 'admin@example.com');
 
-      expect(bankTransferStrategy.refund).toHaveBeenCalledWith(payment, '단순 변심');
+      expect(bankTransferStrategy.refund).toHaveBeenCalledWith(payment, '단순 변심', undefined);
       expect(auditLogService.record).toHaveBeenCalledWith(
         'payment.refund',
         'admin@example.com',
         'payment-1',
         expect.objectContaining({ reason: '단순 변심' }),
+      );
+    });
+
+    it('환불 계좌가 주어지면 전략과 감사로그 모두에 함께 전달한다', async () => {
+      const payment = buildPayment({ status: PaymentStatus.CONFIRMED });
+      paymentRepository.findOne.mockResolvedValue(payment);
+      bankTransferStrategy.refund.mockResolvedValue({ ...payment, status: PaymentStatus.REFUNDED });
+
+      await service.refund(
+        'payment-1',
+        '단순 변심',
+        'admin@example.com',
+        '국민은행 123-456 홍길동',
+      );
+
+      expect(bankTransferStrategy.refund).toHaveBeenCalledWith(
+        payment,
+        '단순 변심',
+        '국민은행 123-456 홍길동',
+      );
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'payment.refund',
+        'admin@example.com',
+        'payment-1',
+        expect.objectContaining({ refundAccount: '국민은행 123-456 홍길동' }),
       );
     });
 

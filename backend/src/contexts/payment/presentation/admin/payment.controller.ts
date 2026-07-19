@@ -36,7 +36,12 @@ export class PaymentAdminController {
     @Body() dto: RefundPaymentDto,
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<PaymentResponseDto> {
-    const payment = await this.paymentService.refund(id, dto.reason, currentUser.email);
+    const payment = await this.paymentService.refund(
+      id,
+      dto.reason,
+      currentUser.email,
+      dto.refundAccount,
+    );
     return toPaymentResponseDto(payment);
   }
 }

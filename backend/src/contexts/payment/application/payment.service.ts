@@ -132,17 +132,23 @@ export class PaymentService {
     return strategy.confirm(payment, { paymentKey, amount });
   }
 
-  async refund(paymentId: string, reason: string, actorEmail: string): Promise<Payment> {
+  async refund(
+    paymentId: string,
+    reason: string,
+    actorEmail: string,
+    refundAccount?: string,
+  ): Promise<Payment> {
     const payment = await this.findByIdOrFail(paymentId);
     if (payment.status !== PaymentStatus.CONFIRMED) {
       throw new BadRequestException('입금 확인이 완료된 결제만 환불 처리할 수 있습니다.');
     }
 
     const strategy = this.resolveStrategy(payment.method);
-    const refunded = await strategy.refund(payment, reason);
+    const refunded = await strategy.refund(payment, reason, refundAccount);
     await this.auditLogService.record('payment.refund', actorEmail, paymentId, {
       reason,
       amount: Number(payment.amount),
+      refundAccount: refundAccount ?? null,
     });
 
     // 아직 발송 전인 주문이 환불되면, 그대로 두면 매출/재고가 계속 잘못된 채로 남으므로
