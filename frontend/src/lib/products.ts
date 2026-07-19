@@ -57,6 +57,16 @@ export async function getProducts(options: GetProductsOptions = {}): Promise<Pag
   return response.json();
 }
 
+export async function getCategories(): Promise<string[]> {
+  const response = await fetch(`${SERVER_API_BASE_URL}/api/products/categories`, {
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    return [];
+  }
+  return response.json();
+}
+
 export async function getProduct(id: string): Promise<Product | null> {
   const response = await fetch(`${SERVER_API_BASE_URL}/api/products/${id}`, {
     cache: 'no-store',

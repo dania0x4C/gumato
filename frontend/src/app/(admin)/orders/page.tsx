@@ -15,6 +15,7 @@ interface AdminOrderItem {
 
 interface AdminOrder {
   id: string;
+  orderNumber: string;
   status: string;
   totalAmount: number;
   recipientName: string;
@@ -80,6 +81,7 @@ export default function AdminOrdersPage(): JSX.Element {
   const [payments, setPayments] = useState<AdminPayment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('paymentConfirmed');
   const [page, setPage] = useState(1);
 
@@ -162,8 +164,21 @@ export default function AdminOrdersPage(): JSX.Element {
   };
 
   const filteredOrders = useMemo(() => {
-    const filtered =
+    const byStatus =
       statusFilter === 'ALL' ? orders : orders.filter((order) => order.status === statusFilter);
+
+    const keyword = search.trim().toLowerCase();
+    const filtered = !keyword
+      ? byStatus
+      : byStatus.filter((order) => {
+          const depositorName = payments.find((p) => p.orderId === order.id)?.depositorName ?? '';
+          return (
+            order.orderNumber.toLowerCase().includes(keyword) ||
+            order.recipientName.toLowerCase().includes(keyword) ||
+            order.recipientPhone.replace(/-/g, '').includes(keyword.replace(/-/g, '')) ||
+            depositorName.toLowerCase().includes(keyword)
+          );
+        });
 
     const withPaymentTime = (order: AdminOrder): number => {
       const confirmedAt = payments.find((p) => p.orderId === order.id)?.confirmedAt;
@@ -189,12 +204,12 @@ export default function AdminOrdersPage(): JSX.Element {
         }
       }
     });
-  }, [orders, payments, statusFilter, sortBy]);
+  }, [orders, payments, statusFilter, sortBy, search]);
 
-  // 필터/정렬 조건이 바뀌면 이전 페이지 번호가 새 목록 범위를 벗어날 수 있어 1페이지로 되돌립니다.
+  // 필터/정렬/검색 조건이 바뀌면 이전 페이지 번호가 새 목록 범위를 벗어날 수 있어 1페이지로 되돌립니다.
   useEffect(() => {
     setPage(1);
-  }, [statusFilter, sortBy]);
+  }, [statusFilter, sortBy, search]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
   const pagedOrders = useMemo(
@@ -247,6 +262,13 @@ export default function AdminOrdersPage(): JSX.Element {
       </p>
 
       <div className="mb-4 flex flex-wrap gap-4 text-sm">
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="주문번호·받는분·연락처·입금자명으로 검색"
+          className="w-64 rounded border border-gray-300 px-3 py-2"
+        />
         <label className="flex items-center gap-2">
           <span className="text-gray-600">상태</span>
           <select

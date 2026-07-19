@@ -29,6 +29,12 @@ export class ProductController {
     };
   }
 
+  // :id 라우트보다 먼저 선언해야 합니다. 그렇지 않으면 "categories"가 상품 id로 잘못 매칭됩니다.
+  @Get('categories')
+  async findCategories(): Promise<string[]> {
+    return this.productService.findActiveCategories();
+  }
+
   @Get(':id')
   async findOne(@Param('id') id: string): Promise<ProductResponseDto> {
     const product = await this.productService.findActiveByIdOrFail(id);

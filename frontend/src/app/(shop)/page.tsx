@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { getProducts } from '@/lib/products';
+import { getProducts, getCategories } from '@/lib/products';
 import { ProductCard } from '@/components/product-card';
 
 export const metadata: Metadata = {
@@ -12,18 +12,30 @@ const PAGE_SIZE = 12;
 export default async function ShopHomePage({
   searchParams,
 }: {
-  searchParams: { page?: string; search?: string };
+  searchParams: { page?: string; search?: string; category?: string };
 }): Promise<JSX.Element> {
   const page = Math.max(1, Number(searchParams.page ?? 1) || 1);
   const search = searchParams.search ?? '';
+  const category = searchParams.category ?? '';
 
-  const { items, totalPages } = await getProducts({ page, limit: PAGE_SIZE, search });
+  const [{ items, totalPages }, categories] = await Promise.all([
+    getProducts({ page, limit: PAGE_SIZE, search, category: category || undefined }),
+    getCategories(),
+  ]);
 
   const buildPageHref = (targetPage: number): string => {
     const params = new URLSearchParams();
     if (search) params.set('search', search);
+    if (category) params.set('category', category);
     params.set('page', String(targetPage));
     return `/?${params.toString()}`;
+  };
+
+  const buildCategoryHref = (targetCategory: string): string => {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (targetCategory) params.set('category', targetCategory);
+    return params.toString() ? `/?${params.toString()}` : '/';
   };
 
   return (
@@ -33,7 +45,8 @@ export default async function ShopHomePage({
         <p className="mt-1 text-sm text-gray-500">산지에서 바로 보내는 신선한 농산물</p>
       </section>
 
-      <form action="/" method="GET" className="mb-8 flex gap-2">
+      <form action="/" method="GET" className="mb-4 flex gap-2">
+        {category && <input type="hidden" name="category" value={category} />}
         <input
           type="text"
           name="search"
@@ -48,6 +61,32 @@ export default async function ShopHomePage({
           검색
         </button>
       </form>
+
+      {categories.length > 0 && (
+        <nav className="mb-8 flex flex-wrap gap-2">
+          <Link
+            href={buildCategoryHref('')}
+            className={`rounded-full px-4 py-1.5 text-sm ${
+              category === '' ? 'bg-brand-600 text-white' : 'border border-gray-300 text-gray-600'
+            }`}
+          >
+            전체
+          </Link>
+          {categories.map((item) => (
+            <Link
+              key={item}
+              href={buildCategoryHref(item)}
+              className={`rounded-full px-4 py-1.5 text-sm ${
+                category === item
+                  ? 'bg-brand-600 text-white'
+                  : 'border border-gray-300 text-gray-600'
+              }`}
+            >
+              {item}
+            </Link>
+          ))}
+        </nav>
+      )}
 
       <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
         {items.map((product) => (

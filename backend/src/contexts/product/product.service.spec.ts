@@ -170,6 +170,23 @@ describe('ProductService.findAllActive', () => {
     expect(result.items).toBe(products);
     expect(result.total).toBe(2);
   });
+
+  it('findActiveCategories는 판매중인 상품의 중복 없는 카테고리 목록을 반환한다', async () => {
+    const qb = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([{ category: '과일' }, { category: '채소' }]),
+    };
+    productRepository.createQueryBuilder.mockReturnValue(
+      qb as unknown as ReturnType<Repository<Product>['createQueryBuilder']>,
+    );
+
+    const result = await service.findActiveCategories();
+
+    expect(qb.where).toHaveBeenCalledWith('product.isActive = :isActive', { isActive: true });
+    expect(result).toEqual(['과일', '채소']);
+  });
 });
 
 describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {

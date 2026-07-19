@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { apiClient } from '@/lib/api-client';
 import DashboardPage from './page';
 
@@ -26,8 +26,8 @@ describe('DashboardPage', () => {
         return Promise.resolve({
           data: {
             items: [
-              { id: 'p1', stock: 2 },
-              { id: 'p2', stock: 20 },
+              { id: 'p1', name: '당근', stock: 2, lowStock: true },
+              { id: 'p2', name: '양파', stock: 20, lowStock: false },
             ],
             total: 37,
           },
@@ -51,8 +51,19 @@ describe('DashboardPage', () => {
     // "등록 상품" 카드는 조회된 페이지의 개수(items.length)가 아니라 전체 개수(total)를 써야 합니다.
     await waitFor(() => expect(screen.getByText('37개')).toBeInTheDocument());
 
-    // "재고 부족" 카드는 조회된 상품 중 임계치(5) 이하인 것만 셉니다. (p1: 재고 2 -> 부족, p2: 재고 20 -> 정상)
+    // "재고 부족" 카드는 서버가 계산해 내려주는 lowStock 값만 셉니다. (p1: lowStock=true, p2: false)
     expect(screen.getByText('1개')).toBeInTheDocument();
+  });
+
+  it('재고 부족 카드를 펼치면 어떤 상품인지 이름과 남은 재고를 보여준다', async () => {
+    render(<DashboardPage />);
+    await waitFor(() => expect(screen.getByText('1개')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('재고 부족'));
+
+    expect(await screen.findByText('당근')).toBeInTheDocument();
+    expect(screen.getByText('남은 재고 2개')).toBeInTheDocument();
+    expect(screen.queryByText('양파')).not.toBeInTheDocument();
   });
 
   it('전체 주문 카드는 주문 배열의 길이를 표시한다', async () => {

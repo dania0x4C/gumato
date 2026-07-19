@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { useAuthStore } from '@/store/auth-store';
+import { Pagination } from '@/components/pagination';
 
 interface AdminUser {
   id: string;
@@ -13,16 +14,38 @@ interface AdminUser {
   createdAt: string;
 }
 
+const PAGE_SIZE = 20;
+
 export default function AdminUsersPage(): JSX.Element {
   const currentUser = useAuthStore((state) => state.user);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   const loadUsers = (): void => {
     apiClient.get<AdminUser[]>('/api/admin/users').then((response) => setUsers(response.data));
   };
 
   useEffect(loadUsers, []);
+
+  const filteredUsers = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    if (!keyword) {
+      return users;
+    }
+    return users.filter(
+      (user) =>
+        user.email.toLowerCase().includes(keyword) || user.name.toLowerCase().includes(keyword),
+    );
+  }, [users, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+  const pagedUsers = filteredUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const handleRoleChange = async (
     id: string,
@@ -63,6 +86,13 @@ export default function AdminUsersPage(): JSX.Element {
         이메일을 확인하고 원하는 계정에 관리자 권한을 부여하거나 회수할 수 있습니다.
       </p>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      <input
+        type="search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="이름 또는 이메일로 검색"
+        className="mb-4 w-64 rounded border border-gray-300 px-3 py-2 text-sm"
+      />
       <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead>
@@ -74,7 +104,7 @@ export default function AdminUsersPage(): JSX.Element {
           </tr>
         </thead>
         <tbody>
-          {users.map((user) => {
+          {pagedUsers.map((user) => {
             const isSelf = user.id === currentUser?.id;
             return (
               <tr key={user.id} className="border-b border-gray-100">
@@ -115,16 +145,17 @@ export default function AdminUsersPage(): JSX.Element {
               </tr>
             );
           })}
-          {users.length === 0 && (
+          {pagedUsers.length === 0 && (
             <tr>
               <td colSpan={4} className="py-4 text-sm text-gray-500">
-                가입된 사용자가 없습니다.
+                {search ? '검색 결과가 없습니다.' : '가입된 사용자가 없습니다.'}
               </td>
             </tr>
           )}
         </tbody>
       </table>
       </div>
+      <Pagination page={page} totalPages={totalPages} onChange={setPage} />
     </div>
   );
 }

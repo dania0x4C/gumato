@@ -108,6 +108,18 @@ export class ProductService {
     return product;
   }
 
+  // 홈 화면 카테고리 탐색 탭에 씁니다. 카테고리는 관리자가 상품 등록 시 자유 입력하는
+  // 값이라 고정 목록이 없어, 판매중인 상품에 실제로 쓰이는 값만 동적으로 보여줍니다.
+  async findActiveCategories(): Promise<string[]> {
+    const rows = await this.productRepository
+      .createQueryBuilder('product')
+      .select('DISTINCT product.category', 'category')
+      .where('product.isActive = :isActive', { isActive: true })
+      .orderBy('product.category', 'ASC')
+      .getRawMany<{ category: string }>();
+    return rows.map((row) => row.category);
+  }
+
   async create(dto: CreateProductDto, actorEmail: string): Promise<Product> {
     const { linkFromProductId, ...createFields } = dto;
     // "동일 상품(예: 예전에 등록했던 같은 품목)"을 지정하면, 그 상품이 속한 그룹(이미

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 
 interface AdminOrder {
@@ -11,7 +12,9 @@ interface AdminOrder {
 
 interface AdminProduct {
   id: string;
+  name: string;
   stock: number;
+  lowStock: boolean;
 }
 
 interface PaginatedProducts {
@@ -71,8 +74,6 @@ interface ProductGroupDetail {
 
 type Granularity = 'day' | 'month' | 'year';
 type ExpandedCard = 'orders' | 'revenue' | 'products' | 'lowStock' | null;
-
-const LOW_STOCK_THRESHOLD = 5;
 const GRANULARITY_LABELS: Record<Granularity, string> = { day: '일별', month: '월별', year: '연도별' };
 
 export default function DashboardPage(): JSX.Element {
@@ -162,7 +163,10 @@ export default function DashboardPage(): JSX.Element {
       .then((response) => setGroupDetail(response.data));
   }, [selectedGroupKey, granularity]);
 
-  const lowStockCount = products.filter((product) => product.stock <= LOW_STOCK_THRESHOLD).length;
+  // 하드코딩된 임계치 대신, 서버가 실제 설정값(LOW_STOCK_THRESHOLD 환경변수)으로 계산해
+  // 내려주는 lowStock 값을 그대로 씁니다. 관리자가 임계치를 바꿔도 화면이 어긋나지 않습니다.
+  const lowStockProducts = products.filter((product) => product.lowStock);
+  const lowStockCount = lowStockProducts.length;
 
   const handleToggle = (card: ExpandedCard): void => {
     setExpandedCard((current) => (current === card ? null : card));
@@ -218,10 +222,25 @@ export default function DashboardPage(): JSX.Element {
       )}
 
       {expandedCard === 'lowStock' && (
-        <DetailPanel title={`재고 ${LOW_STOCK_THRESHOLD}개 이하 상품`}>
-          <p className="text-sm text-gray-500">
-            상품/재고 관리 페이지에서 이름으로 검색해 재고를 바로 조정할 수 있습니다.
-          </p>
+        <DetailPanel title="재고 부족 상품">
+          {lowStockProducts.length === 0 ? (
+            <p className="text-sm text-gray-500">재고가 부족한 상품이 없습니다.</p>
+          ) : (
+            <ul className="flex flex-col gap-1 text-sm">
+              {lowStockProducts.map((product) => (
+                <li
+                  key={product.id}
+                  className="flex justify-between border-b border-gray-100 py-1"
+                >
+                  <span>{product.name}</span>
+                  <span className="text-gray-500">남은 재고 {product.stock}개</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link href="/inventory" className="mt-3 inline-block text-xs text-brand-700 underline">
+            상품/재고 관리 페이지에서 조정하기
+          </Link>
         </DetailPanel>
       )}
 

@@ -36,6 +36,7 @@ import {
   StorageService,
   UploadUrlResult,
 } from '../../core/storage/storage.interface';
+import { ConfigService } from '@nestjs/config';
 
 @Controller('api/admin/products')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -44,7 +45,12 @@ export class ProductAdminController {
   constructor(
     private readonly productService: ProductService,
     @Inject(STORAGE_SERVICE) private readonly storageService: StorageService,
+    private readonly configService: ConfigService,
   ) {}
+
+  private getLowStockThreshold(): number {
+    return this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+  }
 
   @Post('uploads/presign')
   async createUploadUrl(@Body() dto: CreateUploadUrlDto): Promise<UploadUrlResult> {
@@ -56,8 +62,9 @@ export class ProductAdminController {
     const { items, total } = await this.productService.findAllForAdmin(query);
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
+    const lowStockThreshold = this.getLowStockThreshold();
     return {
-      items: items.map(toAdminProductResponseDto),
+      items: items.map((item) => toAdminProductResponseDto(item, lowStockThreshold)),
       total,
       page,
       limit,
@@ -71,7 +78,7 @@ export class ProductAdminController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<AdminProductResponseDto> {
     const product = await this.productService.create(dto, currentUser.email);
-    return toAdminProductResponseDto(product);
+    return toAdminProductResponseDto(product, this.getLowStockThreshold());
   }
 
   @Patch(':id')
@@ -81,7 +88,7 @@ export class ProductAdminController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<AdminProductResponseDto> {
     const product = await this.productService.update(id, dto, currentUser.email);
-    return toAdminProductResponseDto(product);
+    return toAdminProductResponseDto(product, this.getLowStockThreshold());
   }
 
   @Patch(':id/deactivate')
