@@ -9,7 +9,7 @@ describe('ReviewService', () => {
   const dto = { productId: 'product-1', rating: 5, content: '아주 좋아요' };
 
   let reviewRepository: jest.Mocked<
-    Pick<Repository<Review>, 'find' | 'findOne' | 'create' | 'save' | 'delete'>
+    Pick<Repository<Review>, 'find' | 'findOne' | 'create' | 'save' | 'delete' | 'findAndCount'>
   >;
   let orderItemRepository: jest.Mocked<Pick<Repository<OrderItem>, 'createQueryBuilder'>>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
@@ -34,6 +34,7 @@ describe('ReviewService', () => {
       create: jest.fn().mockImplementation((value) => value),
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'review-1', ...value })),
       delete: jest.fn(),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
     };
     orderItemRepository = {
       createQueryBuilder: jest.fn().mockReturnValue(queryBuilderMock),
@@ -130,6 +131,25 @@ describe('ReviewService', () => {
         'admin@example.com',
         'review-1',
       );
+    });
+  });
+
+  describe('findAllForAdmin', () => {
+    it('최신순으로 페이지네이션해서 조회한다', async () => {
+      const reviews = [{ id: 'review-1' }, { id: 'review-2' }] as Review[];
+      reviewRepository.findAndCount.mockResolvedValue([reviews, 2]);
+
+      const result = await service.findAllForAdmin({ page: 2, limit: 10 });
+
+      expect(reviewRepository.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          order: { createdAt: 'DESC' },
+          skip: 10,
+          take: 10,
+        }),
+      );
+      expect(result.items).toBe(reviews);
+      expect(result.total).toBe(2);
     });
   });
 

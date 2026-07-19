@@ -13,7 +13,13 @@ import { OrderStatus } from '../order/domain/order-status.enum';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { ProductReviewsResponseDto } from './dto/product-reviews-response.dto';
 import { toReviewResponseDto } from './dto/review-response.dto';
+import { AdminReviewQueryDto } from './dto/admin-review-query.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
+
+export interface PaginatedReviews {
+  items: Review[];
+  total: number;
+}
 
 @Injectable()
 export class ReviewService {
@@ -40,6 +46,18 @@ export class ReviewService {
       averageRating: Math.round(averageRating * 10) / 10,
       totalCount,
     };
+  }
+
+  // 관리자가 허위/악성 리뷰를 찾아 삭제할 수 있으려면 목록 조회 자체가 있어야 하는데,
+  // 지금까지는 삭제(DELETE) API만 있고 그 대상을 찾을 방법이 없었습니다. 최신순으로
+  // 전체 리뷰를 보여줍니다(신고 대응은 최근 작성분이 가장 우선순위가 높음).
+  async findAllForAdmin(query: AdminReviewQueryDto): Promise<PaginatedReviews> {
+    const [items, total] = await this.reviewRepository.findAndCount({
+      order: { createdAt: 'DESC' },
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+    });
+    return { items, total };
   }
 
   async create(userId: string, dto: CreateReviewDto): Promise<Review> {

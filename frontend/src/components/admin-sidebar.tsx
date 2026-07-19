@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { href: '/inventory', label: '상품/재고' },
   { href: '/orders', label: '주문/입금 확인' },
   { href: '/coupons', label: '쿠폰 관리' },
+  { href: '/reviews', label: '리뷰 관리' },
   { href: '/users', label: '관리자 관리' },
 ];
 
