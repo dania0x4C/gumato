@@ -28,6 +28,7 @@ import { AnalyticsModule } from './contexts/analytics/analytics.module';
 import { CouponModule } from './contexts/coupon/coupon.module';
 import { WishlistModule } from './contexts/wishlist/wishlist.module';
 import { SettingsModule } from './contexts/settings/settings.module';
+import { InquiryModule } from './contexts/inquiry/inquiry.module';
 import { HealthController } from './core/health/health.controller';
 import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-throttler.guard';
 
@@ -100,6 +101,7 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
     CouponModule,
     WishlistModule,
     SettingsModule,
+    InquiryModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: RedisResilientThrottlerGuard }],
