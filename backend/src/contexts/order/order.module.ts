@@ -16,6 +16,7 @@ import { EmailModule } from '../../core/email/email.module';
 import { ProductModule } from '../product/product.module';
 import { CouponModule } from '../coupon/coupon.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
+import { SettingsModule } from '../settings/settings.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
     ProductModule,
     CouponModule,
     AuditLogModule,
+    SettingsModule,
   ],
   controllers: [OrderController, OrderAdminController, GuestOrderController],
   providers: [OrderService, OrderExpirationTask],

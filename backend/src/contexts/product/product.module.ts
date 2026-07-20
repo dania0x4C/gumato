@@ -17,6 +17,7 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
 import { EmailModule } from '../../core/email/email.module';
 import { NotificationModule } from '../../core/notification/notification.module';
 import { ReviewModule } from '../review/review.module';
+import { SettingsModule } from '../settings/settings.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { ReviewModule } from '../review/review.module';
     EmailModule,
     NotificationModule,
     ReviewModule,
+    SettingsModule,
   ],
   controllers: [
     ProductController,
