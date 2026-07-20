@@ -15,13 +15,17 @@ const storageOrigin = process.env.NEXT_PUBLIC_STORAGE_ORIGIN ?? '';
 const contentSecurityPolicy = [
   "default-src 'self'",
   // Next.js가 하이드레이션에 인라인 스크립트를 쓰기 때문에 'unsafe-inline'이 필요합니다.
-  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com",
+  // 다음(카카오) 우편번호 서비스는 별도 API 키 없이 쓰는 대신, 이 스크립트 도메인을
+  // 직접 허용해야 합니다 — 없으면 API 키 문제가 아니라 CSP가 스크립트 로드 자체를
+  // 막아 주소검색 버튼을 눌러도 아무 반응이 없습니다.
+  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://t1.daumcdn.net",
   "style-src 'self' 'unsafe-inline'",
   // 상품 이미지가 S3/R2/Oracle Object Storage 등 배포 환경마다 다른 도메인일 수 있어 https 전체를 허용합니다.
   "img-src 'self' data: https:",
   "font-src 'self' data:",
   `connect-src 'self' ${apiBaseUrl} ${storageOrigin} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io`,
-  "frame-src https://js.tosspayments.com https://*.tosspayments.com",
+  // 다음 우편번호 서비스는 팝업 레이어를 iframe으로 띄우므로 frame-src에도 필요합니다.
+  "frame-src https://js.tosspayments.com https://*.tosspayments.com https://postcode.map.daum.net",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'self'",
