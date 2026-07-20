@@ -1,9 +1,16 @@
-import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { AdminCancelOrderDto } from './dto/admin-cancel-order.dto';
 import { RegisterShipmentDto } from './dto/register-shipment.dto';
 import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
+import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
+import { AdminOrderExportQueryDto } from './dto/admin-order-export-query.dto';
+import { PaginatedOrdersResponseDto } from './dto/paginated-orders-response.dto';
+import {
+  AdminOrderExportResponseDto,
+  toAdminOrderExportResponseDto,
+} from './dto/admin-order-export-response.dto';
 import {
   OrderHistoryResponseDto,
   toOrderHistoryResponseDto,
@@ -22,9 +29,28 @@ export class OrderAdminController {
   constructor(private readonly orderService: OrderService) {}
 
   @Get()
-  async findAll(): Promise<OrderResponseDto[]> {
-    const orders = await this.orderService.findAllForAdmin();
-    return orders.map(toOrderResponseDto);
+  async findAll(@Query() query: AdminOrderQueryDto): Promise<PaginatedOrdersResponseDto> {
+    const { items, total } = await this.orderService.findAllForAdmin(query);
+    return {
+      items: items.map(toOrderResponseDto),
+      total,
+      page: query.page,
+      limit: query.limit,
+      totalPages: Math.max(1, Math.ceil(total / query.limit)),
+    };
+  }
+
+  // :id 라우트보다 먼저 선언해야 합니다. 그렇지 않으면 "export"가 주문 id로 잘못 매칭됩니다.
+  @Get('export')
+  async export(@Query() query: AdminOrderExportQueryDto): Promise<AdminOrderExportResponseDto[]> {
+    const rows = await this.orderService.findAllForAdminExport(
+      query.search,
+      query.status,
+      query.sortBy,
+    );
+    return rows.map((row) =>
+      toAdminOrderExportResponseDto(row.order, row.depositorName, row.paymentConfirmedAt),
+    );
   }
 
   @Get(':id')

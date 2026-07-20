@@ -6,6 +6,8 @@ import { Order } from './domain/order.entity';
 import { OrderItem } from './domain/order-item.entity';
 import { OrderStatus } from './domain/order-status.enum';
 import { OrderStatusHistory } from './domain/order-status-history.entity';
+import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
+import { AdminOrderSortBy } from './dto/admin-order-sort-by.enum';
 import { ProductOption } from '../product/domain/product-option.entity';
 import { StockMovementService } from '../product/stock-movement.service';
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
@@ -28,7 +30,9 @@ describe('OrderService', () => {
       ...overrides,
     }) as unknown as Order;
 
-  let orderRepository: jest.Mocked<Pick<Repository<Order>, 'findOne' | 'find' | 'update'>>;
+  let orderRepository: jest.Mocked<
+    Pick<Repository<Order>, 'findOne' | 'find' | 'update' | 'createQueryBuilder'>
+  >;
   let dataSource: { transaction: jest.Mock };
   let managerMock: jest.Mocked<
     Pick<EntityManager, 'save' | 'create' | 'find' | 'createQueryBuilder'>
@@ -76,8 +80,9 @@ describe('OrderService', () => {
     };
     orderRepository = {
       findOne: jest.fn(),
-      find: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({ affected: 0 }),
+      createQueryBuilder: jest.fn(),
     };
     configService = { get: jest.fn().mockReturnValue(24) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
@@ -848,6 +853,185 @@ describe('OrderService', () => {
       expect(count).toBe(0);
       expect(notificationService.send).not.toHaveBeenCalled();
       expect(orderRepository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findAllForAdmin', () => {
+    type AdminOrderQueryBuilderMock = {
+      leftJoin: jest.Mock;
+      andWhere: jest.Mock;
+      orderBy: jest.Mock;
+      addOrderBy: jest.Mock;
+      select: jest.Mock;
+      addSelect: jest.Mock;
+      offset: jest.Mock;
+      limit: jest.Mock;
+      getCount: jest.Mock;
+      getRawMany: jest.Mock;
+    };
+
+    const buildQueryBuilderMock = (
+      count = 0,
+      rawRows: Array<Record<string, unknown>> = [],
+    ): AdminOrderQueryBuilderMock => {
+      const qb = {} as AdminOrderQueryBuilderMock;
+      qb.leftJoin = jest.fn().mockReturnValue(qb);
+      qb.andWhere = jest.fn().mockReturnValue(qb);
+      qb.orderBy = jest.fn().mockReturnValue(qb);
+      qb.addOrderBy = jest.fn().mockReturnValue(qb);
+      qb.select = jest.fn().mockReturnValue(qb);
+      qb.addSelect = jest.fn().mockReturnValue(qb);
+      qb.offset = jest.fn().mockReturnValue(qb);
+      qb.limit = jest.fn().mockReturnValue(qb);
+      qb.getCount = jest.fn().mockResolvedValue(count);
+      qb.getRawMany = jest.fn().mockResolvedValue(rawRows);
+      return qb;
+    };
+
+    const buildQuery = (overrides: Partial<AdminOrderQueryDto> = {}): AdminOrderQueryDto =>
+      Object.assign(new AdminOrderQueryDto(), { page: 1, limit: 20, ...overrides });
+
+    it('조건에 맞는 주문이 없으면 목록 조회 없이 빈 배열을 반환한다', async () => {
+      const qb = buildQueryBuilderMock(0);
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+
+      const result = await service.findAllForAdmin(buildQuery());
+
+      expect(result).toEqual({ items: [], total: 0 });
+      expect(qb.getRawMany).not.toHaveBeenCalled();
+    });
+
+    it('id를 먼저 페이지네이션 조회한 뒤 find()로 eager 관계를 채우고 정렬 순서대로 재배열한다', async () => {
+      const qb = buildQueryBuilderMock(2, [{ id: 'order-2' }, { id: 'order-1' }]);
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+      orderRepository.find.mockResolvedValue([
+        { id: 'order-1' } as Order,
+        { id: 'order-2' } as Order,
+      ]);
+
+      const result = await service.findAllForAdmin(buildQuery({ page: 2, limit: 10 }));
+
+      // skip()/take()는 join이 있으면 조용히 무시되고 LIMIT/OFFSET 자체가 생략되므로,
+      // offset()/limit()으로 명시적인 LIMIT/OFFSET을 강제해야 합니다.
+      expect(qb.offset).toHaveBeenCalledWith(10);
+      expect(qb.limit).toHaveBeenCalledWith(10);
+      expect(result.total).toBe(2);
+      expect(result.items.map((order) => order.id)).toEqual(['order-2', 'order-1']);
+    });
+
+    it('상태 필터를 지정하면 andWhere로 걸린다', async () => {
+      const qb = buildQueryBuilderMock(0);
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+
+      await service.findAllForAdmin(buildQuery({ status: OrderStatus.PAID }));
+
+      expect(qb.andWhere).toHaveBeenCalledWith('order.status = :status', {
+        status: OrderStatus.PAID,
+      });
+    });
+
+    it('검색어를 지정하면 연락처는 하이픈을 제거하고 비교한다', async () => {
+      const qb = buildQueryBuilderMock(0);
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+
+      await service.findAllForAdmin(buildQuery({ search: '010-1234-5678' }));
+
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining("REPLACE(order.recipientPhone, '-', '')"),
+        {
+          keyword: '%010-1234-5678%',
+          phoneKeyword: '%01012345678%',
+        },
+      );
+    });
+
+    it('정렬을 지정하지 않으면 결제확인순(미확인 건은 맨 뒤)으로 정렬한다', async () => {
+      const qb = buildQueryBuilderMock(0);
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+
+      await service.findAllForAdmin(buildQuery());
+
+      expect(qb.orderBy).toHaveBeenCalledWith('payment.confirmedAt IS NULL', 'ASC');
+      expect(qb.addOrderBy).toHaveBeenCalledWith('payment.confirmedAt', 'ASC');
+      expect(qb.addOrderBy).toHaveBeenCalledWith('order.createdAt', 'ASC');
+    });
+
+    it('금액 높은순을 지정하면 totalAmount DESC로 정렬한다', async () => {
+      const qb = buildQueryBuilderMock(0);
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+
+      await service.findAllForAdmin(buildQuery({ sortBy: AdminOrderSortBy.AMOUNT_DESC }));
+
+      expect(qb.orderBy).toHaveBeenCalledWith('order.totalAmount', 'DESC');
+    });
+  });
+
+  describe('findAllForAdminExport', () => {
+    it('주문에 결제 정보(입금자명/결제확인일시)를 함께 묶어서 반환한다', async () => {
+      const confirmedAt = new Date('2026-01-01T00:00:00.000Z');
+      const qb = {
+        leftJoin: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        getRawMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'order-1', depositorName: '홍길동', paymentConfirmedAt: confirmedAt },
+          ]),
+      };
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+      orderRepository.find.mockResolvedValue([{ id: 'order-1' } as Order]);
+
+      const result = await service.findAllForAdminExport(undefined, undefined, undefined);
+
+      expect(result).toEqual([
+        {
+          order: { id: 'order-1' },
+          depositorName: '홍길동',
+          paymentConfirmedAt: confirmedAt,
+        },
+      ]);
+    });
+
+    it('id에 대응하는 주문을 찾지 못하면(경합 등으로 그 사이 삭제) 결과에서 제외한다', async () => {
+      const qb = {
+        leftJoin: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        getRawMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'missing-order', depositorName: null, paymentConfirmedAt: null },
+          ]),
+      };
+      orderRepository.createQueryBuilder.mockReturnValue(
+        qb as unknown as ReturnType<Repository<Order>['createQueryBuilder']>,
+      );
+      orderRepository.find.mockResolvedValue([]);
+
+      const result = await service.findAllForAdminExport(undefined, undefined, undefined);
+
+      expect(result).toEqual([]);
     });
   });
 });

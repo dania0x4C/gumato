@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
 import { PaymentMethod } from '../domain/payment-method.enum';
 import { PaymentStatus } from '../domain/payment-status.enum';
@@ -180,8 +180,16 @@ export class PaymentService {
     return payment;
   }
 
-  async findAllForAdmin(): Promise<Payment[]> {
-    return this.paymentRepository.find({ order: { createdAt: 'DESC' } });
+  // 주문 목록 화면이 페이지네이션된 이후로는 화면에 보이는 주문들의 결제 정보만
+  // 필요하므로, orderIds가 비어있으면 예전처럼 전체를 다 조회하지 않고 빈 배열을 반환합니다.
+  async findAllForAdmin(orderIds: string[]): Promise<Payment[]> {
+    if (orderIds.length === 0) {
+      return [];
+    }
+    return this.paymentRepository.find({
+      where: { order: { id: In(orderIds) } },
+      order: { createdAt: 'DESC' },
+    });
   }
 
   private resolveStrategy(method: PaymentMethod): PaymentStrategy {

@@ -32,7 +32,7 @@ describe('PaymentService', () => {
       ...overrides,
     }) as Payment;
 
-  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne' | 'update'>>;
+  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne' | 'update' | 'find'>>;
   let orderService: jest.Mocked<
     Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest' | 'cancelOrderAsAdmin'>
   >;
@@ -45,6 +45,7 @@ describe('PaymentService', () => {
     paymentRepository = {
       findOne: jest.fn(),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
+      find: jest.fn().mockResolvedValue([]),
     };
     orderService = {
       findByIdForUser: jest.fn(),
@@ -405,5 +406,27 @@ describe('PaymentService', () => {
         expect(orderService.cancelOrderAsAdmin).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('findAllForAdmin', () => {
+    it('orderIds가 비어있으면 조회 없이 빈 배열을 반환한다', async () => {
+      const result = await service.findAllForAdmin([]);
+
+      expect(result).toEqual([]);
+      expect(paymentRepository.find).not.toHaveBeenCalled();
+    });
+
+    it('orderIds를 지정하면 해당 주문들의 결제만 조회한다', async () => {
+      const payments = [buildPayment()];
+      paymentRepository.find.mockResolvedValue(payments);
+
+      const result = await service.findAllForAdmin(['order-1', 'order-2']);
+
+      expect(paymentRepository.find).toHaveBeenCalledWith({
+        where: { order: { id: expect.anything() } },
+        order: { createdAt: 'DESC' },
+      });
+      expect(result).toBe(payments);
+    });
   });
 });

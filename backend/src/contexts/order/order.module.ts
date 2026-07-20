@@ -5,6 +5,7 @@ import { OrderItem } from './domain/order-item.entity';
 import { OrderStatusHistory } from './domain/order-status-history.entity';
 import { Product } from '../product/domain/product.entity';
 import { ProductOption } from '../product/domain/product-option.entity';
+import { Payment } from '../payment/domain/payment.entity';
 import { OrderService } from './order.service';
 import { OrderController } from './order.controller';
 import { OrderAdminController } from './order-admin.controller';
@@ -17,7 +18,14 @@ import { CouponModule } from '../coupon/coupon.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Order, OrderItem, OrderStatusHistory, Product, ProductOption]),
+    TypeOrmModule.forFeature([
+      Order,
+      OrderItem,
+      OrderStatusHistory,
+      Product,
+      ProductOption,
+      Payment,
+    ]),
     NotificationModule,
     EmailModule,
     ProductModule,

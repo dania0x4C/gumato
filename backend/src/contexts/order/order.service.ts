@@ -1,7 +1,16 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Between, DataSource, EntityManager, In, IsNull, LessThan, Repository } from 'typeorm';
+import {
+  Between,
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  LessThan,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { Order } from './domain/order.entity';
 import { OrderItem } from './domain/order-item.entity';
 import { OrderStatus } from './domain/order-status.enum';
@@ -13,8 +22,11 @@ import { ProductOption } from '../product/domain/product-option.entity';
 import { RecordStockMovementInput, StockMovementService } from '../product/stock-movement.service';
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
 import { RestockSubscriptionService } from '../product/restock-subscription.service';
+import { Payment } from '../payment/domain/payment.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
+import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
+import { AdminOrderSortBy } from './dto/admin-order-sort-by.enum';
 import {
   NOTIFICATION_SERVICE,
   NotificationService,
@@ -284,8 +296,120 @@ export class OrderService {
     return order;
   }
 
-  async findAllForAdmin(): Promise<Order[]> {
-    return this.orderRepository.find({ order: { createdAt: 'DESC' } });
+  async findAllForAdmin(query: AdminOrderQueryDto): Promise<{ items: Order[]; total: number }> {
+    const qb = this.buildAdminOrderFilterQuery(query.search, query.status, query.sortBy);
+    const total = await qb.getCount();
+    if (total === 0) {
+      return { items: [], total: 0 };
+    }
+
+    // skip()/take()는 join이 있으면(joinAttributes.length > 0) 조용히 무시되고 LIMIT/OFFSET
+    // 자체가 생략됩니다(TypeORM이 join 시 fan-out을 감안한 특수 처리를 getMany()에서만
+    // 적용하기 때문). getRawMany()로 id만 뽑아내는 여기서는 fan-out 문제가 없으므로
+    // offset()/limit()으로 평범한 LIMIT/OFFSET을 직접 강제합니다.
+    const idRows = await qb
+      .select('order.id', 'id')
+      .offset((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .getRawMany<{ id: string }>();
+
+    const items = await this.hydrateOrdersInOrder(idRows.map((row) => row.id));
+    return { items, total };
+  }
+
+  // 엑셀 내보내기는 화면 페이지네이션과 무관하게 현재 조건에 맞는 주문 전체가 필요하고,
+  // 한 줄에 입금자명/결제확인일시도 함께 표시하므로 결제 정보를 같이 묶어 반환합니다.
+  async findAllForAdminExport(
+    search: string | undefined,
+    status: OrderStatus | undefined,
+    sortBy: AdminOrderSortBy | undefined,
+  ): Promise<
+    Array<{ order: Order; depositorName: string | null; paymentConfirmedAt: Date | null }>
+  > {
+    const qb = this.buildAdminOrderFilterQuery(search, status, sortBy);
+    const rows = await qb
+      .select('order.id', 'id')
+      .addSelect('payment.depositorName', 'depositorName')
+      .addSelect('payment.confirmedAt', 'paymentConfirmedAt')
+      .getRawMany<{ id: string; depositorName: string | null; paymentConfirmedAt: Date | null }>();
+
+    const orders = await this.hydrateOrdersInOrder(rows.map((row) => row.id));
+    const ordersById = new Map(orders.map((order) => [order.id, order]));
+
+    return rows
+      .filter((row) => ordersById.has(row.id))
+      .map((row) => ({
+        order: ordersById.get(row.id) as Order,
+        depositorName: row.depositorName,
+        paymentConfirmedAt: row.paymentConfirmedAt,
+      }));
+  }
+
+  // 검색/상태 필터/정렬을 목록 조회와 엑셀 내보내기가 동일하게 적용해야 화면에 보이는
+  // 것과 내보낸 파일의 내용이 어긋나지 않습니다. 입금자명 검색·결제확인순 정렬 모두
+  // payments 테이블 값이 필요해 LEFT JOIN합니다(결제 전 주문도 걸러지면 안 되므로 INNER 아님).
+  private buildAdminOrderFilterQuery(
+    search: string | undefined,
+    status: OrderStatus | undefined,
+    sortBy: AdminOrderSortBy | undefined,
+  ): SelectQueryBuilder<Order> {
+    const qb = this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoin(Payment, 'payment', 'payment.order_id = order.id');
+
+    if (status) {
+      qb.andWhere('order.status = :status', { status });
+    }
+
+    if (search) {
+      // 연락처는 하이픈 유무를 섞어 저장/검색할 수 있어 양쪽 다 하이픈을 제거하고 비교합니다.
+      qb.andWhere(
+        `(order.orderNumber LIKE :keyword
+          OR order.recipientName LIKE :keyword
+          OR REPLACE(order.recipientPhone, '-', '') LIKE :phoneKeyword
+          OR payment.depositorName LIKE :keyword)`,
+        { keyword: `%${search}%`, phoneKeyword: `%${search.replace(/-/g, '')}%` },
+      );
+    }
+
+    switch (sortBy) {
+      case AdminOrderSortBy.NEWEST:
+        qb.orderBy('order.createdAt', 'DESC');
+        break;
+      case AdminOrderSortBy.OLDEST:
+        qb.orderBy('order.createdAt', 'ASC');
+        break;
+      case AdminOrderSortBy.AMOUNT_DESC:
+        qb.orderBy('order.totalAmount', 'DESC');
+        break;
+      case AdminOrderSortBy.AMOUNT_ASC:
+        qb.orderBy('order.totalAmount', 'ASC');
+        break;
+      case AdminOrderSortBy.PAYMENT_CONFIRMED:
+      default:
+        // 입금 확인된 순서대로 처리하는 게 실제 발송 흐름과 맞아서 기본 정렬로 씁니다.
+        // 아직 미확인(NULL)인 주문은 맨 뒤로 보냅니다.
+        qb.orderBy('payment.confirmedAt IS NULL', 'ASC')
+          .addOrderBy('payment.confirmedAt', 'ASC')
+          .addOrderBy('order.createdAt', 'ASC');
+        break;
+    }
+
+    return qb;
+  }
+
+  // 필터/정렬은 payments와 조인한 쿼리빌더로 계산하지만, 응답에는 items/user 같은 eager
+  // 관계가 채워진 완전한 Order 엔티티가 필요합니다. QueryBuilder는 eager 관계를 자동으로
+  // 로드하지 않고, 1:N인 items를 조인해서 페이지네이션하면 개수가 뒤틀리므로, id만 먼저
+  // 골라낸 뒤 find()로 다시 조회합니다. find()의 In() 조회는 순서를 보장하지 않으므로
+  // 앞서 정렬해둔 id 순서로 재배열합니다.
+  private async hydrateOrdersInOrder(ids: string[]): Promise<Order[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const orders = await this.orderRepository.find({ where: { id: In(ids) } });
+    const byId = new Map(orders.map((order) => [order.id, order]));
+    return ids.map((id) => byId.get(id)).filter((order): order is Order => order !== undefined);
   }
 
   async findByIdOrFail(orderId: string): Promise<Order> {

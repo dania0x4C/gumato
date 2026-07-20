@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
@@ -40,6 +40,21 @@ interface AdminPayment {
   confirmedAt: string | null;
   refundedAt: string | null;
   refundAccount: string | null;
+}
+
+interface PaginatedAdminOrders {
+  items: AdminOrder[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+// 엑셀 내보내기는 화면 페이지네이션과 무관하게 조건에 맞는 주문 전체를 대상으로 하고,
+// 결제 정보(입금자명/결제확인일시)를 한 줄에 함께 표시해야 해서 별도 응답 모양을 씁니다.
+interface AdminOrderExportRow extends AdminOrder {
+  depositorName: string | null;
+  paymentConfirmedAt: string | null;
 }
 
 // PREPARING -> SHIPPED 전이는 송장 등록과 함께 이뤄져야 해서 별도 버튼으로 분리했습니다.
@@ -104,25 +119,74 @@ interface ReasonModalState {
 export default function AdminOrdersPage(): JSX.Element {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [payments, setPayments] = useState<AdminPayment[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('paymentConfirmed');
   const [page, setPage] = useState(1);
+  const [isExporting, setIsExporting] = useState(false);
   const [reasonModal, setReasonModal] = useState<ReasonModalState | null>(null);
   const [reasonText, setReasonText] = useState('');
   const [reasonCategory, setReasonCategory] = useState('');
   const [refundAccountInput, setRefundAccountInput] = useState('');
   const [isSubmittingReason, setIsSubmittingReason] = useState(false);
 
-  const loadData = (): void => {
-    apiClient.get<AdminOrder[]>('/api/admin/orders').then((response) => setOrders(response.data));
+  // 예전에는 주문/결제를 통째로 불러와 화면에서 걸러내고 잘라냈는데, 주문이 많아지면
+  // 매번 전체를 내려받아야 해서 느려집니다. 검색/상태/정렬 조건은 서버로 보내 그 조건에
+  // 맞는 한 페이지만 받아오고, 결제 정보도 그 페이지에 보이는 주문들 것만 받아옵니다.
+  const loadOrders = (
+    targetPage: number = page,
+    targetSearch: string = search,
+    targetStatus: StatusFilter = statusFilter,
+    targetSortBy: SortBy = sortBy,
+  ): void => {
     apiClient
-      .get<AdminPayment[]>('/api/admin/payments')
-      .then((response) => setPayments(response.data));
+      .get<PaginatedAdminOrders>('/api/admin/orders', {
+        params: {
+          page: targetPage,
+          limit: PAGE_SIZE,
+          sortBy: targetSortBy,
+          ...(targetStatus !== 'ALL' ? { status: targetStatus } : {}),
+          ...(targetSearch ? { search: targetSearch } : {}),
+        },
+      })
+      .then((response) => {
+        setOrders(response.data.items);
+        setTotal(response.data.total);
+        setTotalPages(response.data.totalPages);
+
+        const orderIds = response.data.items.map((order) => order.id);
+        if (orderIds.length === 0) {
+          setPayments([]);
+          return;
+        }
+        apiClient
+          .get<AdminPayment[]>('/api/admin/payments', { params: { orderIds: orderIds.join(',') } })
+          .then((paymentsResponse) => setPayments(paymentsResponse.data));
+      });
   };
 
-  useEffect(loadData, []);
+  useEffect(() => {
+    // 검색어가 바뀌면 1페이지부터 다시 봅니다. 입력할 때마다 바로 요청하지 않고,
+    // 타이핑이 잠시 멈춘 뒤에 검색합니다.
+    setPage(1);
+    const timer = setTimeout(() => loadOrders(1, search), 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+    loadOrders(1, search, statusFilter, sortBy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, sortBy]);
+
+  useEffect(() => {
+    loadOrders(page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
 
   const findPayment = (orderId: string): AdminPayment | undefined =>
     payments.find((candidate) => candidate.orderId === orderId);
@@ -131,7 +195,7 @@ export default function AdminOrdersPage(): JSX.Element {
     setError(null);
     try {
       await apiClient.patch(`/api/admin/payments/${paymentId}/confirm`);
-      loadData();
+      loadOrders();
     } catch (err) {
       setError(getErrorMessage(err, '입금 확인 처리에 실패했습니다.'));
     }
@@ -173,7 +237,7 @@ export default function AdminOrdersPage(): JSX.Element {
           refundAccount,
         });
       }
-      loadData();
+      loadOrders();
       closeReasonModal();
     } catch (err) {
       setError(
@@ -190,12 +254,11 @@ export default function AdminOrdersPage(): JSX.Element {
     setError(null);
     try {
       await apiClient.patch(`/api/admin/orders/${orderId}/status`, { status: nextStatus });
-      loadData();
+      loadOrders();
     } catch (err) {
       setError(getErrorMessage(err, '주문 상태 변경에 실패했습니다.'));
     }
   };
-
 
   const handleRegisterShipment = async (orderId: string): Promise<void> => {
     const courier = window.prompt('택배사를 입력해주세요. (예: CJ대한통운)');
@@ -209,65 +272,11 @@ export default function AdminOrdersPage(): JSX.Element {
     setError(null);
     try {
       await apiClient.patch(`/api/admin/orders/${orderId}/shipment`, { courier, trackingNumber });
-      loadData();
+      loadOrders();
     } catch (err) {
       setError(getErrorMessage(err, '송장 등록에 실패했습니다.'));
     }
   };
-
-  const filteredOrders = useMemo(() => {
-    const byStatus =
-      statusFilter === 'ALL' ? orders : orders.filter((order) => order.status === statusFilter);
-
-    const keyword = search.trim().toLowerCase();
-    const filtered = !keyword
-      ? byStatus
-      : byStatus.filter((order) => {
-          const depositorName = payments.find((p) => p.orderId === order.id)?.depositorName ?? '';
-          return (
-            order.orderNumber.toLowerCase().includes(keyword) ||
-            order.recipientName.toLowerCase().includes(keyword) ||
-            order.recipientPhone.replace(/-/g, '').includes(keyword.replace(/-/g, '')) ||
-            depositorName.toLowerCase().includes(keyword)
-          );
-        });
-
-    const withPaymentTime = (order: AdminOrder): number => {
-      const confirmedAt = payments.find((p) => p.orderId === order.id)?.confirmedAt;
-      return confirmedAt ? new Date(confirmedAt).getTime() : Number.POSITIVE_INFINITY;
-    };
-
-    return [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case 'newest':
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        case 'oldest':
-          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        case 'amountDesc':
-          return b.totalAmount - a.totalAmount;
-        case 'amountAsc':
-          return a.totalAmount - b.totalAmount;
-        case 'paymentConfirmed':
-        default: {
-          // 입금 확인된 순서대로 처리하는 게 실제 발송 흐름과 맞아서, 결제확인 시각
-          // 오름차순으로 정렬합니다. 아직 미확인이면 맨 뒤로 보냅니다.
-          const diff = withPaymentTime(a) - withPaymentTime(b);
-          return diff !== 0 ? diff : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        }
-      }
-    });
-  }, [orders, payments, statusFilter, sortBy, search]);
-
-  // 필터/정렬/검색 조건이 바뀌면 이전 페이지 번호가 새 목록 범위를 벗어날 수 있어 1페이지로 되돌립니다.
-  useEffect(() => {
-    setPage(1);
-  }, [statusFilter, sortBy, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
-  const pagedOrders = useMemo(
-    () => filteredOrders.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredOrders, page],
-  );
 
   // 엑셀은 셀 값이 =, +, -, @ 로 시작하면 수식으로 해석합니다. 받는분 이름/배송지/
   // 입금자명처럼 고객이 직접 입력하는 값에 이런 문자로 시작하는 텍스트를 넣으면, 나중에
@@ -278,32 +287,59 @@ export default function AdminOrdersPage(): JSX.Element {
 
   // 지금 필터/정렬 조건에 맞는 주문 전체를 내보냅니다(화면 페이지네이션과 무관). 나중에
   // 배송 기록으로 남기거나 포장할 때 인쇄해서 보기 좋도록, 상품 내역을 한 줄로 정리해서 넣습니다.
-  const handleExportExcel = (): void => {
-    const rows = filteredOrders.map((order) => {
-      const payment = findPayment(order.id);
-      const itemsText = order.items
-        .map((item) => `${item.productName}${item.optionName ? `(${item.optionName})` : ''} x${item.quantity}`)
-        .join(', ');
-      return {
-        주문일자: new Date(order.createdAt).toLocaleString('ko-KR'),
-        받는분: escapeForExcel(order.recipientName),
-        연락처: escapeForExcel(order.recipientPhone),
-        배송지: escapeForExcel(order.shippingAddress),
-        상품내역: escapeForExcel(itemsText),
-        금액: order.totalAmount,
-        상태: STATUS_LABELS[order.status] ?? order.status,
-        입금자명: escapeForExcel(payment?.depositorName ?? ''),
-        결제확인일시: payment?.confirmedAt ? new Date(payment.confirmedAt).toLocaleString('ko-KR') : '',
-        택배사: escapeForExcel(order.courier ?? ''),
-        송장번호: escapeForExcel(order.trackingNumber ?? ''),
-      };
-    });
+  // 목록 조회는 화면 페이지 단위로만 서버에서 받아오므로, 내보내기는 조건에 맞는 전체를
+  // 한 번에 내려주는 별도 API를 호출합니다.
+  const handleExportExcel = async (): Promise<void> => {
+    if (isExporting) {
+      return;
+    }
+    setError(null);
+    setIsExporting(true);
+    try {
+      const { data: exportOrders } = await apiClient.get<AdminOrderExportRow[]>(
+        '/api/admin/orders/export',
+        {
+          params: {
+            sortBy,
+            ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+            ...(search ? { search } : {}),
+          },
+        },
+      );
 
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, '주문목록');
-    const today = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(workbook, `규마토_주문목록_${today}.xlsx`);
+      const rows = exportOrders.map((order) => {
+        const itemsText = order.items
+          .map(
+            (item) => `${item.productName}${item.optionName ? `(${item.optionName})` : ''} x${item.quantity}`,
+          )
+          .join(', ');
+        return {
+          주문일자: new Date(order.createdAt).toLocaleString('ko-KR'),
+          받는분: escapeForExcel(order.recipientName),
+          연락처: escapeForExcel(order.recipientPhone),
+          배송지: escapeForExcel(order.shippingAddress),
+          상품내역: escapeForExcel(itemsText),
+          금액: order.totalAmount,
+          상태: STATUS_LABELS[order.status] ?? order.status,
+          입금자명: escapeForExcel(order.depositorName ?? ''),
+          결제확인일시: order.paymentConfirmedAt
+            ? new Date(order.paymentConfirmedAt).toLocaleString('ko-KR')
+            : '',
+          택배사: escapeForExcel(order.courier ?? ''),
+          송장번호: escapeForExcel(order.trackingNumber ?? ''),
+        };
+      });
+
+      const worksheet = XLSX.utils.json_to_sheet(rows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, '주문목록');
+      const today = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(workbook, `규마토_주문목록_${today}.xlsx`);
+    } catch (err) {
+      setError(getErrorMessage(err, '엑셀 내보내기에 실패했습니다.'));
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -352,10 +388,11 @@ export default function AdminOrdersPage(): JSX.Element {
         </label>
         <button
           type="button"
-          onClick={handleExportExcel}
-          className="ml-auto rounded border border-gray-300 px-3 py-2 text-gray-600 hover:bg-gray-50"
+          onClick={() => void handleExportExcel()}
+          disabled={isExporting}
+          className="ml-auto rounded border border-gray-300 px-3 py-2 text-gray-600 hover:bg-gray-50 disabled:text-gray-300"
         >
-          엑셀로 내보내기
+          {isExporting ? '내보내는 중...' : '엑셀로 내보내기'}
         </button>
       </div>
 
@@ -375,7 +412,7 @@ export default function AdminOrdersPage(): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            {pagedOrders.map((order) => {
+            {orders.map((order) => {
               const payment = findPayment(order.id);
               const nextStatus = NEXT_STATUS[order.status];
               return (
@@ -473,7 +510,7 @@ export default function AdminOrdersPage(): JSX.Element {
                 </tr>
               );
             })}
-            {pagedOrders.length === 0 && (
+            {orders.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-4 text-sm text-gray-500">
                   조건에 맞는 주문이 없습니다.
@@ -488,7 +525,7 @@ export default function AdminOrdersPage(): JSX.Element {
         page={page}
         totalPages={totalPages}
         onChange={setPage}
-        totalLabel={`전체 ${filteredOrders.length.toLocaleString()}건`}
+        totalLabel={`전체 ${total.toLocaleString()}건`}
       />
 
       {reasonModal && (
