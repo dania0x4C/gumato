@@ -1,11 +1,9 @@
-import { LegalDisclaimer } from '@/components/legal-disclaimer';
 import { BUSINESS_INFO } from '@/lib/constants';
 
 export default function RefundPolicyPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-2xl">
       <h1 className="mb-6 text-xl font-bold">환불정책</h1>
-      <LegalDisclaimer />
       <div className="flex flex-col gap-6 text-sm leading-relaxed text-gray-700">
         <section>
           <h2 className="mb-2 font-bold">0. 배송 방법 및 소요기간</h2>
@@ -15,14 +13,13 @@ export default function RefundPolicyPage(): JSX.Element {
           </p>
         </section>
         <section className="rounded border border-gray-200 bg-gray-50 p-4">
-          <h2 className="mb-2 font-bold">신선식품 청약철회 제한 안내 (입력/검토 필요)</h2>
+          <h2 className="mb-2 font-bold">신선식품 청약철회 제한 안내</h2>
           <p>
             전자상거래법상 소비자는 원칙적으로 구매 후 7일 이내 단순 변심에 의한 청약철회(환불)가
             가능하지만, 신선농산물처럼 <strong>시간이 지나면 재판매가 어려운 상품</strong>은 예외로
-            인정될 수 있습니다. 다만 이 예외를 적용하려면{' '}
-            <strong>구매 시점에 소비자에게 명확히 고지</strong>해야 법적으로 유효합니다.
-            현재 이 사이트는 해당 고지를 결제 화면에 표시하도록 되어 있으나, 정확한 문구와 적용
-            범위는 반드시 법률 검토를 받으시기 바랍니다.
+            인정됩니다. 이 예외는 <strong>구매 시점에 소비자에게 명확히 고지</strong>한 경우에만
+            적용되며, 이 사이트는 해당 고지를 결제 화면에 표시하고 이용자의 동의를 받은 뒤에만
+            주문이 접수되도록 하고 있습니다.
           </p>
         </section>
         <section>

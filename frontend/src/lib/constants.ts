@@ -22,19 +22,19 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3
 // docker-compose 서비스명(API_BASE_URL)을 우선하고, 없으면 공개 URL로 대체합니다.
 export const SERVER_API_BASE_URL = process.env.API_BASE_URL ?? API_BASE_URL;
 
-// 전자상거래법상 표시 의무가 있는 사업자 정보입니다. 실제 값은 배포 전 환경변수로 채워주세요.
+// 전자상거래법상 표시 의무가 있는 사업자 정보입니다. 실제 값은 환경변수로 채워주세요
+// (README "남은 것" 참고).
 export const BUSINESS_INFO = {
-  companyName: process.env.NEXT_PUBLIC_COMPANY_NAME ?? '(상호명 입력 필요)',
-  representativeName: process.env.NEXT_PUBLIC_REPRESENTATIVE_NAME ?? '(대표자명 입력 필요)',
-  businessRegistrationNumber:
-    process.env.NEXT_PUBLIC_BUSINESS_REG_NO ?? '(사업자등록번호 입력 필요)',
+  companyName: process.env.NEXT_PUBLIC_COMPANY_NAME ?? '(상호명)',
+  representativeName: process.env.NEXT_PUBLIC_REPRESENTATIVE_NAME ?? '(대표자명)',
+  businessRegistrationNumber: process.env.NEXT_PUBLIC_BUSINESS_REG_NO ?? '(사업자등록번호)',
   mailOrderRegistrationNumber:
-    process.env.NEXT_PUBLIC_MAIL_ORDER_REG_NO ?? '(통신판매업신고번호 입력 필요)',
-  address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS ?? '(사업장 주소 입력 필요)',
-  phone: process.env.NEXT_PUBLIC_COMPANY_PHONE ?? '(고객센터 전화번호 입력 필요)',
-  email: process.env.NEXT_PUBLIC_COMPANY_EMAIL ?? '(고객센터 이메일 입력 필요)',
+    process.env.NEXT_PUBLIC_MAIL_ORDER_REG_NO ?? '(통신판매업신고번호)',
+  address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS ?? '(사업장 주소)',
+  phone: process.env.NEXT_PUBLIC_COMPANY_PHONE ?? '(전화번호)',
+  email: process.env.NEXT_PUBLIC_COMPANY_EMAIL ?? '(이메일)',
   // 전자상거래법상 필수 고지사항인 "재화의 공급방법 및 공급시기"에 해당합니다.
-  deliveryLeadTime: process.env.NEXT_PUBLIC_DELIVERY_LEAD_TIME ?? '입금 확인 후 영업일 기준 (입력 필요)일 이내 발송',
+  deliveryLeadTime: process.env.NEXT_PUBLIC_DELIVERY_LEAD_TIME ?? '(발송 소요기간)',
 };
 
 // 전자상거래법 제24조(소비자피해보상보험계약 등의 체결): 선지급식 결제(무통장입금)를

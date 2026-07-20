@@ -1,4 +1,3 @@
-import { LegalDisclaimer } from '@/components/legal-disclaimer';
 import { BUSINESS_INFO } from '@/lib/constants';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 
@@ -6,7 +5,6 @@ export default function TermsPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-2xl">
       <h1 className="mb-6 text-xl font-bold">이용약관</h1>
-      <LegalDisclaimer />
       <div className="flex flex-col gap-6 text-sm leading-relaxed text-gray-700">
         <section>
           <h2 className="mb-2 font-bold">제1조 (목적)</h2>
