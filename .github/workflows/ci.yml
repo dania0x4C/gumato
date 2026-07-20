@@ -174,7 +174,7 @@ jobs:
           build-args: |
             NEXT_PUBLIC_API_BASE_URL=${{ env.PROD_SITE_URL }}
             NEXT_PUBLIC_SITE_URL=${{ env.PROD_SITE_URL }}
-            NEXT_PUBLIC_APP_NAME=규마토
+            NEXT_PUBLIC_APP_NAME=Gumato
             NEXT_PUBLIC_STORAGE_ORIGIN=${{ env.PROD_STORAGE_ORIGIN }}
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_REPO }}/frontend:${{ github.sha }},${{ env.REGISTRY }}/${{ env.IMAGE_REPO }}/frontend:latest
           cache-from: type=gha,scope=frontend
