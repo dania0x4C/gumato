@@ -265,8 +265,10 @@ export class AnalyticsService {
     const productIds = products.map((product) => product.id);
 
     if (productIds.length === 0) {
-      return { groupKey, products: [], timeline: [], transactions: [] };
+      return { groupKey, products: [], timeline: [], transactions: [], transactionsHasMore: false };
     }
+
+    const transactionsLimit = query.transactionsLimit ?? 100;
 
     const format = this.dateFormat(query.granularity);
     const timelineRows = await this.applyConfirmedAtRange(
@@ -305,7 +307,9 @@ export class AnalyticsService {
       .addSelect('item.quantity', 'quantity')
       .addSelect('payment.confirmedAt', 'confirmedAt')
       .orderBy('payment.confirmedAt', 'DESC')
-      .limit(100)
+      // 예전엔 100건으로 고정해서 더 있는지 알 방법이 없었습니다. 1건 더 가져와서
+      // "더 보기"가 필요한지 판단합니다.
+      .limit(transactionsLimit + 1)
       .getRawMany<{
         orderId: string;
         orderNumber: string;
@@ -332,7 +336,7 @@ export class AnalyticsService {
           orderCount: Number(row.orderCount ?? 0),
         };
       }),
-      transactions: transactionRows.map((row) => ({
+      transactions: transactionRows.slice(0, transactionsLimit).map((row) => ({
         orderId: row.orderId,
         orderNumber: row.orderNumber,
         productName: row.productName,
@@ -341,6 +345,7 @@ export class AnalyticsService {
         quantity: Number(row.quantity),
         confirmedAt: row.confirmedAt,
       })),
+      transactionsHasMore: transactionRows.length > transactionsLimit,
     };
   }
 

@@ -70,7 +70,10 @@ interface ProductGroupDetail {
   products: ProductGroupSummary[];
   timeline: RevenuePeriod[];
   transactions: ProductGroupTransaction[];
+  transactionsHasMore: boolean;
 }
+
+const TRANSACTIONS_PAGE_SIZE = 100;
 
 type Granularity = 'day' | 'month' | 'year';
 type ExpandedCard = 'orders' | 'revenue' | 'products' | 'lowStock' | null;
@@ -92,6 +95,8 @@ export default function DashboardPage(): JSX.Element {
   const [isLoadingCategoryRanking, setIsLoadingCategoryRanking] = useState(false);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [groupDetail, setGroupDetail] = useState<ProductGroupDetail | null>(null);
+  const [transactionsLimit, setTransactionsLimit] = useState(TRANSACTIONS_PAGE_SIZE);
+  const [isLoadingMoreTransactions, setIsLoadingMoreTransactions] = useState(false);
 
   const [productTotal, setProductTotal] = useState(0);
   const [revenueStatTotal, setRevenueStatTotal] = useState(0);
@@ -156,12 +161,31 @@ export default function DashboardPage(): JSX.Element {
       setGroupDetail(null);
       return;
     }
+    setTransactionsLimit(TRANSACTIONS_PAGE_SIZE);
     apiClient
       .get<ProductGroupDetail>(`/api/admin/analytics/products/${selectedGroupKey}`, {
-        params: { granularity },
+        params: { granularity, transactionsLimit: TRANSACTIONS_PAGE_SIZE },
       })
       .then((response) => setGroupDetail(response.data));
   }, [selectedGroupKey, granularity]);
+
+  // 예전엔 최근 거래 100건으로 고정되어, 거래가 많은 달은 더 볼 방법이 없었습니다.
+  const handleLoadMoreTransactions = (): void => {
+    if (!selectedGroupKey || isLoadingMoreTransactions) {
+      return;
+    }
+    const nextLimit = transactionsLimit + TRANSACTIONS_PAGE_SIZE;
+    setIsLoadingMoreTransactions(true);
+    apiClient
+      .get<ProductGroupDetail>(`/api/admin/analytics/products/${selectedGroupKey}`, {
+        params: { granularity, transactionsLimit: nextLimit },
+      })
+      .then((response) => {
+        setGroupDetail(response.data);
+        setTransactionsLimit(nextLimit);
+      })
+      .finally(() => setIsLoadingMoreTransactions(false));
+  };
 
   // 하드코딩된 임계치 대신, 서버가 실제 설정값(LOW_STOCK_THRESHOLD 환경변수)으로 계산해
   // 내려주는 lowStock 값을 그대로 씁니다. 관리자가 임계치를 바꿔도 화면이 어긋나지 않습니다.
@@ -365,6 +389,16 @@ export default function DashboardPage(): JSX.Element {
                             <li className="py-1 text-gray-400">거래 내역이 없습니다.</li>
                           )}
                         </ul>
+                        {groupDetail.transactionsHasMore && (
+                          <button
+                            type="button"
+                            onClick={handleLoadMoreTransactions}
+                            disabled={isLoadingMoreTransactions}
+                            className="mt-2 text-xs text-brand-700 disabled:text-gray-300"
+                          >
+                            {isLoadingMoreTransactions ? '불러오는 중...' : '더 보기'}
+                          </button>
+                        )}
                       </div>
                     )}
                   </li>

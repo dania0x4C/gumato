@@ -221,6 +221,7 @@ describe('AnalyticsService', () => {
         products: [],
         timeline: [],
         transactions: [],
+        transactionsHasMore: false,
       });
       expect(orderItemRepository.createQueryBuilder).not.toHaveBeenCalled();
     });
@@ -244,6 +245,59 @@ describe('AnalyticsService', () => {
       expect(qb.andWhere).toHaveBeenCalledWith('payment.confirmedAt <= :to', {
         to: '2026-12-31',
       });
+    });
+
+    it('거래내역이 요청한 개수보다 많으면 그만큼만 자르고 transactionsHasMore를 true로 표시한다', async () => {
+      // 예전엔 100건으로 고정해서 더 있는지조차 알 수 없었습니다. limit+1개를 가져와
+      // 실제로 더 있는지 판단하고, 화면에는 요청한 개수만 넘깁니다.
+      productRepository.find.mockResolvedValue([
+        { id: 'product-a', name: '사과', isActive: true, groupId: null } as Product,
+      ]);
+      const timelineQb = buildChainableQueryBuilder([]);
+      const buildTxRow = (index: number): Record<string, unknown> => ({
+        orderId: `order-${index}`,
+        orderNumber: `ORD-${index}`,
+        productName: '사과',
+        optionName: null,
+        unitPrice: '1000',
+        quantity: '1',
+        confirmedAt: null,
+      });
+      const transactionQb = buildChainableQueryBuilder([
+        buildTxRow(1),
+        buildTxRow(2),
+        buildTxRow(3),
+      ]);
+      orderItemRepository.createQueryBuilder
+        .mockReturnValueOnce(timelineQb as never)
+        .mockReturnValueOnce(transactionQb as never);
+
+      const result = await service.getProductGroupDetail('product-a', {
+        granularity: AnalyticsGranularity.DAY,
+        transactionsLimit: 2,
+      } as RevenueQueryDto);
+
+      expect(transactionQb.limit).toHaveBeenCalledWith(3);
+      expect(result.transactions).toHaveLength(2);
+      expect(result.transactionsHasMore).toBe(true);
+    });
+
+    it('transactionsLimit을 지정하지 않으면 기본값 100을 쓴다', async () => {
+      productRepository.find.mockResolvedValue([
+        { id: 'product-a', name: '사과', isActive: true, groupId: null } as Product,
+      ]);
+      const timelineQb = buildChainableQueryBuilder([]);
+      const transactionQb = buildChainableQueryBuilder([]);
+      orderItemRepository.createQueryBuilder
+        .mockReturnValueOnce(timelineQb as never)
+        .mockReturnValueOnce(transactionQb as never);
+
+      const result = await service.getProductGroupDetail('product-a', {
+        granularity: AnalyticsGranularity.DAY,
+      } as RevenueQueryDto);
+
+      expect(transactionQb.limit).toHaveBeenCalledWith(101);
+      expect(result.transactionsHasMore).toBe(false);
     });
   });
 });

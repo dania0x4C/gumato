@@ -39,11 +39,17 @@ export class StockMovementService {
     );
   }
 
-  async findByProduct(productId: string): Promise<StockMovement[]> {
-    return this.stockMovementRepository.find({
+  // 예전엔 200개로 조용히 잘려서, 회전이 빠른 상품은 오래된 이력을 볼 방법이 아예
+  // 없었습니다. limit보다 1개 더 가져와서 "더 보기"가 필요한지 판단합니다.
+  async findByProduct(
+    productId: string,
+    limit: number,
+  ): Promise<{ items: StockMovement[]; hasMore: boolean }> {
+    const rows = await this.stockMovementRepository.find({
       where: { product: { id: productId } },
       order: { createdAt: 'DESC' },
-      take: 200,
+      take: limit + 1,
     });
+    return { items: rows.slice(0, limit), hasMore: rows.length > limit };
   }
 }

@@ -69,6 +69,7 @@ const EMPTY_FORM = {
 const EMPTY_OPTION_FORM = { name: '', price: '', stock: '' };
 
 const PAGE_SIZE = 50;
+const MOVEMENTS_PAGE_SIZE = 50;
 
 export default function InventoryPage(): JSX.Element {
   const [products, setProducts] = useState<AdminProduct[]>([]);
@@ -87,6 +88,8 @@ export default function InventoryPage(): JSX.Element {
   const [isSubmittingOption, setIsSubmittingOption] = useState(false);
 
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [movementsHasMore, setMovementsHasMore] = useState(false);
+  const [movementsLimit, setMovementsLimit] = useState(MOVEMENTS_PAGE_SIZE);
   const [isLoadingMovements, setIsLoadingMovements] = useState(false);
   const [activePanel, setActivePanel] = useState<'options' | 'history'>('options');
 
@@ -143,12 +146,28 @@ export default function InventoryPage(): JSX.Element {
       .then((response) => setOptions(response.data));
   };
 
-  const loadMovements = (productId: string): void => {
+  const loadMovements = (productId: string, limit: number = MOVEMENTS_PAGE_SIZE): void => {
     setIsLoadingMovements(true);
     apiClient
-      .get<StockMovement[]>(`/api/admin/products/${productId}/stock-movements`)
-      .then((response) => setMovements(response.data))
+      .get<{ items: StockMovement[]; hasMore: boolean }>(
+        `/api/admin/products/${productId}/stock-movements`,
+        { params: { limit } },
+      )
+      .then((response) => {
+        setMovements(response.data.items);
+        setMovementsHasMore(response.data.hasMore);
+        setMovementsLimit(limit);
+      })
       .finally(() => setIsLoadingMovements(false));
+  };
+
+  // "더 보기"를 누르면 상한 없이 계속 쌓이던 예전과 달리, 서버가 1000개에서 다시 끊으므로
+  // 정말 그만큼 쌓인 경우에는 이 버튼도 조용히 더 이상 늘어나지 않게 됩니다.
+  const handleLoadMoreMovements = (): void => {
+    if (!expandedProductId) {
+      return;
+    }
+    loadMovements(expandedProductId, movementsLimit + MOVEMENTS_PAGE_SIZE);
   };
 
   const handleToggleOptions = (productId: string): void => {
@@ -156,6 +175,8 @@ export default function InventoryPage(): JSX.Element {
       setExpandedProductId(null);
       setOptions([]);
       setMovements([]);
+      setMovementsHasMore(false);
+      setMovementsLimit(MOVEMENTS_PAGE_SIZE);
       return;
     }
     setExpandedProductId(productId);
@@ -163,7 +184,7 @@ export default function InventoryPage(): JSX.Element {
     setOptionForm(EMPTY_OPTION_FORM);
     setOptionError(null);
     loadOptions(productId);
-    loadMovements(productId);
+    loadMovements(productId, MOVEMENTS_PAGE_SIZE);
   };
 
   const handleCreateOption = async (event: React.FormEvent): Promise<void> => {
@@ -287,7 +308,8 @@ export default function InventoryPage(): JSX.Element {
       await apiClient.patch(`/api/admin/products/${id}`, { stock });
       loadProducts();
       if (expandedProductId === id) {
-        loadMovements(id);
+        // "더 보기"로 넓혀둔 범위가 있다면 재고 조정 후에도 유지합니다.
+        loadMovements(id, movementsLimit);
       }
     } catch (err) {
       setError(getErrorMessage(err, '재고 수정에 실패했습니다.'));
@@ -676,6 +698,16 @@ export default function InventoryPage(): JSX.Element {
                             )}
                           </tbody>
                         </table>
+                        {movementsHasMore && (
+                          <button
+                            type="button"
+                            onClick={handleLoadMoreMovements}
+                            disabled={isLoadingMovements}
+                            className="mt-2 text-xs text-brand-700 disabled:text-gray-300"
+                          >
+                            {isLoadingMovements ? '불러오는 중...' : '더 보기'}
+                          </button>
+                        )}
                       </div>
                     )}
                   </td>

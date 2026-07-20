@@ -55,4 +55,7 @@ export interface ProductGroupDetailDto {
   products: ProductGroupSummaryDto[];
   timeline: RevenuePeriodDto[];
   transactions: ProductGroupTransactionDto[];
+  // 예전엔 100건으로 조용히 잘려서 거래가 많은 달에는 더 있는지조차 알 수
+  // 없었습니다. 하드컷으로 숨기지 않고 "더 보기"를 제공할 수 있게 합니다.
+  transactionsHasMore: boolean;
 }
