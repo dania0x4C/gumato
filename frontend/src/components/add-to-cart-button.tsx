@@ -10,6 +10,8 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
   const addItem = useCartStore((state) => state.addItem);
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+  const [addToCartNotice, setAddToCartNotice] = useState<string | null>(null);
   // 첫 번째 옵션이 품절이어도 다른 옵션은 구매 가능할 수 있으므로,
   // 재고 있는 옵션을 우선 선택합니다. 전부 품절이면 첫 옵션을 기본값으로 둡니다.
   const [selectedOptionId, setSelectedOptionId] = useState(
@@ -39,17 +41,53 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
     setRestockError(null);
   }, [selectedOptionId]);
 
-  const handleClick = (): void => {
-    addItem({
-      productId: product.id,
-      productOptionId: selectedOption?.id,
-      name: product.name,
-      optionName: selectedOption?.name,
-      price: selectedOption ? selectedOption.price : product.price,
-      quantity,
-    });
-    setAdded(true);
-    setTimeout(() => setAdded(false), 1500);
+  // 상품 페이지를 열어둔 채 시간이 지나거나 다른 사람이 먼저 담아가면, 화면에 표시된
+  // 재고가 실제와 다를 수 있습니다. "담기"를 누르는 순간 최신 재고를 다시 확인해서,
+  // 그 사이 품절됐다면 담지 않고, 줄어들었다면 담을 수 있는 만큼만 담습니다. 최종
+  // 검증은 어차피 결제 시점에 서버가 다시 하지만, 체크아웃까지 가서야 알게 되는
+  // 것보다 담는 시점에 바로 알려주는 편이 낫습니다.
+  const handleClick = async (): Promise<void> => {
+    if (isAdding) {
+      return;
+    }
+    setAddToCartNotice(null);
+    setIsAdding(true);
+    try {
+      const { data: freshProduct } = await apiClient.get<Product>(`/api/products/${product.id}`);
+      const freshOption = hasOptions
+        ? freshProduct.options.find((option) => option.id === selectedOptionId)
+        : undefined;
+      const freshInStock = hasOptions ? (freshOption?.inStock ?? false) : freshProduct.inStock;
+      const freshMaxQuantity = hasOptions
+        ? (freshOption?.maxOrderQuantity ?? 0)
+        : freshProduct.maxOrderQuantity;
+
+      if (!freshInStock) {
+        setAddToCartNotice('방금 품절되었어요. 다른 상품을 확인해주세요.');
+        return;
+      }
+
+      const quantityToAdd = Math.min(quantity, freshMaxQuantity);
+      if (quantityToAdd < quantity) {
+        setQuantity(quantityToAdd);
+        setAddToCartNotice(`재고가 줄어들어 ${quantityToAdd}개만 담았어요.`);
+      }
+
+      addItem({
+        productId: product.id,
+        productOptionId: selectedOption?.id,
+        name: product.name,
+        optionName: selectedOption?.name,
+        price: selectedOption ? selectedOption.price : product.price,
+        quantity: quantityToAdd,
+      });
+      setAdded(true);
+      setTimeout(() => setAdded(false), 1500);
+    } catch (err) {
+      setAddToCartNotice(getErrorMessage(err, '재고 확인에 실패했습니다.'));
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   const handleRestockSubscribe = async (event: React.FormEvent): Promise<void> => {
@@ -149,13 +187,15 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
           </div>
           <button
             type="button"
-            onClick={handleClick}
-            className="rounded bg-brand-600 px-6 py-3 font-medium text-white"
+            onClick={() => void handleClick()}
+            disabled={isAdding}
+            className="rounded bg-brand-600 px-6 py-3 font-medium text-white disabled:bg-gray-300"
           >
-            {added ? '담았습니다' : '장바구니 담기'}
+            {isAdding ? '확인 중...' : added ? '담았습니다' : '장바구니 담기'}
           </button>
         </div>
       )}
+      {addToCartNotice && <p className="text-xs text-amber-600">{addToCartNotice}</p>}
     </div>
   );
 }

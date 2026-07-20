@@ -7,7 +7,7 @@ import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { ProductImage } from '@/components/product-image';
-import type { ProductOption } from '@/lib/products';
+import type { Product, ProductOption } from '@/lib/products';
 
 interface WishlistItem {
   id: string;
@@ -38,6 +38,8 @@ export default function WishlistPage(): JSX.Element {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [addToCartNotice, setAddToCartNotice] = useState<string | null>(null);
 
   const loadWishlist = (): void => {
     if (!user) {
@@ -62,27 +64,50 @@ export default function WishlistPage(): JSX.Element {
     }
   };
 
-  const handleAddToCart = (item: WishlistItem): void => {
-    if (!canQuickAdd(item)) {
+  // 찜 목록을 불러온 뒤 시간이 지나거나 다른 사람이 먼저 담아가면, 화면에 표시된
+  // 재고가 실제와 다를 수 있습니다. "바로담기"를 누르는 순간 최신 재고를 다시 확인해서,
+  // 그 사이 품절됐다면 담지 않습니다(상품 상세와 달리 여기서는 수량이 항상 1이라
+  // "줄어든 만큼만 담기"는 해당하지 않고, 있다/없다만 다시 확인하면 됩니다).
+  const handleAddToCart = async (item: WishlistItem): Promise<void> => {
+    if (!canQuickAdd(item) || addingId) {
       return;
     }
-    const option = item.options.length > 0 ? resolveQuickAddOption(item) : undefined;
-    addItem({
-      productId: item.productId,
-      productOptionId: option?.id,
-      name: item.productName,
-      optionName: option?.name,
-      price: option ? option.price : item.price,
-      quantity: 1,
-    });
-    setAddedIds((current) => new Set(current).add(item.id));
-    setTimeout(() => {
-      setAddedIds((current) => {
-        const next = new Set(current);
-        next.delete(item.id);
-        return next;
+    setAddToCartNotice(null);
+    setAddingId(item.id);
+    try {
+      const { data: freshProduct } = await apiClient.get<Product>(`/api/products/${item.productId}`);
+      const hasOptions = freshProduct.options.length > 0;
+      const freshOption = hasOptions
+        ? freshProduct.options.find((option) => option.inStock)
+        : undefined;
+      const freshInStock = hasOptions ? Boolean(freshOption) : freshProduct.inStock;
+
+      if (!freshInStock) {
+        setAddToCartNotice(`${item.productName} — 방금 품절되었어요.`);
+        return;
+      }
+
+      addItem({
+        productId: item.productId,
+        productOptionId: freshOption?.id,
+        name: item.productName,
+        optionName: freshOption?.name,
+        price: freshOption ? freshOption.price : freshProduct.price,
+        quantity: 1,
       });
-    }, 1500);
+      setAddedIds((current) => new Set(current).add(item.id));
+      setTimeout(() => {
+        setAddedIds((current) => {
+          const next = new Set(current);
+          next.delete(item.id);
+          return next;
+        });
+      }, 1500);
+    } catch (err) {
+      setAddToCartNotice(getErrorMessage(err, `${item.productName}의 재고를 확인하지 못했어요.`));
+    } finally {
+      setAddingId(null);
+    }
   };
 
   if (!user) {
@@ -100,6 +125,7 @@ export default function WishlistPage(): JSX.Element {
     <div>
       <h1 className="mb-6 text-xl font-bold">찜한 상품</h1>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {addToCartNotice && <p className="mb-4 text-sm text-amber-600">{addToCartNotice}</p>}
       {isLoading ? (
         <p className="text-sm text-gray-500">불러오는 중...</p>
       ) : items.length === 0 ? (
@@ -127,15 +153,17 @@ export default function WishlistPage(): JSX.Element {
               </Link>
               <button
                 type="button"
-                onClick={() => handleAddToCart(item)}
-                disabled={!canQuickAdd(item)}
+                onClick={() => void handleAddToCart(item)}
+                disabled={!canQuickAdd(item) || addingId === item.id}
                 className="mt-2 w-full rounded bg-brand-600 py-1.5 text-xs font-medium text-white disabled:bg-gray-300"
               >
                 {!canQuickAdd(item)
                   ? '품절'
-                  : addedIds.has(item.id)
-                    ? '담았습니다'
-                    : '장바구니 담기'}
+                  : addingId === item.id
+                    ? '확인 중...'
+                    : addedIds.has(item.id)
+                      ? '담았습니다'
+                      : '장바구니 담기'}
               </button>
               <button
                 type="button"
