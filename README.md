@@ -97,7 +97,7 @@
 - **trust proxy**: 리버스 프록시 뒤에 배포할 때만 `TRUST_PROXY=true`로 켜도록 설계 — 직접 노출된 상태에서 켜두면 X-Forwarded-For 위조로 rate limit이 우회될 수 있어 기본값은 꺼짐. 이 값을 깜빡하면 프록시 뒤에서 모든 방문자가 같은 IP로 보여 로그인/가입 rate limit이 방문자 전체 합산으로 적용되므로, `/api/health` 응답의 `clientIp`로 배포 직후 실제 클라이언트별 IP가 잡히는지 눈으로 확인할 수 있습니다.
 - **DB 자격증명**: docker-compose.yml의 MySQL 계정/비밀번호는 로컬 개발 편의를 위한 기본값(root/gumato)이고, 저장소 루트 `.env`의 `MYSQL_ROOT_PASSWORD`/`MYSQL_USER`/`MYSQL_PASSWORD`로 덮어쓸 수 있습니다(운영 배포 시 필수, DEPLOYMENT.md 참고).
 - **에러 응답**: 예상치 못한 서버 오류는 내부 정보(스택, DB 에러 메시지 등)를 감추고 일반 메시지만 반환.
-- **개인정보 최소 노출**: 리뷰 작성자 이름 마스킹, 정확한 재고 수 비공개(boolean 힌트만), 비회원 주문조회는 주문번호+연락처가 모두 일치해야 하며 어느 쪽이 틀렸는지 구분하지 않음(열거 공격 방지). SMS/이메일 발송업체(솔라피/Resend)가 실패 응답에 요청 내용(수신번호·이메일)을 그대로 돌려줘도, 로그에 남기기 전에 마스킹합니다. 주문번호의 임의 부분은 비회원 주문조회 인증 요소의 절반을 담당하는 만큼 `Math.random()`이 아닌 암호학적으로 안전한 난수(`crypto.randomBytes`)로 생성됩니다.
+- **개인정보 최소 노출**: 리뷰 작성자 이름 마스킹, 정확한 재고 수 비공개(boolean 힌트만), 비회원 주문조회는 주문번호+연락처가 모두 일치해야 하며 어느 쪽이 틀렸는지 구분하지 않음(열거 공격 방지). SMS 발송업체(솔라피)가 실패 응답에 요청 내용(수신번호)을 그대로 돌려줘도, 로그에 남기기 전에 마스킹합니다. 주문번호의 임의 부분은 비회원 주문조회 인증 요소의 절반을 담당하는 만큼 `Math.random()`이 아닌 암호학적으로 안전한 난수(`crypto.randomBytes`)로 생성됩니다.
 - **에러 트래킹(Sentry)**: 예상치 못한 서버 오류(5xx)와 프론트엔드 런타임 오류를 실시간으로 수집합니다. 검증 실패 등 정상적인 4xx는 노이즈를 줄이기 위해 보내지 않습니다. `SENTRY_DSN`/`NEXT_PUBLIC_SENTRY_DSN`이 비어있으면(기본값) 아무 것도 전송하지 않습니다. 주문 접수/입금확인/재입고/비밀번호 재설정 알림은 실패해도 본 흐름(주문·결제 등)을 막지 않도록 백그라운드로 처리되는데, 예전에는 실패가 완전히 조용히 사라져서 알림 채널이 통째로 고장나도 알아챌 방법이 없었습니다. 지금은 이런 실패도 Sentry로 명시적으로 보고합니다.
 - **감사로그(Audit Log)**: 상품/옵션 변경, 회원 권한 변경, 리뷰 강제삭제, 결제 환불에 더해 쿠폰 생성/수정도 기록합니다(할인율·한도를 직접 좌우해 금전적으로 민감함).
 
@@ -144,9 +144,9 @@ docker compose up -d --build
 - [ ] 토스페이먼츠 가맹점 가입 후 발급받은 실제 `TOSS_SECRET_KEY`(백엔드)/`NEXT_PUBLIC_TOSS_CLIENT_KEY`(프론트)로 교체 — 연동 코드는 이미 완성되어 있고, 지금은 키가 없어 카드 결제 버튼이 숨겨지고 시도 시 503을 반환합니다
 - [ ] 토스페이/카카오페이 간편결제를 추가로 받으려면 해당 Strategy 클래스(TossStrategy/KakaoPayStrategy)를 실제 연동으로 교체
 - [ ] 결제대금예치(에스크로)/소비자피해보상보험/채무지급보증계약 중 하나에 가입하면 `NEXT_PUBLIC_HAS_PURCHASE_PROTECTION=true`로 변경하고 관련 문구를 실제 서비스명으로 수정
-- [ ] 솔라피(SMS) 발신번호 사전등록 후 `SOLAPI_API_KEY`/`SOLAPI_API_SECRET`/`SOLAPI_SENDER_PHONE` 설정 — 연동 코드는 이미 완성되어 있고, 값을 넣으면 바로 실제 발송됩니다(비어있으면 콘솔 로그로 대체)
+- [ ] 솔라피(SMS) 발신번호 사전등록 후 `SOLAPI_API_KEY`/`SOLAPI_API_SECRET`/`SOLAPI_SENDER_PHONE` 설정 — 연동 코드는 이미 완성되어 있고, 값을 넣으면 바로 실제 발송됩니다(비어있으면 콘솔 로그로 대체). 문자는 발송 비용이 들어 **주문접수 확인 1건에만** 쓰도록 범위를 좁혀뒀습니다(2026-07-20 결정, 아래 "운영 중 결정사항" 참고)
 - [ ] 카카오 알림톡을 추가로 받으려면 카카오 비즈니스채널 등록 + 알림톡 템플릿 사전승인 후 `SOLAPI_KAKAO_PF_ID`/`SOLAPI_KAKAO_TEMPLATE_ID` 설정 — 연동 코드는 이미 완성되어 있고, 값이 없으면 자동으로 SMS로 대체됩니다(SMS 자격증명도 없으면 콘솔 로그로 대체)
-- [ ] Resend(이메일) 도메인 인증 후 `RESEND_API_KEY`/`EMAIL_FROM_ADDRESS` 설정 — 비밀번호 재설정, 관리자 재고부족 알림에 사용(비어있으면 콘솔 로그로 대체)
+- [ ] Gmail 계정에서 2단계 인증을 켠 뒤 앱 비밀번호(myaccount.google.com/apppasswords)를 발급해 `GMAIL_USER`/`GMAIL_APP_PASSWORD`/`EMAIL_FROM_ADDRESS` 설정 — 비밀번호 재설정, 관리자 재고부족 알림, 재입고 알림, 1:1 문의 답변 알림에 사용(비어있으면 콘솔 로그로 대체). 일반 Gmail 계정은 하루 발송량 제한(보통 수백 통)이 있으므로 발송량이 늘어나면 Google Workspace나 별도 SMTP 서비스로 교체 검토
 - [ ] 이미지 업로드용 스토리지 자격증명. 실제 AWS S3(`AWS_S3_BUCKET`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)를 쓰거나, 비용 없이 쓰려면 Oracle Cloud Object Storage나 Cloudflare R2처럼 S3 호환 스토리지 + `AWS_S3_ENDPOINT`
 - [ ] Sentry 프로젝트 생성 후 `SENTRY_DSN`(백엔드)/`NEXT_PUBLIC_SENTRY_DSN`(프론트) 설정 — 비어있으면 에러 트래킹 없이 동작(기능에는 영향 없음). 빌드 시 소스맵을 업로드하려면 `SENTRY_ORG`/`SENTRY_PROJECT`/`SENTRY_AUTH_TOKEN`도 설정
 - [ ] 구글 서치 콘솔 / 네이버 서치어드바이저에 sitemap 등록 (도메인 확보 후)
@@ -177,7 +177,7 @@ gumato/
 │   │   │   ├── filters/          # 전역 HTTP 예외 필터 (내부 오류 정보 비노출)
 │   │   │   ├── health/           # GET /api/health (DB 연결 확인, 도커 헬스체크용)
 │   │   │   ├── notification/     # 카카오 알림톡/SMS 발송 (솔라피 연동, 알림톡→SMS→콘솔 로그 순으로 대체)
-│   │   │   ├── email/            # 이메일 발송 (Resend 연동, 자격증명 미설정 시 콘솔 로그로 대체)
+│   │   │   ├── email/            # 이메일 발송 (Gmail SMTP 연동, 자격증명 미설정 시 콘솔 로그로 대체)
 │   │   │   ├── storage/          # S3 presigned URL 업로드 인터페이스
 │   │   │   └── validators/       # 한국 휴대폰번호 정규식, 목록 조회 DTO 공통 page/limit 검증 데코레이터
 │   │   │
