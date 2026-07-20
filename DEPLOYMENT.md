@@ -163,3 +163,6 @@ find ~/backups -name '*.sql.gz' -mtime +7 -delete
 - **`docker compose pull`이 GHCR에서 `unauthorized`/`denied`로 실패함**: 저장소가 비공개라 GHCR 패키지도 비공개입니다. GitHub Actions로 배포하면 매 실행마다 자동으로 로그인하지만, VM에서 수동으로 `pull`을 실행한다면 먼저 `docker login ghcr.io`가 되어 있어야 합니다 (8번 참고).
 - **Caddy가 인증서를 못 받음**: 80/443이 실제로 외부에서 열려 있어야 Let's Encrypt 검증이 됩니다 (Part A-3 두 단계 모두 확인).
 - **`DOMAIN` 관련 에러로 compose가 안 뜸**: 저장소 루트에 `.env` 파일(`DOMAIN=your-domain.com`)이 있는지 확인하세요.
+- **backend 로그에 `Access denied for user 'gumato'@...`가 반복됨**: mysql 컨테이너를 최초로 초기화할 때 쓰인 비밀번호(루트 `.env`의 `MYSQL_PASSWORD`)와 backend가 접속에 쓰는 비밀번호가 다른 상태입니다. `docker-compose.yml`의 backend `environment:`가 `DB_USER`/`DB_PASSWORD`를 루트 `.env`의 `${MYSQL_USER}`/`${MYSQL_PASSWORD}`에서 직접 가져오도록 되어 있어(`backend/.env`의 값은 무시됨) 이 둘이 어긋날 일은 이제 구조적으로 없어야 하지만, 그래도 발생한다면:
+  - **아직 실제 주문 데이터가 없다면**: `docker compose down` 후 `docker volume rm gumato_mysql_data`로 볼륨을 지우고 다시 `up -d`하면 현재 `.env` 값으로 깨끗하게 재초기화됩니다.
+  - **실제 주문 데이터가 있다면 볼륨을 절대 지우지 마세요.** 대신 `docker exec -it gumato-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD"`로 접속해 `ALTER USER 'gumato'@'%' IDENTIFIED BY '새 비밀번호';`로 DB 쪽 비밀번호를 원하는 값으로 바꾸고, 그 값을 루트 `.env`의 `MYSQL_PASSWORD`에도 맞춰 적어주면 데이터를 잃지 않고 해결됩니다.
