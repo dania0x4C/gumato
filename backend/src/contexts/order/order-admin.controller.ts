@@ -7,6 +7,7 @@ import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
 import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
 import { AdminOrderExportQueryDto } from './dto/admin-order-export-query.dto';
 import { PaginatedOrdersResponseDto } from './dto/paginated-orders-response.dto';
+import { OrderStatsResponseDto } from './dto/order-stats-response.dto';
 import {
   AdminOrderExportResponseDto,
   toAdminOrderExportResponseDto,
@@ -38,6 +39,12 @@ export class OrderAdminController {
       limit: query.limit,
       totalPages: Math.max(1, Math.ceil(total / query.limit)),
     };
+  }
+
+  // :id 라우트보다 먼저 선언해야 합니다. 그렇지 않으면 "stats"가 주문 id로 잘못 매칭됩니다.
+  @Get('stats')
+  async stats(): Promise<OrderStatsResponseDto> {
+    return this.orderService.getOrderStatsForAdmin();
   }
 
   // :id 라우트보다 먼저 선언해야 합니다. 그렇지 않으면 "export"가 주문 id로 잘못 매칭됩니다.

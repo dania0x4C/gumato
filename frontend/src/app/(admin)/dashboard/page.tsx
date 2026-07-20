@@ -4,10 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 
-interface AdminOrder {
-  id: string;
-  status: string;
-  totalAmount: number;
+interface OrderStats {
+  total: number;
+  counts: Record<string, number>;
 }
 
 interface AdminProduct {
@@ -80,7 +79,7 @@ type ExpandedCard = 'orders' | 'revenue' | 'products' | 'lowStock' | null;
 const GRANULARITY_LABELS: Record<Granularity, string> = { day: '일별', month: '월별', year: '연도별' };
 
 export default function DashboardPage(): JSX.Element {
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [orderStats, setOrderStats] = useState<OrderStats>({ total: 0, counts: {} });
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [expandedCard, setExpandedCard] = useState<ExpandedCard>(null);
 
@@ -102,7 +101,9 @@ export default function DashboardPage(): JSX.Element {
   const [revenueStatTotal, setRevenueStatTotal] = useState(0);
 
   useEffect(() => {
-    apiClient.get<AdminOrder[]>('/api/admin/orders').then((response) => setOrders(response.data));
+    apiClient
+      .get<OrderStats>('/api/admin/orders/stats')
+      .then((response) => setOrderStats(response.data));
     // 상품 목록은 관리자 목록 페이지네이션 API를 그대로 쓰되, "등록 상품" 카드는
     // 정확한 전체 개수(total)를 쓰고 "재고 부족" 카드는 최대 100개까지의 상품으로
     // 계산합니다(카탈로그가 이보다 커지면 별도 집계 API가 필요합니다).
@@ -203,7 +204,7 @@ export default function DashboardPage(): JSX.Element {
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <StatCard
           label="전체 주문"
-          value={`${orders.length}건`}
+          value={`${orderStats.total}건`}
           isActive={expandedCard === 'orders'}
           onClick={() => handleToggle('orders')}
         />
@@ -230,12 +231,7 @@ export default function DashboardPage(): JSX.Element {
       {expandedCard === 'orders' && (
         <DetailPanel title="주문 상태별 건수">
           <ul className="flex flex-col gap-1 text-sm">
-            {Object.entries(
-              orders.reduce<Record<string, number>>((acc, order) => {
-                acc[order.status] = (acc[order.status] ?? 0) + 1;
-                return acc;
-              }, {}),
-            ).map(([status, count]) => (
+            {Object.entries(orderStats.counts).map(([status, count]) => (
               <li key={status} className="flex justify-between border-b border-gray-100 py-1">
                 <span>{status}</span>
                 <span>{count}건</span>

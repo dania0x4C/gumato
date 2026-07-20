@@ -8,18 +8,16 @@ jest.mock('@/lib/api-client', () => ({
 
 const mockedGet = apiClient.get as jest.Mock;
 
-// 관리자 상품 목록 API가 배열에서 {items, total, ...} 페이지네이션 응답으로 바뀌었는데
-// 대시보드가 여전히 배열로 취급해 .filter()/.length에서 클라이언트 예외가 났던 회귀를
-// 방지하기 위한 테스트입니다.
+// 관리자 상품/주문 목록 API가 배열에서 {items, total, ...} 페이지네이션 응답으로
+// 바뀌었는데 대시보드가 여전히 배열로 취급해(.filter()/.length, 심지어 페이지네이션된
+// 주문 응답 객체에는 length 자체가 없어 "undefined건"으로 표시됨) 클라이언트에서
+// 값이 깨졌던 회귀를 방지하기 위한 테스트입니다.
 describe('DashboardPage', () => {
   beforeEach(() => {
     mockedGet.mockImplementation((url: string) => {
-      if (url === '/api/admin/orders') {
+      if (url === '/api/admin/orders/stats') {
         return Promise.resolve({
-          data: [
-            { id: 'order-1', status: 'PAID', totalAmount: 10000 },
-            { id: 'order-2', status: 'PENDING_PAYMENT', totalAmount: 5000 },
-          ],
+          data: { total: 2, counts: { PAID: 1, PENDING_PAYMENT: 1 } },
         });
       }
       if (url === '/api/admin/products') {
@@ -66,10 +64,20 @@ describe('DashboardPage', () => {
     expect(screen.queryByText('양파')).not.toBeInTheDocument();
   });
 
-  it('전체 주문 카드는 주문 배열의 길이를 표시한다', async () => {
+  it('전체 주문 카드는 집계 API가 내려준 total을 표시한다', async () => {
     render(<DashboardPage />);
 
     await waitFor(() => expect(screen.getByText('2건')).toBeInTheDocument());
+  });
+
+  it('전체 주문 카드를 펼치면 상태별 건수를 보여준다', async () => {
+    render(<DashboardPage />);
+    await waitFor(() => expect(screen.getByText('2건')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('전체 주문'));
+
+    expect(await screen.findByText('PAID')).toBeInTheDocument();
+    expect(screen.getByText('PENDING_PAYMENT')).toBeInTheDocument();
   });
 
   // "매출" 스탯카드가 주문(order.status)을 자체 합산하면, 배송 이후 환불된 주문처럼
@@ -78,7 +86,6 @@ describe('DashboardPage', () => {
   it('매출 카드는 주문 목록이 아니라 결제확인 기준 집계(analytics/revenue) 합계를 표시한다', async () => {
     render(<DashboardPage />);
 
-    // orders 응답 기준 합계(10,000원)가 아니라 analytics/revenue 응답 기준 합계(11,000원)여야 함
     await waitFor(() => expect(screen.getByText('11,000원')).toBeInTheDocument());
     expect(screen.queryByText('10,000원')).not.toBeInTheDocument();
   });

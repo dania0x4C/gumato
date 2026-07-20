@@ -27,6 +27,7 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
 import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
 import { AdminOrderSortBy } from './dto/admin-order-sort-by.enum';
+import { OrderStatsResponseDto } from './dto/order-stats-response.dto';
 import {
   NOTIFICATION_SERVICE,
   NotificationService,
@@ -304,6 +305,26 @@ export class OrderService {
     const order = await this.findByOrderNumberForGuest(dto);
     order.user = { id: userId } as never;
     return this.orderRepository.save(order);
+  }
+
+  // 대시보드의 "전체 주문"/"주문 상태별 건수" 카드용입니다. 페이지네이션 도입 이후
+  // 관리자 주문 목록 API가 최대 limit개만 내려주게 되어, 이 통계는 전체 건수가
+  // 필요한 이 용도로는 더 이상 쓸 수 없습니다 — DB에서 직접 집계합니다.
+  async getOrderStatsForAdmin(): Promise<OrderStatsResponseDto> {
+    const rows = await this.orderRepository
+      .createQueryBuilder('order')
+      .select('order.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('order.status')
+      .getRawMany<{ status: OrderStatus; count: string }>();
+
+    const counts = rows.reduce<Record<string, number>>((acc, row) => {
+      acc[row.status] = Number(row.count);
+      return acc;
+    }, {});
+    const total = rows.reduce((sum, row) => sum + Number(row.count), 0);
+
+    return { total, counts };
   }
 
   async findAllForAdmin(query: AdminOrderQueryDto): Promise<{ items: Order[]; total: number }> {
