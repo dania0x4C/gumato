@@ -48,12 +48,36 @@ function loadDaumPostcodeScript(): Promise<void> {
   return loadPromise;
 }
 
-export async function openDaumPostcode(): Promise<DaumPostcodeResult> {
-  await loadDaumPostcodeScript();
-
-  return new Promise((resolve) => {
-    new window.daum!.Postcode({
-      oncomplete: (data) => resolve(data),
-    }).open();
+// 주소검색 버튼이 있는 화면에서 마운트 시 미리 호출해두면, 실제 클릭 시점엔 스크립트가
+// 이미 로드되어 있어 openDaumPostcode()가 완전히 동기적으로 팝업을 열 수 있습니다.
+export function preloadDaumPostcodeScript(): void {
+  loadDaumPostcodeScript().catch(() => {
+    // 프리로드 실패는 조용히 무시합니다 — 클릭 시 openDaumPostcode()가 다시 시도하고,
+    // 그때도 실패하면 호출부가 에러 메시지를 보여줍니다.
   });
+}
+
+export function openDaumPostcode(): Promise<DaumPostcodeResult> {
+  // 스크립트가 이미 로드되어 있으면 await를 거치지 않고(마이크로태스크로도 넘기지 않고)
+  // 같은 이벤트 루프 틱 안에서 팝업을 엽니다. 브라우저 팝업 차단기는 "사용자 클릭 처리
+  // 중에 동기적으로 호출된 window.open"만 허용하는 경우가 많아서, await 한 번이라도
+  // 거치면(비동기로 로드된 뒤에 열면) 클릭과 무관한 팝업으로 판단해 조용히 막을 수
+  // 있습니다 — 실제로 로컬(스크립트가 이미 캐시됨)에서는 되고 운영에서는 안 되는
+  // 증상으로 나타났습니다.
+  if (window.daum?.Postcode) {
+    return new Promise((resolve) => {
+      new window.daum!.Postcode({
+        oncomplete: (data) => resolve(data),
+      }).open();
+    });
+  }
+
+  return loadDaumPostcodeScript().then(
+    () =>
+      new Promise((resolve) => {
+        new window.daum!.Postcode({
+          oncomplete: (data) => resolve(data),
+        }).open();
+      }),
+  );
 }

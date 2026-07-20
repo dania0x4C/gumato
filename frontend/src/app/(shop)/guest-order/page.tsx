@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
-import { openDaumPostcode } from '@/lib/daum-postcode';
+import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode';
 import { SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import type { BankAccount } from '@/lib/bank-account';
 import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
@@ -47,6 +47,10 @@ export default function GuestOrderPage(): JSX.Element {
   // 배송비는 어차피 주문 생성 시 서버가 다시 계산합니다.
   const [shippingFee, setShippingFee] = useState(SHIPPING_FEE);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(FREE_SHIPPING_THRESHOLD);
+  // 클릭 시점에 스크립트가 이미 로드되어 있어야 팝업 차단 없이 동기적으로 열립니다.
+  useEffect(() => {
+    preloadDaumPostcodeScript();
+  }, []);
   useEffect(() => {
     apiClient
       .get<{ shippingFee: number; freeShippingThreshold: number }>('/api/settings')

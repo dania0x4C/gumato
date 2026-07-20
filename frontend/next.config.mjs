@@ -18,14 +18,18 @@ const contentSecurityPolicy = [
   // 다음(카카오) 우편번호 서비스는 별도 API 키 없이 쓰는 대신, 이 스크립트 도메인을
   // 직접 허용해야 합니다 — 없으면 API 키 문제가 아니라 CSP가 스크립트 로드 자체를
   // 막아 주소검색 버튼을 눌러도 아무 반응이 없습니다.
-  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://t1.daumcdn.net",
-  "style-src 'self' 'unsafe-inline'",
+  // 다음 우편번호 서비스는 t1.daumcdn.net 외에 ssl.daumcdn.net에서도 스크립트/리소스를
+  // 불러올 수 있어(팝업 내부에서 추가로 로드하는 리소스 포함) 도메인 전체(*.daumcdn.net)를 허용합니다.
+  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://*.daumcdn.net",
+  "style-src 'self' 'unsafe-inline' https://*.daumcdn.net",
   // 상품 이미지가 S3/R2/Oracle Object Storage 등 배포 환경마다 다른 도메인일 수 있어 https 전체를 허용합니다.
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  `connect-src 'self' ${apiBaseUrl} ${storageOrigin} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io`,
-  // 다음 우편번호 서비스는 팝업 레이어를 iframe으로 띄우므로 frame-src에도 필요합니다.
-  "frame-src https://js.tosspayments.com https://*.tosspayments.com https://postcode.map.daum.net",
+  `connect-src 'self' ${apiBaseUrl} ${storageOrigin} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io https://*.daumcdn.net`,
+  // 다음 우편번호 서비스의 실제 팝업 주소가 postcode.map.daum.net이 아니라
+  // postcode.map.kakao.com으로 이전되어 있어(카카오로 도메인 통합), *.daum.net과
+  // *.kakao.com 둘 다 허용해야 합니다.
+  "frame-src https://js.tosspayments.com https://*.tosspayments.com https://*.daum.net https://*.kakao.com",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'self'",

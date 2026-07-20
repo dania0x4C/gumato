@@ -6,7 +6,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
-import { openDaumPostcode } from '@/lib/daum-postcode';
+import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode';
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
 import { getTrackingUrl } from '@/lib/courier-tracking';
@@ -77,6 +77,10 @@ export default function MyPage(): JSX.Element {
   // 배송비는 어차피 주문 생성 시 서버가 다시 계산합니다.
   const [shippingFee, setShippingFee] = useState(SHIPPING_FEE);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(FREE_SHIPPING_THRESHOLD);
+  // 클릭 시점에 스크립트가 이미 로드되어 있어야 팝업 차단 없이 동기적으로 열립니다.
+  useEffect(() => {
+    preloadDaumPostcodeScript();
+  }, []);
   useEffect(() => {
     apiClient
       .get<{ shippingFee: number; freeShippingThreshold: number }>('/api/settings')
