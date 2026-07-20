@@ -13,6 +13,11 @@ concurrency:
 env:
   NODE_VERSION: '20'
   REGISTRY: ghcr.io
+  # Next.js는 NEXT_PUBLIC_* 값을 런타임이 아니라 빌드 시점에 JS 번들 안에 그대로
+  # 박아넣습니다. 그래서 여기서 실제 운영 도메인으로 빌드해 GHCR에 올려야, 서버는
+  # 이 이미지를 pull만 해도 곧바로 올바른 주소로 동작합니다(서버에서 다시 빌드하며
+  # 값을 채워줄 필요가 없음). 도메인이 바뀌면 이 값만 바꾸면 됩니다.
+  PROD_SITE_URL: https://gumato.kro.kr
 
 jobs:
   changes:
@@ -163,6 +168,10 @@ jobs:
         with:
           context: ./frontend
           push: ${{ github.event_name == 'push' }}
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ env.PROD_SITE_URL }}
+            NEXT_PUBLIC_SITE_URL=${{ env.PROD_SITE_URL }}
+            NEXT_PUBLIC_APP_NAME=규마토
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_REPO }}/frontend:${{ github.sha }},${{ env.REGISTRY }}/${{ env.IMAGE_REPO }}/frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
