@@ -7,7 +7,11 @@ import { withSentryConfig } from '@sentry/nextjs';
 // script/frame-src에 토스페이먼츠 결제위젯 도메인을 허용해야 카드 결제가 동작합니다.
 // connect-src에는 백엔드 API 도메인(NEXT_PUBLIC_API_BASE_URL, 프론트와 다른 origin일 수
 // 있음)을 반드시 포함해야 합니다 — 빠뜨리면 상품 목록/주문 등 모든 API 호출이 막힙니다.
+// 관리자 이미지 업로드는 브라우저가 presigned URL로 스토리지(S3/R2/Oracle Object
+// Storage)에 직접 PUT하므로, 그 origin도 connect-src에 없으면 CSP가 업로드 요청 자체를
+// 막아버립니다(백엔드 CORS 설정과는 별개의 방어선이라 둘 다 필요).
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
+const storageOrigin = process.env.NEXT_PUBLIC_STORAGE_ORIGIN ?? '';
 const contentSecurityPolicy = [
   "default-src 'self'",
   // Next.js가 하이드레이션에 인라인 스크립트를 쓰기 때문에 'unsafe-inline'이 필요합니다.
@@ -16,7 +20,7 @@ const contentSecurityPolicy = [
   // 상품 이미지가 S3/R2/Oracle Object Storage 등 배포 환경마다 다른 도메인일 수 있어 https 전체를 허용합니다.
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  `connect-src 'self' ${apiBaseUrl} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io`,
+  `connect-src 'self' ${apiBaseUrl} ${storageOrigin} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io`,
   "frame-src https://js.tosspayments.com https://*.tosspayments.com",
   "object-src 'none'",
   "base-uri 'self'",

@@ -113,6 +113,7 @@ DNS는 전파에 몇 분~몇 시간 걸릴 수 있습니다. `nslookup your-doma
    AWS_S3_ENDPOINT=https://<네임스페이스>.compat.objectstorage.<리전>.oraclecloud.com
    ```
 4. 버킷을 Public으로 설정하거나, CDN/커스텀 도메인을 연결했다면 `AWS_S3_PUBLIC_BASE_URL`도 설정하세요.
+5. 관리자 화면에서 업로드하면 브라우저가 presigned URL로 이 스토리지 origin에 직접 PUT합니다. 이 origin을 `.github/workflows/ci.yml`의 `PROD_STORAGE_ORIGIN`에도 넣고(프론트 이미지가 이 값을 빌드 시점에 CSP `connect-src`에 박아넣습니다), 코드를 다시 push해 이미지를 새로 빌드해야 합니다 — 빠뜨리면 백엔드는 정상인데 브라우저 콘솔에 `Content-Security-Policy` 에러와 함께 업로드만 조용히 실패합니다 (CORS와는 별개의 방어선이라 CORS만 맞춰서는 해결되지 않습니다).
 
 ### 8. 이미지는 서버에서 빌드하지 않습니다 — GitHub Actions가 미리 만들어둠
 `main`에 푸시하면 `.github/workflows/ci.yml`이 GitHub의 무료 러너에서 backend/frontend 이미지를 빌드해 `ghcr.io/dania0x4c/gumato/{backend,frontend}:latest`로 올려둡니다(보통 1~2분). **사양이 낮은 VM에서 직접 빌드하는 일은 없습니다** — VM은 완성된 이미지를 내려받아 컨테이너로 띄우기만 합니다. `docker-compose.prod.yml`이 이 두 서비스에 `image:`를 지정해두어, `pull`은 그 이미지를 받고 `up -d`는 (`--build`를 주지 않는 한) 받아둔 이미지를 그대로 씁니다.

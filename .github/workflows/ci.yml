@@ -18,6 +18,9 @@ env:
   # 이 이미지를 pull만 해도 곧바로 올바른 주소로 동작합니다(서버에서 다시 빌드하며
   # 값을 채워줄 필요가 없음). 도메인이 바뀌면 이 값만 바꾸면 됩니다.
   PROD_SITE_URL: https://gumato.kro.kr
+  # 관리자 이미지 업로드가 브라우저에서 presigned URL로 직접 PUT하는 오브젝트
+  # 스토리지 origin입니다. CSP connect-src에 포함되어야 업로드가 차단되지 않습니다.
+  PROD_STORAGE_ORIGIN: https://axsqwowfcdru.compat.objectstorage.ap-osaka-1.oraclecloud.com
 
 jobs:
   changes:
@@ -172,6 +175,7 @@ jobs:
             NEXT_PUBLIC_API_BASE_URL=${{ env.PROD_SITE_URL }}
             NEXT_PUBLIC_SITE_URL=${{ env.PROD_SITE_URL }}
             NEXT_PUBLIC_APP_NAME=규마토
+            NEXT_PUBLIC_STORAGE_ORIGIN=${{ env.PROD_STORAGE_ORIGIN }}
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_REPO }}/frontend:${{ github.sha }},${{ env.REGISTRY }}/${{ env.IMAGE_REPO }}/frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
