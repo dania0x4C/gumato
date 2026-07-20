@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 
@@ -23,6 +23,15 @@ interface AdminCoupon {
   createdAt: string;
 }
 
+type CouponSortBy = 'newest' | 'oldest' | 'usedCount' | 'validUntil';
+
+const SORT_LABELS: Record<CouponSortBy, string> = {
+  newest: '등록 최신순',
+  oldest: '등록 오래된순',
+  usedCount: '사용 많은순',
+  validUntil: '마감 임박순',
+};
+
 const EMPTY_FORM = {
   code: '',
   description: '',
@@ -41,12 +50,33 @@ export default function AdminCouponsPage(): JSX.Element {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sortBy, setSortBy] = useState<CouponSortBy>('newest');
 
   const loadCoupons = (): void => {
     apiClient.get<AdminCoupon[]>('/api/admin/coupons').then((response) => setCoupons(response.data));
   };
 
   useEffect(loadCoupons, []);
+
+  const sortedCoupons = useMemo(() => {
+    return [...coupons].sort((a, b) => {
+      switch (sortBy) {
+        case 'oldest':
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case 'usedCount':
+          return b.usedCount - a.usedCount;
+        case 'validUntil': {
+          // 마감일이 없는(무제한) 쿠폰은 급할 게 없으니 맨 뒤로 보냅니다.
+          const aTime = a.validUntil ? new Date(a.validUntil).getTime() : Number.POSITIVE_INFINITY;
+          const bTime = b.validUntil ? new Date(b.validUntil).getTime() : Number.POSITIVE_INFINITY;
+          return aTime - bTime;
+        }
+        case 'newest':
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+  }, [coupons, sortBy]);
 
   const handleCreate = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
@@ -189,6 +219,23 @@ export default function AdminCouponsPage(): JSX.Element {
       </form>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
 
+      <div className="mb-3 flex justify-end">
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-gray-600">정렬</span>
+          <select
+            value={sortBy}
+            onChange={(event) => setSortBy(event.target.value as CouponSortBy)}
+            className="rounded border border-gray-300 px-3 py-2"
+          >
+            {(Object.keys(SORT_LABELS) as CouponSortBy[]).map((key) => (
+              <option key={key} value={key}>
+                {SORT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead>
@@ -202,7 +249,7 @@ export default function AdminCouponsPage(): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            {coupons.map((coupon) => (
+            {sortedCoupons.map((coupon) => (
               <tr
                 key={coupon.id}
                 className={`border-b border-gray-100 ${coupon.isActive ? '' : 'opacity-50'}`}
@@ -259,7 +306,7 @@ export default function AdminCouponsPage(): JSX.Element {
                 </td>
               </tr>
             ))}
-            {coupons.length === 0 && (
+            {sortedCoupons.length === 0 && (
               <tr>
                 <td colSpan={6} className="py-4 text-sm text-gray-500">
                   등록된 쿠폰이 없습니다.

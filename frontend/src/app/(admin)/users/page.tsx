@@ -16,12 +16,21 @@ interface AdminUser {
 
 const PAGE_SIZE = 20;
 
+type UserSortBy = 'newest' | 'oldest' | 'name';
+
+const SORT_LABELS: Record<UserSortBy, string> = {
+  newest: '가입 최신순',
+  oldest: '가입 오래된순',
+  name: '이름순',
+};
+
 export default function AdminUsersPage(): JSX.Element {
   const currentUser = useAuthStore((state) => state.user);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<UserSortBy>('newest');
   // 관리자 승격은 본인 비밀번호 재확인이 필요한데, window.prompt는 입력이 화면에
   // 그대로 노출돼(마스킹 없음) 옆에서 지켜보는 사람에게 그대로 보일 수 있었습니다.
   const [promotionTarget, setPromotionTarget] = useState<AdminUser | null>(null);
@@ -36,18 +45,30 @@ export default function AdminUsersPage(): JSX.Element {
 
   const filteredUsers = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) {
-      return users;
-    }
-    return users.filter(
-      (user) =>
-        user.email.toLowerCase().includes(keyword) || user.name.toLowerCase().includes(keyword),
-    );
-  }, [users, search]);
+    const filtered = !keyword
+      ? users
+      : users.filter(
+          (user) =>
+            user.email.toLowerCase().includes(keyword) ||
+            user.name.toLowerCase().includes(keyword),
+        );
+
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case 'oldest':
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case 'name':
+          return a.name.localeCompare(b.name, 'ko');
+        case 'newest':
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+  }, [users, search, sortBy]);
 
   useEffect(() => {
     setPage(1);
-  }, [search]);
+  }, [search, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
   const pagedUsers = filteredUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -99,13 +120,29 @@ export default function AdminUsersPage(): JSX.Element {
         이메일을 확인하고 원하는 계정에 관리자 권한을 부여하거나 회수할 수 있습니다.
       </p>
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
-      <input
-        type="search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder="이름 또는 이메일로 검색"
-        className="mb-4 w-64 rounded border border-gray-300 px-3 py-2 text-sm"
-      />
+      <div className="mb-4 flex flex-wrap gap-2">
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="이름 또는 이메일로 검색"
+          className="w-64 rounded border border-gray-300 px-3 py-2 text-sm"
+        />
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-gray-600">정렬</span>
+          <select
+            value={sortBy}
+            onChange={(event) => setSortBy(event.target.value as UserSortBy)}
+            className="rounded border border-gray-300 px-3 py-2"
+          >
+            {(Object.keys(SORT_LABELS) as UserSortBy[]).map((key) => (
+              <option key={key} value={key}>
+                {SORT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead>
