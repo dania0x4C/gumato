@@ -187,7 +187,6 @@ export default function GuestOrderPage(): JSX.Element {
   };
 
   if (completedOrder) {
-    const priceChanged = completedOrder.totalAmount !== total;
     return (
       <div className="mx-auto max-w-md text-center">
         <h1 className="mb-4 text-xl font-bold">주문이 접수되었습니다</h1>
@@ -197,11 +196,6 @@ export default function GuestOrderPage(): JSX.Element {
         <p className="mb-6 rounded border border-gray-300 bg-gray-50 py-4 text-2xl font-bold tracking-wide">
           {completedOrder.orderNumber}
         </p>
-        {priceChanged && (
-          <p className="mb-2 text-xs text-amber-600">
-            (상품 가격 변동으로 장바구니에 표시됐던 금액과 달라졌습니다)
-          </p>
-        )}
         <div className="mb-6">
           <DepositInfo
             bankAccount={completedOrder.bankAccount}

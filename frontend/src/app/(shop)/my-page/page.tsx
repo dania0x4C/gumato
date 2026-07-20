@@ -175,8 +175,6 @@ export default function MyPage(): JSX.Element {
           ? { orderId: order.id, method: 'CARD' }
           : { orderId: order.id, depositorName },
       );
-      // 장바구니에 담을 때의 가격은 스냅샷이라, 그 사이 가격이 바뀌었다면 실제 결제금액과 다를 수 있습니다.
-      const priceChanged = Number(order.totalAmount) !== total;
       clearCart();
       setAgreedToPolicy(false);
       setZonecode('');
@@ -207,11 +205,7 @@ export default function MyPage(): JSX.Element {
         return;
       }
 
-      setMessage(
-        priceChanged
-          ? `주문이 접수되었습니다. (실제 결제금액 ${Number(order.totalAmount).toLocaleString()}원 — 상품 가격 변동으로 장바구니에 표시된 금액과 달라졌습니다)`
-          : '주문이 접수되었습니다.',
-      );
+      setMessage('주문이 접수되었습니다.');
       setDepositInfo({ bankAccount: payment.bankAccount ?? null, amount: Number(order.totalAmount) });
       loadOrders();
     } catch (err) {
