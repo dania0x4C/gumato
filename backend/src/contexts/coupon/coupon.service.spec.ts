@@ -27,7 +27,7 @@ describe('CouponService', () => {
     }) as Coupon;
 
   let couponRepository: jest.Mocked<
-    Pick<Repository<Coupon>, 'findOne' | 'find' | 'create' | 'save'>
+    Pick<Repository<Coupon>, 'findOne' | 'find' | 'create' | 'save' | 'createQueryBuilder'>
   >;
   let couponUsageRepository: jest.Mocked<Pick<Repository<CouponUsage>, 'count'>>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
@@ -39,6 +39,7 @@ describe('CouponService', () => {
       find: jest.fn(),
       create: jest.fn().mockImplementation((value) => value),
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'coupon-1', ...value })),
+      createQueryBuilder: jest.fn(),
     };
     couponUsageRepository = { count: jest.fn().mockResolvedValue(0) };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
@@ -299,6 +300,39 @@ describe('CouponService', () => {
 
       await expect(service.previewDiscount('WELCOME10', 10000)).resolves.toBeDefined();
       expect(couponUsageRepository.count).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findAllPubliclyAvailable', () => {
+    it('활성화 + 기간 내 + 한도 미소진 조건으로 필터링해서 조회한다', async () => {
+      const coupons = [buildCoupon()];
+      const queryBuilderMock = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue(coupons),
+      };
+      couponRepository.createQueryBuilder.mockReturnValue(
+        queryBuilderMock as unknown as ReturnType<Repository<Coupon>['createQueryBuilder']>,
+      );
+
+      const result = await service.findAllPubliclyAvailable();
+
+      expect(queryBuilderMock.where).toHaveBeenCalledWith('coupon.isActive = :isActive', {
+        isActive: true,
+      });
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        '(coupon.validFrom IS NULL OR coupon.validFrom <= :now)',
+        expect.objectContaining({ now: expect.any(Date) }),
+      );
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        '(coupon.validUntil IS NULL OR coupon.validUntil >= :now)',
+        expect.objectContaining({ now: expect.any(Date) }),
+      );
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        '(coupon.usageLimit IS NULL OR coupon.usedCount < coupon.usageLimit)',
+      );
+      expect(result).toBe(coupons);
     });
   });
 });

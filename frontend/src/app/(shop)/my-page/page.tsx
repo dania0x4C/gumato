@@ -13,6 +13,7 @@ import type { BankAccount } from '@/lib/bank-account';
 import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
 import { DepositInfo } from '@/components/deposit-info';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
+import { AvailableCoupons } from '@/components/available-coupons';
 
 type PaymentMethod = 'BANK_TRANSFER' | 'CARD';
 
@@ -76,19 +77,21 @@ export default function MyPage(): JSX.Element {
   const total = itemsTotal + estimatedShippingFee - discountAmount;
   const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - itemsTotal);
 
-  const handleApplyCoupon = async (): Promise<void> => {
-    if (!couponCode.trim() || isApplyingCoupon) {
+  const handleApplyCoupon = async (codeOverride?: string): Promise<void> => {
+    const code = (codeOverride ?? couponCode).trim();
+    if (!code || isApplyingCoupon) {
       return;
     }
+    setCouponCode(code);
     setCouponError(null);
     setIsApplyingCoupon(true);
     try {
       const { data } = await apiClient.post<{ discountAmount: number }>('/api/coupons/preview', {
-        code: couponCode.trim(),
+        code,
         itemsAmount: itemsTotal,
         recipientPhone: recipientPhone || undefined,
       });
-      setAppliedCoupon({ code: couponCode.trim(), discountAmount: data.discountAmount });
+      setAppliedCoupon({ code, discountAmount: data.discountAmount });
     } catch (err) {
       setAppliedCoupon(null);
       setCouponError(getErrorMessage(err, '쿠폰을 적용할 수 없습니다.'));
@@ -359,7 +362,7 @@ export default function MyPage(): JSX.Element {
                   />
                   <button
                     type="button"
-                    onClick={handleApplyCoupon}
+                    onClick={() => void handleApplyCoupon()}
                     disabled={isApplyingCoupon}
                     className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm disabled:text-gray-300"
                   >
@@ -369,6 +372,11 @@ export default function MyPage(): JSX.Element {
               )}
             </div>
             {couponError && <p className="mb-2 text-xs text-red-500">{couponError}</p>}
+            {!appliedCoupon && (
+              <div className="mb-3">
+                <AvailableCoupons onSelect={(code) => void handleApplyCoupon(code)} />
+              </div>
+            )}
             {discountAmount > 0 && (
               <div className="mb-1 flex justify-between text-sm text-brand-700">
                 <span>쿠폰 할인</span>

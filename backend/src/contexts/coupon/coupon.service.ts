@@ -47,6 +47,23 @@ export class CouponService {
     return this.couponRepository.find({ order: { createdAt: 'DESC' } });
   }
 
+  // 지금까지는 쿠폰 코드를 이미 알고 있어야만(마케팅 문자 등 외부 경로) 체크아웃에서
+  // 입력할 수 있었고, 사이트 안에서는 어떤 쿠폰이 있는지 전혀 보여주지 않았습니다.
+  // 지금 실제로 쓸 수 있는(활성화 + 기간 내 + 전체 한도 미소진) 쿠폰만 공개로 노출합니다.
+  // 1인당 한도는 연락처별로 다르게 남을 수 있어(체크아웃 전에는 특정할 수 없음) 이
+  // 목록에서는 걸러내지 않고, 실제 적용 시점(previewDiscount/applyCoupon)에 가려집니다.
+  async findAllPubliclyAvailable(): Promise<Coupon[]> {
+    const now = new Date();
+    return this.couponRepository
+      .createQueryBuilder('coupon')
+      .where('coupon.isActive = :isActive', { isActive: true })
+      .andWhere('(coupon.validFrom IS NULL OR coupon.validFrom <= :now)', { now })
+      .andWhere('(coupon.validUntil IS NULL OR coupon.validUntil >= :now)', { now })
+      .andWhere('(coupon.usageLimit IS NULL OR coupon.usedCount < coupon.usageLimit)')
+      .orderBy('coupon.createdAt', 'DESC')
+      .getMany();
+  }
+
   async update(id: string, dto: UpdateCouponDto, actorEmail: string): Promise<Coupon> {
     const coupon = await this.couponRepository.findOne({ where: { id } });
     if (!coupon) {
