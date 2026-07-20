@@ -11,6 +11,7 @@ import { RestockSubscriptionService } from './restock-subscription.service';
 import { ProductController } from './product.controller';
 import { ProductAdminController } from './product-admin.controller';
 import { StockMovementAdminController } from './stock-movement-admin.controller';
+import { RestockSubscriptionAdminController } from './restock-subscription-admin.controller';
 import { StorageModule } from '../../core/storage/storage.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { EmailModule } from '../../core/email/email.module';
@@ -32,7 +33,12 @@ import { ReviewModule } from '../review/review.module';
     NotificationModule,
     ReviewModule,
   ],
-  controllers: [ProductController, ProductAdminController, StockMovementAdminController],
+  controllers: [
+    ProductController,
+    ProductAdminController,
+    StockMovementAdminController,
+    RestockSubscriptionAdminController,
+  ],
   providers: [ProductService, StockMovementService, RestockSubscriptionService],
   exports: [ProductService, StockMovementService, RestockSubscriptionService],
 })

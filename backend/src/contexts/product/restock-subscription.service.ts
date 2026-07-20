@@ -1,12 +1,14 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { createHash, randomBytes } from 'crypto';
 import { RestockSubscription } from './domain/restock-subscription.entity';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
+import { AdminRestockSubscriptionQueryDto } from './dto/admin-restock-subscription-query.dto';
+import { AdminRestockSubscriptionStatus } from './dto/admin-restock-subscription-status.enum';
 import { KOREAN_PHONE_PATTERN } from '../../core/validators/korean-phone.pattern';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 import {
@@ -187,6 +189,49 @@ export class RestockSubscriptionService {
       return;
     }
     await this.repository.save(newSubscriptions);
+  }
+
+  async findAllForAdmin(
+    query: AdminRestockSubscriptionQueryDto,
+  ): Promise<{ items: RestockSubscription[]; total: number }> {
+    const qb = this.repository
+      .createQueryBuilder('subscription')
+      .innerJoin('subscription.product', 'product')
+      .orderBy('subscription.createdAt', 'DESC');
+
+    if (query.search) {
+      qb.andWhere('product.name LIKE :search', { search: `%${query.search}%` });
+    }
+    if (query.status === AdminRestockSubscriptionStatus.UNVERIFIED) {
+      qb.andWhere('subscription.verifiedAt IS NULL');
+    } else if (query.status === AdminRestockSubscriptionStatus.PENDING) {
+      qb.andWhere('subscription.verifiedAt IS NOT NULL').andWhere('subscription.notified = false');
+    } else if (query.status === AdminRestockSubscriptionStatus.NOTIFIED) {
+      qb.andWhere('subscription.notified = true');
+    }
+
+    const total = await qb.getCount();
+    if (total === 0) {
+      return { items: [], total: 0 };
+    }
+
+    // join이 있으면 skip()/take()가 조용히 무시되므로 offset()/limit()을 씁니다
+    // (관리자 주문 목록 페이지네이션과 동일한 이유).
+    const idRows = await qb
+      .select('subscription.id', 'id')
+      .offset((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .getRawMany<{ id: string }>();
+
+    // product/productOption이 eager 관계라도 QueryBuilder로 가져온 엔티티에는 자동으로
+    // 채워지지 않으므로(eager는 find()류에만 적용됨), id만 뽑아 find()로 다시 조회합니다.
+    const rows = await this.repository.find({ where: { id: In(idRows.map((row) => row.id)) } });
+    const rowsById = new Map(rows.map((row) => [row.id, row]));
+    const items = idRows
+      .map((row) => rowsById.get(row.id))
+      .filter((row): row is RestockSubscription => !!row);
+
+    return { items, total };
   }
 
   // 관리자가 재고를 0에서 1 이상으로 바꿨을 때 ProductService가 호출합니다.
