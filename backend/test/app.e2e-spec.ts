@@ -2,6 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import request from 'supertest';
+import cookieParser from 'cookie-parser';
 import { AppModule } from '../src/app.module';
 import { HttpExceptionFilter } from '../src/core/filters/http-exception.filter';
 import { Product } from '../src/contexts/product/domain/product.entity';
@@ -26,6 +27,10 @@ describe('Gumato API (e2e)', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
+    // main.ts의 bootstrap()과 동일하게 cookie-parser를 붙여야 httpOnly 쿠키로 오는
+    // JWT를 jwt.strategy.ts의 cookieExtractor가 req.cookies에서 읽을 수 있습니다.
+    // 이게 없으면 Set-Cookie는 정상 발급되어도 인증 라우트가 항상 401을 반환합니다.
+    app.use(cookieParser());
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }),
     );
@@ -70,19 +75,28 @@ describe('Gumato API (e2e)', () => {
   });
 
   describe('회원가입 -> 로그인 -> 내 정보 조회', () => {
-    let accessToken: string;
+    // 토큰은 이제 응답 본문이 아니라 httpOnly Set-Cookie로만 내려오므로, supertest의
+    // agent(브라우저처럼 쿠키를 자동으로 저장하고 다음 요청에 실어 보내는 클라이언트)로
+    // 로그인 상태를 이어갑니다. app은 바깥 beforeAll에서 초기화되므로, describe 콜백이
+    // 실행되는 시점(수집 단계)이 아니라 이 안의 beforeAll에서 agent를 만들어야 합니다.
+    let agent: ReturnType<typeof request.agent>;
 
-    it('회원가입에 성공하면 JWT와 사용자 정보를 반환한다', async () => {
-      const response = await request(app.getHttpServer()).post('/api/auth/register').send({
+    beforeAll(() => {
+      agent = request.agent(app.getHttpServer());
+    });
+
+    it('회원가입에 성공하면 쿠키로 토큰을 내려주고 사용자 정보를 반환한다', async () => {
+      const response = await agent.post('/api/auth/register').send({
         email: testEmail,
         password: testPassword,
         name: 'E2E 테스터',
       });
 
       expect(response.status).toBe(201);
-      expect(response.body.accessToken).toEqual(expect.any(String));
+      expect(response.body.accessToken).toBeUndefined();
       expect(response.body.user.email).toBe(testEmail);
       expect(response.body.user.role).toBe('CUSTOMER');
+      expect(response.headers['set-cookie']?.[0]).toContain('access_token=');
     });
 
     it('같은 이메일로 다시 가입하면 409를 반환한다', async () => {
@@ -95,15 +109,14 @@ describe('Gumato API (e2e)', () => {
       expect(response.status).toBe(409);
     });
 
-    it('올바른 이메일/비밀번호로 로그인하면 토큰을 받는다', async () => {
-      const response = await request(app.getHttpServer()).post('/api/auth/login').send({
+    it('올바른 이메일/비밀번호로 로그인하면 쿠키로 토큰을 받는다', async () => {
+      const response = await agent.post('/api/auth/login').send({
         email: testEmail,
         password: testPassword,
       });
 
       expect(response.status).toBe(200);
-      accessToken = response.body.accessToken;
-      expect(accessToken).toEqual(expect.any(String));
+      expect(response.headers['set-cookie']?.[0]).toContain('access_token=');
     });
 
     it('토큰 없이 보호된 라우트에 접근하면 한글 메시지와 함께 401을 반환한다', async () => {
@@ -113,21 +126,25 @@ describe('Gumato API (e2e)', () => {
       expect(response.body.message).toBe('인증이 필요합니다.');
     });
 
-    it('토큰으로 /api/auth/me를 조회하면 본인 정보를 반환한다', async () => {
-      const response = await request(app.getHttpServer())
-        .get('/api/auth/me')
-        .set('Authorization', `Bearer ${accessToken}`);
+    it('로그인 쿠키로 /api/auth/me를 조회하면 본인 정보를 반환한다', async () => {
+      const response = await agent.get('/api/auth/me');
 
       expect(response.status).toBe(200);
       expect(response.body.email).toBe(testEmail);
     });
 
     it('일반 회원(CUSTOMER)은 관리자 전용 라우트에서 403을 받는다', async () => {
-      const response = await request(app.getHttpServer())
-        .get('/api/admin/orders')
-        .set('Authorization', `Bearer ${accessToken}`);
+      const response = await agent.get('/api/admin/orders');
 
       expect(response.status).toBe(403);
+    });
+
+    it('로그아웃하면 쿠키가 만료되어 이후 보호된 라우트 접근이 401로 막힌다', async () => {
+      const logoutResponse = await agent.post('/api/auth/logout');
+      expect(logoutResponse.status).toBe(200);
+
+      const meResponse = await agent.get('/api/auth/me');
+      expect(meResponse.status).toBe(401);
     });
   });
 
@@ -243,15 +260,14 @@ describe('Gumato API (e2e)', () => {
 
   describe('이미지 업로드 (S3 미설정 환경)', () => {
     it('AWS 자격증명이 없는 환경에서는 503을 반환한다 (실제 자격증명 없이도 검증 가능한 경계)', async () => {
-      const loginResponse = await request(app.getHttpServer()).post('/api/auth/login').send({
+      const agent = request.agent(app.getHttpServer());
+      await agent.post('/api/auth/login').send({
         email: testEmail,
         password: testPassword,
       });
-      const accessToken = loginResponse.body.accessToken;
 
-      const response = await request(app.getHttpServer())
+      const response = await agent
         .post('/api/admin/products/uploads/presign')
-        .set('Authorization', `Bearer ${accessToken}`)
         .send({ fileName: 'test.png', contentType: 'image/png' });
 
       // 일반 회원(CUSTOMER)이라 403이 우선일 수 있고, 관리자라면 자격증명 미설정으로 503입니다.

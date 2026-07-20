@@ -1,24 +1,20 @@
-import axios, { InternalAxiosRequestConfig } from 'axios';
+import axios from 'axios';
 import { API_BASE_URL } from './constants';
 import { useAuthStore } from '../store/auth-store';
 
+// 토큰은 이제 httpOnly 쿠키로만 오가서(XSS로 JS가 직접 읽을 수 없음) 요청에 수동으로
+// Authorization 헤더를 실어보낼 필요가 없습니다. withCredentials만 켜두면 브라우저가
+// 쿠키를 자동으로 포함해서 보냅니다.
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-});
-
-apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const accessToken = useAuthStore.getState().accessToken;
-  if (accessToken) {
-    config.headers.set('Authorization', `Bearer ${accessToken}`);
-  }
-  return config;
+  withCredentials: true,
 });
 
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      const wasLoggedIn = useAuthStore.getState().accessToken !== null;
+      const wasLoggedIn = useAuthStore.getState().user !== null;
       useAuthStore.getState().clearAuth();
 
       // 로그인 상태였다가 갑자기 401을 받은 경우(토큰 만료 등)만 로그인 페이지로 보냅니다.

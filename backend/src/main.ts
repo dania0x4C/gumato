@@ -4,6 +4,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './core/filters/http-exception.filter';
 import { requestContextMiddleware } from './core/context/request-context.middleware';
@@ -25,6 +26,7 @@ async function bootstrap(): Promise<void> {
   }
 
   app.use(helmet());
+  app.use(cookieParser());
   app.use(requestContextMiddleware);
   app.enableCors({ origin: configService.get<string>('app.frontendUrl'), credentials: true });
   app.useGlobalPipes(

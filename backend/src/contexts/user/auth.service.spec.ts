@@ -28,7 +28,7 @@ describe('AuthService', () => {
       | 'resetPassword'
     >
   >;
-  let jwtService: jest.Mocked<Pick<JwtService, 'sign'>>;
+  let jwtService: jest.Mocked<Pick<JwtService, 'sign' | 'decode'>>;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
   let emailService: jest.Mocked<EmailService>;
   let service: AuthService;
@@ -42,7 +42,11 @@ describe('AuthService', () => {
       findByValidResetTokenHash: jest.fn(),
       resetPassword: jest.fn(),
     };
-    jwtService = { sign: jest.fn().mockReturnValue('signed-jwt-token') };
+    jwtService = {
+      sign: jest.fn().mockReturnValue('signed-jwt-token'),
+      // exp를 1일 뒤로 둬서 issueToken이 계산하는 cookieMaxAgeMs가 항상 양수가 되게 합니다.
+      decode: jest.fn().mockReturnValue({ exp: Math.floor(Date.now() / 1000) + 24 * 60 * 60 }),
+    };
     configService = {
       get: jest.fn().mockImplementation((key: string) => {
         if (key === 'app.frontendUrl') return 'http://localhost:3001';
@@ -200,6 +204,7 @@ describe('AuthService', () => {
 
       expect(result.accessToken).toBe('signed-jwt-token');
       expect(result.user.email).toBe('customer@example.com');
+      expect(result.cookieMaxAgeMs).toBeGreaterThan(0);
     });
   });
 
@@ -255,6 +260,24 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'user-1', role: UserRole.CUSTOMER }),
       );
+    });
+
+    it('토큰 디코딩에 실패해도(exp 없음) 쿠키 만료를 기본값으로 채워 로그인 자체는 계속 성공한다', async () => {
+      const passwordHash = await bcrypt.hash('correct-password', 10);
+      userService.findByEmailForLogin.mockResolvedValue({
+        id: 'user-1',
+        email: 'customer@example.com',
+        passwordHash,
+        role: UserRole.CUSTOMER,
+      } as User);
+      jwtService.decode.mockReturnValue(null);
+
+      const result = await service.login({
+        email: 'customer@example.com',
+        password: 'correct-password',
+      });
+
+      expect(result.cookieMaxAgeMs).toBe(24 * 60 * 60 * 1000);
     });
   });
 

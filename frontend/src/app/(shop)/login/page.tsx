@@ -7,8 +7,7 @@ import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { useAuthStore } from '@/store/auth-store';
 
-interface TokenResponse {
-  accessToken: string;
+interface AuthResponse {
   user: { id: string; email: string; name: string; role: 'CUSTOMER' | 'ADMIN' };
 }
 
@@ -43,8 +42,8 @@ function LoginForm(): JSX.Element {
     try {
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload = mode === 'login' ? { email, password } : { email, password, name };
-      const { data } = await apiClient.post<TokenResponse>(path, payload);
-      setAuth(data.accessToken, data.user);
+      const { data } = await apiClient.post<AuthResponse>(path, payload);
+      setAuth(data.user);
       // 세션 만료 등으로 로그인 페이지에 강제로 넘어온 경우, 원래 있던 페이지로 되돌려보냅니다.
       router.push(redirectTo || (data.user.role === 'ADMIN' ? '/dashboard' : '/my-page'));
     } catch (err) {

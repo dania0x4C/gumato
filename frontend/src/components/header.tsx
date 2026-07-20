@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { APP_NAME } from '@/lib/constants';
+import { apiClient } from '@/lib/api-client';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 
@@ -30,6 +31,17 @@ export function Header(): JSX.Element {
     return useCartStore.persist.onFinishHydration(() => setHasHydrated(true));
   }, []);
 
+  // httpOnly 쿠키는 JS(document.cookie)로 지울 수 없어, 서버에 로그아웃을 요청해
+  // Set-Cookie로 즉시 만료시켜야 합니다. 요청이 실패해도(네트워크 오류 등) 화면상
+  // 로그인 상태는 항상 정리합니다.
+  const handleLogout = async (): Promise<void> => {
+    try {
+      await apiClient.post('/api/auth/logout');
+    } finally {
+      clearAuth();
+    }
+  };
+
   return (
     <header className="border-b border-gray-200">
       <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
@@ -49,7 +61,7 @@ export function Header(): JSX.Element {
               )}
               <Link href="/wishlist">찜한 상품</Link>
               <Link href="/my-page">{user.name}님</Link>
-              <button type="button" onClick={clearAuth} className="text-gray-500">
+              <button type="button" onClick={() => void handleLogout()} className="text-gray-500">
                 로그아웃
               </button>
             </>

@@ -2,8 +2,18 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { Request } from 'express';
 import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
 import { UserService } from './user.service';
+import { ACCESS_TOKEN_COOKIE_NAME } from './auth-cookie.util';
+
+// 프론트엔드는 이제 httpOnly 쿠키로 토큰을 보내지만(XSS로 JS가 직접 읽을 수 없게),
+// Authorization 헤더도 함께 지원해 API를 직접 호출하는 다른 클라이언트(관리 스크립트,
+// 향후 모바일 앱 등)나 curl 기반 점검이 계속 동작하도록 남겨둡니다.
+export const cookieExtractor = (req: Request): string | null => {
+  const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
+  return cookies?.[ACCESS_TOKEN_COOKIE_NAME] ?? null;
+};
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -12,7 +22,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly userService: UserService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: ExtractJwt.fromExtractors([
+        cookieExtractor,
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ]),
       ignoreExpiration: false,
       secretOrKey: configService.get<string>('jwt.secret') ?? 'change-me',
       // 알고리즘을 명시적으로 고정하지 않으면 토큰의 alg 헤더를 신뢰하게 되어

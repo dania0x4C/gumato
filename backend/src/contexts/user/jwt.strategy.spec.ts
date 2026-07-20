@@ -1,8 +1,10 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtStrategy } from './jwt.strategy';
+import { Request } from 'express';
+import { JwtStrategy, cookieExtractor } from './jwt.strategy';
 import { UserService } from './user.service';
 import { UserRole } from './domain/user-role.enum';
+import { ACCESS_TOKEN_COOKIE_NAME } from './auth-cookie.util';
 
 describe('JwtStrategy', () => {
   let userService: jest.Mocked<Pick<UserService, 'findById'>>;
@@ -39,5 +41,25 @@ describe('JwtStrategy', () => {
     await expect(
       strategy.validate({ userId: 'ghost', email: 'ghost@example.com', role: UserRole.CUSTOMER }),
     ).rejects.toThrow(UnauthorizedException);
+  });
+});
+
+describe('cookieExtractor', () => {
+  it('access_token 쿠키가 있으면 그 값을 반환한다', () => {
+    const req = { cookies: { [ACCESS_TOKEN_COOKIE_NAME]: 'token-value' } } as unknown as Request;
+
+    expect(cookieExtractor(req)).toBe('token-value');
+  });
+
+  it('쿠키가 없으면 null을 반환한다(Authorization 헤더 폴백으로 넘어감)', () => {
+    const req = { cookies: {} } as unknown as Request;
+
+    expect(cookieExtractor(req)).toBeNull();
+  });
+
+  it('cookie-parser 미들웨어가 적용되지 않아 req.cookies 자체가 없어도 죽지 않는다', () => {
+    const req = {} as unknown as Request;
+
+    expect(cookieExtractor(req)).toBeNull();
   });
 });

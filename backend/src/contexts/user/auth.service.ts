@@ -113,9 +113,15 @@ export class AuthService {
     const payload: AuthenticatedUser = { userId: user.id, email: user.email, role: user.role };
     const accessToken = this.jwtService.sign(payload);
 
+    // 쿠키 만료(maxAge)를 JWT_EXPIRES_IN과 별도로 관리하면 둘이 어긋날 수 있어(설정을
+    // 하나만 바꾸는 실수 등), 방금 발급한 토큰의 exp 클레임에서 직접 역산합니다.
+    const decoded = this.jwtService.decode(accessToken) as { exp?: number } | null;
+    const cookieMaxAgeMs = decoded?.exp ? decoded.exp * 1000 - Date.now() : 24 * 60 * 60 * 1000;
+
     return {
       accessToken,
       user: toUserResponseDto(user),
+      cookieMaxAgeMs,
     };
   }
 }
