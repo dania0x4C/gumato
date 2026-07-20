@@ -4,7 +4,6 @@ import { BankTransferStrategy } from './bank-transfer.strategy';
 import { Payment } from '../../domain/payment.entity';
 import { PaymentStatus } from '../../domain/payment-status.enum';
 import { OrderService } from '../../../order/order.service';
-import { NotificationService } from '../../../../core/notification/notification.interface';
 
 describe('BankTransferStrategy.confirm', () => {
   const buildPayment = (overrides: Partial<Payment> = {}): Payment =>
@@ -18,7 +17,6 @@ describe('BankTransferStrategy.confirm', () => {
   let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'create' | 'save' | 'update'>>;
   let dataSource: { transaction: jest.Mock };
   let orderService: jest.Mocked<Pick<OrderService, 'markPaidWithinTransaction'>>;
-  let notificationService: jest.Mocked<NotificationService>;
   let queryBuilderMock: {
     leftJoinAndSelect: jest.Mock;
     setLock: jest.Mock;
@@ -49,13 +47,11 @@ describe('BankTransferStrategy.confirm', () => {
       update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     orderService = { markPaidWithinTransaction: jest.fn().mockResolvedValue(undefined) };
-    notificationService = { send: jest.fn().mockResolvedValue(undefined) };
 
     strategy = new BankTransferStrategy(
       paymentRepository as unknown as Repository<Payment>,
       dataSource as unknown as DataSource,
       orderService as unknown as OrderService,
-      notificationService,
     );
   });
 

@@ -1,13 +1,7 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import * as Sentry from '@sentry/nestjs';
 import {
   ConfirmContext,
   InitiatePaymentPayload,
@@ -18,10 +12,6 @@ import { PaymentMethod } from '../../domain/payment-method.enum';
 import { PaymentStatus } from '../../domain/payment-status.enum';
 import { Order } from '../../../order/domain/order.entity';
 import { OrderService } from '../../../order/order.service';
-import {
-  NOTIFICATION_SERVICE,
-  NotificationService,
-} from '../../../../core/notification/notification.interface';
 
 const TOSS_API_BASE = 'https://api.tosspayments.com/v1/payments';
 
@@ -42,8 +32,6 @@ export class CardStrategy implements PaymentStrategy {
     private readonly dataSource: DataSource,
     private readonly orderService: OrderService,
     private readonly configService: ConfigService,
-    @Inject(NOTIFICATION_SERVICE)
-    private readonly notificationService: NotificationService,
   ) {}
 
   async initiate(order: Order, payload: InitiatePaymentPayload): Promise<Payment> {
@@ -109,12 +97,6 @@ export class CardStrategy implements PaymentStrategy {
       lockedPayment.providerPaymentKey = context.paymentKey ?? null;
       return manager.save(Payment, lockedPayment);
     });
-
-    // 무통장입금은 입금확인 시 알림이 가지만, 카드 결제는 지금까지 결제 완료를 알리는
-    // 채널이 전혀 없었습니다(고객이 직접 주문내역을 확인해야만 알 수 있었음).
-    void this.notificationService
-      .send(payment.order.recipientPhone, '[Gumato] 결제가 완료되어 상품 준비가 시작됩니다.')
-      .catch((error) => Sentry.captureException(error));
 
     return confirmed;
   }

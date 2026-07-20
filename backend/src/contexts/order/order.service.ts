@@ -2,7 +2,6 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
-  Between,
   DataSource,
   EntityManager,
   In,
@@ -536,54 +535,9 @@ export class OrderService {
         undefined,
         CancellationReasonCategory.PAYMENT_TIMEOUT,
       );
-      // 리마인드도 없이 조용히 취소되면, 고객은 사이트에 다시 들어와보고서야 주문이
-      // 사라진 걸 알게 됩니다. 취소 자체는 이미 끝났으므로 알림 실패가 취소를
-      // 되돌리지는 않습니다.
-      void this.notificationService
-        .send(
-          order.recipientPhone,
-          `[Gumato] 입금 기한이 지나 주문(${order.orderNumber})이 취소되었습니다.`,
-        )
-        .catch((error) => Sentry.captureException(error));
     }
 
     return overdueOrders.length;
-  }
-
-  // 입금 기한이 얼마 남지 않은 주문에 리마인드 문자를 보냅니다. 마감 임박을 몰라
-  // 깜빡하고 놓치는 경우를 줄이기 위함이며, 스케줄러가 주기적으로 호출합니다.
-  // 5분마다 도는 크론이 매번 다시 훑어도 같은 주문에 중복 발송되지 않도록
-  // paymentReminderSentAt으로 이미 보낸 건은 걸러냅니다.
-  async sendPaymentReminders(): Promise<number> {
-    const leadHours = this.configService.get<number>('order.paymentReminderLeadHours') ?? 3;
-    const reminderThreshold = new Date(Date.now() + leadHours * 60 * 60 * 1000);
-
-    const dueSoonOrders = await this.orderRepository.find({
-      where: {
-        status: OrderStatus.PENDING_PAYMENT,
-        paymentReminderSentAt: IsNull(),
-        paymentDueAt: Between(new Date(), reminderThreshold),
-      },
-    });
-    if (dueSoonOrders.length === 0) {
-      return 0;
-    }
-
-    for (const order of dueSoonOrders) {
-      void this.notificationService
-        .send(
-          order.recipientPhone,
-          `[Gumato] 주문(${order.orderNumber}) 입금 기한이 얼마 남지 않았습니다. 빠른 입금 부탁드립니다.`,
-        )
-        .catch((error) => Sentry.captureException(error));
-    }
-
-    await this.orderRepository.update(
-      { id: In(dueSoonOrders.map((order) => order.id)) },
-      { paymentReminderSentAt: new Date() },
-    );
-
-    return dueSoonOrders.length;
   }
 
   // 송장 등록은 배송 시작(PREPARING -> SHIPPED) 전이와 함께 이뤄집니다.
@@ -693,23 +647,6 @@ export class OrderService {
     const savedOrder = externalManager
       ? await run(externalManager)
       : await this.dataSource.transaction(run);
-
-    // 배송 시작/완료는 고객이 가장 궁금해하는 순간인데도 지금까지 아무 알림이 가지
-    // 않았습니다(주문접수/입금확인 알림만 있었음). 상태 전이 자체는 이미 끝났으므로
-    // 알림 실패가 전이를 되돌리지 않도록 트랜잭션 밖에서 별도로 처리합니다.
-    if (toStatus === OrderStatus.SHIPPED) {
-      void this.notificationService
-        .send(
-          savedOrder.recipientPhone,
-          `[Gumato] 상품이 발송되었습니다. (${savedOrder.courier} ${savedOrder.trackingNumber})`,
-        )
-        .catch((error) => Sentry.captureException(error));
-    }
-    if (toStatus === OrderStatus.DELIVERED) {
-      void this.notificationService
-        .send(savedOrder.recipientPhone, '[Gumato] 배송이 완료되었습니다. 이용해주셔서 감사합니다.')
-        .catch((error) => Sentry.captureException(error));
-    }
 
     return savedOrder;
   }

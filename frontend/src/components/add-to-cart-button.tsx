@@ -147,7 +147,8 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
           ) : (
             <form onSubmit={handleRestockSubscribe} className="flex gap-2">
               <input
-                placeholder="이메일 또는 연락처"
+                type="email"
+                placeholder="이메일"
                 value={restockContact}
                 onChange={(event) => setRestockContact(event.target.value)}
                 className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm"

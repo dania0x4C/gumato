@@ -7,7 +7,6 @@ import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { EmailService } from '../../core/email/email.interface';
-import { NotificationService } from '../../core/notification/notification.interface';
 
 describe('RestockSubscriptionService', () => {
   let repository: jest.Mocked<
@@ -17,7 +16,6 @@ describe('RestockSubscriptionService', () => {
   let productOptionRepository: jest.Mocked<Pick<Repository<ProductOption>, 'findOne'>>;
   let wishlistItemRepository: jest.Mocked<Pick<Repository<WishlistItem>, 'find'>>;
   let emailService: jest.Mocked<EmailService>;
-  let notificationService: jest.Mocked<NotificationService>;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
   let service: RestockSubscriptionService;
 
@@ -32,7 +30,6 @@ describe('RestockSubscriptionService', () => {
     productOptionRepository = { findOne: jest.fn() };
     wishlistItemRepository = { find: jest.fn() };
     emailService = { send: jest.fn().mockResolvedValue(undefined) };
-    notificationService = { send: jest.fn().mockResolvedValue(undefined) };
     configService = { get: jest.fn().mockReturnValue('http://localhost:3001') };
 
     service = new RestockSubscriptionService(
@@ -41,7 +38,6 @@ describe('RestockSubscriptionService', () => {
       productOptionRepository as unknown as Repository<ProductOption>,
       wishlistItemRepository as unknown as Repository<WishlistItem>,
       emailService,
-      notificationService,
       configService as unknown as ConfigService,
     );
   });
@@ -67,7 +63,7 @@ describe('RestockSubscriptionService', () => {
       );
     });
 
-    it('이메일도 전화번호도 아니면 거부한다', async () => {
+    it('이메일 형식이 아니면 거부한다', async () => {
       productRepository.findOne.mockResolvedValue({
         id: 'p1',
         isActive: true,
@@ -75,6 +71,18 @@ describe('RestockSubscriptionService', () => {
       } as Product);
 
       await expect(service.subscribe('p1', undefined, '아무말')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('전화번호 형식이면(SMS 채널 폐지로 더 이상 받지 않음) 거부한다', async () => {
+      productRepository.findOne.mockResolvedValue({
+        id: 'p1',
+        isActive: true,
+        stock: 0,
+      } as Product);
+
+      await expect(service.subscribe('p1', undefined, '010-1234-5678')).rejects.toThrow(
         BadRequestException,
       );
     });
@@ -101,26 +109,6 @@ describe('RestockSubscriptionService', () => {
       expect(emailService.send).toHaveBeenCalledWith(
         'customer@example.com',
         expect.any(String),
-        expect.stringContaining('restock-subscriptions/confirm?token='),
-      );
-    });
-
-    it('전화번호 형식이면 phone 필드에 저장하고 확인 문자를 보낸다', async () => {
-      productRepository.findOne.mockResolvedValue({
-        id: 'p1',
-        isActive: true,
-        stock: 0,
-        name: '사과',
-      } as Product);
-      repository.findOne.mockResolvedValue(null);
-
-      await service.subscribe('p1', undefined, '010-1234-5678');
-
-      expect(repository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ phone: '010-1234-5678', email: null, verifiedAt: null }),
-      );
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-1234-5678',
         expect.stringContaining('restock-subscriptions/confirm?token='),
       );
     });
@@ -262,7 +250,7 @@ describe('RestockSubscriptionService', () => {
   });
 
   describe('notifySubscribers', () => {
-    it('확인된(verifiedAt 있음) 구독자에게만 이메일/SMS 채널로 보내고, notified를 true로 갱신한다', async () => {
+    it('확인된(verifiedAt 있음) 구독자에게 이메일로 보내고, notified를 true로 갱신한다', async () => {
       const subscriptions = [
         {
           id: 'sub-1',
@@ -270,15 +258,6 @@ describe('RestockSubscriptionService', () => {
           productOption: null,
           email: 'customer@example.com',
           phone: null,
-          notified: false,
-          verifiedAt: new Date(),
-        },
-        {
-          id: 'sub-2',
-          product: { name: '사과' },
-          productOption: null,
-          email: null,
-          phone: '010-1234-5678',
           notified: false,
           verifiedAt: new Date(),
         },
@@ -297,13 +276,8 @@ describe('RestockSubscriptionService', () => {
         expect.any(String),
         expect.stringContaining('사과'),
       );
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-1234-5678',
-        expect.stringContaining('사과'),
-      );
       expect(repository.save).toHaveBeenCalledWith([
         expect.objectContaining({ id: 'sub-1', notified: true }),
-        expect.objectContaining({ id: 'sub-2', notified: true }),
       ]);
     });
 

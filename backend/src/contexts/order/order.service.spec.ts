@@ -149,17 +149,14 @@ describe('OrderService', () => {
       expect(managerMock.save).toHaveBeenCalledTimes(2);
     });
 
-    it('배송 시작 시 발송 알림을 보낸다 (기존엔 배송 관련 알림이 전혀 없었음)', async () => {
+    it('배송 시작 시에는 문자를 보내지 않는다(SMS는 주문접수 확인에만 사용)', async () => {
       const order = buildOrder(OrderStatus.PREPARING, { recipientPhone: '010-9999-8888' });
       orderRepository.findOne.mockResolvedValue(order);
       currentLockedOrder = order;
 
       await service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com');
 
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-9999-8888',
-        expect.stringContaining('발송'),
-      );
+      expect(notificationService.send).not.toHaveBeenCalled();
     });
 
     it('배송 준비 전 상태(PENDING_PAYMENT)에서는 송장 등록을 거부한다', async () => {
@@ -251,17 +248,14 @@ describe('OrderService', () => {
   });
 
   describe('updateStatus - 배송완료 알림', () => {
-    it('DELIVERED로 전이하면 배송완료 알림을 보낸다', async () => {
+    it('DELIVERED로 전이해도 문자를 보내지 않는다(SMS는 주문접수 확인에만 사용)', async () => {
       const order = buildOrder(OrderStatus.SHIPPED, { recipientPhone: '010-9999-8888' });
       orderRepository.findOne.mockResolvedValue(order);
       currentLockedOrder = order;
 
       await service.updateStatus('order-1', OrderStatus.DELIVERED, 'admin@example.com');
 
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-9999-8888',
-        expect.stringContaining('배송이 완료'),
-      );
+      expect(notificationService.send).not.toHaveBeenCalled();
     });
 
     it('DELIVERED가 아닌 전이(예: PAID -> PREPARING)에서는 배송 알림을 보내지 않는다', async () => {
@@ -907,7 +901,7 @@ describe('OrderService', () => {
       expect(managerMock.save).not.toHaveBeenCalled();
     });
 
-    it('자동 취소되면 고객에게 취소 안내 문자를 보낸다', async () => {
+    it('자동 취소되어도 문자를 보내지 않는다(SMS는 주문접수 확인에만 사용)', async () => {
       const overdue = buildOrder(OrderStatus.PENDING_PAYMENT, {
         paymentDueAt: new Date(Date.now() - 1000),
         items: [],
@@ -919,43 +913,7 @@ describe('OrderService', () => {
 
       await service.expireOverdueOrders();
 
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-9999-8888',
-        expect.stringContaining('취소'),
-      );
-    });
-  });
-
-  describe('sendPaymentReminders', () => {
-    it('입금 기한이 임박한 주문에 리마인드를 보내고 발송 시각을 기록한다', async () => {
-      const dueSoon = buildOrder(OrderStatus.PENDING_PAYMENT, {
-        id: 'order-1',
-        recipientPhone: '010-9999-8888',
-        orderNumber: 'G20260719-ABC123',
-      });
-      orderRepository.find.mockResolvedValue([dueSoon]);
-
-      const count = await service.sendPaymentReminders();
-
-      expect(count).toBe(1);
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-9999-8888',
-        expect.stringContaining('입금 기한'),
-      );
-      expect(orderRepository.update).toHaveBeenCalledWith(
-        { id: expect.anything() },
-        expect.objectContaining({ paymentReminderSentAt: expect.any(Date) }),
-      );
-    });
-
-    it('임박한 주문이 없으면 아무 것도 하지 않는다', async () => {
-      orderRepository.find.mockResolvedValue([]);
-
-      const count = await service.sendPaymentReminders();
-
-      expect(count).toBe(0);
       expect(notificationService.send).not.toHaveBeenCalled();
-      expect(orderRepository.update).not.toHaveBeenCalled();
     });
   });
 

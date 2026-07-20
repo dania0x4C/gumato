@@ -6,7 +6,6 @@ import { Payment } from '../../domain/payment.entity';
 import { PaymentStatus } from '../../domain/payment-status.enum';
 import { Order } from '../../../order/domain/order.entity';
 import { OrderService } from '../../../order/order.service';
-import { NotificationService } from '../../../../core/notification/notification.interface';
 
 describe('CardStrategy', () => {
   const buildPayment = (overrides: Partial<Payment> = {}): Payment =>
@@ -23,7 +22,6 @@ describe('CardStrategy', () => {
   let dataSource: { transaction: jest.Mock };
   let orderService: jest.Mocked<Pick<OrderService, 'markPaidWithinTransaction'>>;
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
-  let notificationService: jest.Mocked<Pick<NotificationService, 'send'>>;
   let queryBuilderMock: {
     leftJoinAndSelect: jest.Mock;
     setLock: jest.Mock;
@@ -56,7 +54,6 @@ describe('CardStrategy', () => {
     };
     orderService = { markPaidWithinTransaction: jest.fn().mockResolvedValue(undefined) };
     configService = { get: jest.fn().mockReturnValue('toss-secret-key') };
-    notificationService = { send: jest.fn().mockResolvedValue(undefined) };
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -65,7 +62,6 @@ describe('CardStrategy', () => {
       dataSource as unknown as DataSource,
       orderService as unknown as OrderService,
       configService as unknown as ConfigService,
-      notificationService as unknown as NotificationService,
     );
   });
 
@@ -123,18 +119,6 @@ describe('CardStrategy', () => {
       expect(orderService.markPaidWithinTransaction).toHaveBeenCalled();
       expect(result.status).toBe(PaymentStatus.CONFIRMED);
       expect(result.providerPaymentKey).toBe('toss-payment-key');
-    });
-
-    it('결제 확정 후 카드결제 완료 알림을 보낸다 (기존엔 카드결제는 완료 알림이 아예 없었음)', async () => {
-      fetchMock.mockResolvedValue({ ok: true });
-      queryBuilderMock.getOne.mockResolvedValue(buildPayment());
-
-      await strategy.confirm(buildPayment(), { paymentKey: 'toss-payment-key', amount: 13000 });
-
-      expect(notificationService.send).toHaveBeenCalledWith(
-        '010-1234-5678',
-        expect.stringContaining('결제가 완료'),
-      );
     });
 
     it('토스 승인 API가 실패 응답을 반환하면 거부하고 주문 상태를 바꾸지 않는다', async () => {

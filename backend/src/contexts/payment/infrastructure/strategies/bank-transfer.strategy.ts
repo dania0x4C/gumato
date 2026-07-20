@@ -1,17 +1,12 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import * as Sentry from '@sentry/nestjs';
 import { InitiatePaymentPayload, PaymentStrategy } from '../../domain/payment-strategy.interface';
 import { Payment } from '../../domain/payment.entity';
 import { PaymentMethod } from '../../domain/payment-method.enum';
 import { PaymentStatus } from '../../domain/payment-status.enum';
 import { Order } from '../../../order/domain/order.entity';
 import { OrderService } from '../../../order/order.service';
-import {
-  NOTIFICATION_SERVICE,
-  NotificationService,
-} from '../../../../core/notification/notification.interface';
 
 @Injectable()
 export class BankTransferStrategy implements PaymentStrategy {
@@ -23,8 +18,6 @@ export class BankTransferStrategy implements PaymentStrategy {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly orderService: OrderService,
-    @Inject(NOTIFICATION_SERVICE)
-    private readonly notificationService: NotificationService,
   ) {}
 
   async initiate(order: Order, payload: InitiatePaymentPayload): Promise<Payment> {
@@ -62,10 +55,6 @@ export class BankTransferStrategy implements PaymentStrategy {
       lockedPayment.confirmedAt = new Date();
       return manager.save(Payment, lockedPayment);
     });
-
-    void this.notificationService
-      .send(payment.order.recipientPhone, `[Gumato] 입금이 확인되어 상품 준비가 시작됩니다.`)
-      .catch((error) => Sentry.captureException(error));
 
     return confirmed;
   }

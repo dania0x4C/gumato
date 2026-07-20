@@ -9,12 +9,7 @@ import { ProductOption } from './domain/product-option.entity';
 import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { AdminRestockSubscriptionQueryDto } from './dto/admin-restock-subscription-query.dto';
 import { AdminRestockSubscriptionStatus } from './dto/admin-restock-subscription-status.enum';
-import { KOREAN_PHONE_PATTERN } from '../../core/validators/korean-phone.pattern';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
-import {
-  NOTIFICATION_SERVICE,
-  NotificationService,
-} from '../../core/notification/notification.interface';
 import * as Sentry from '@sentry/nestjs';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -32,8 +27,6 @@ export class RestockSubscriptionService {
     private readonly wishlistItemRepository: Repository<WishlistItem>,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
-    @Inject(NOTIFICATION_SERVICE)
-    private readonly notificationService: NotificationService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -63,10 +56,10 @@ export class RestockSubscriptionService {
     }
 
     const trimmed = contact.trim();
-    const isEmail = EMAIL_PATTERN.test(trimmed);
-    const isPhone = KOREAN_PHONE_PATTERN.test(trimmed);
-    if (!isEmail && !isPhone) {
-      throw new BadRequestException('올바른 이메일 또는 전화번호 형식이 아닙니다.');
+    // 전화번호(SMS) 채널은 문자 발송 비용을 주문 관련 알림으로만 한정하기로 하면서
+    // 재입고 알림에서는 더 이상 받지 않습니다. 이메일만 받습니다.
+    if (!EMAIL_PATTERN.test(trimmed)) {
+      throw new BadRequestException('재입고 알림은 이메일로만 신청할 수 있습니다.');
     }
 
     const rawToken = randomBytes(32).toString('hex');
@@ -74,7 +67,7 @@ export class RestockSubscriptionService {
       where: {
         product: { id: productId },
         productOption: option ? { id: option.id } : IsNull(),
-        ...(isEmail ? { email: trimmed } : { phone: trimmed }),
+        email: trimmed,
         notified: false,
       },
     });
@@ -94,8 +87,8 @@ export class RestockSubscriptionService {
       this.repository.create({
         product,
         productOption: option,
-        email: isEmail ? trimmed : null,
-        phone: isPhone ? trimmed : null,
+        email: trimmed,
+        phone: null,
         notified: false,
         verificationTokenHash: this.hashToken(rawToken),
         verifiedAt: null,
@@ -139,9 +132,6 @@ export class RestockSubscriptionService {
     // 영원히 확인할 방법이 없는 채로 남습니다(막다른 상태).
     if (subscription.email) {
       await this.emailService.send(subscription.email, '[Gumato] 재입고 알림 신청 확인', message);
-    }
-    if (subscription.phone) {
-      await this.notificationService.send(subscription.phone, message);
     }
   }
 
@@ -258,11 +248,6 @@ export class RestockSubscriptionService {
       if (subscription.email) {
         void this.emailService
           .send(subscription.email, '[Gumato] 재입고 알림', message)
-          .catch((error) => Sentry.captureException(error));
-      }
-      if (subscription.phone) {
-        void this.notificationService
-          .send(subscription.phone, message)
           .catch((error) => Sentry.captureException(error));
       }
     }
