@@ -3,6 +3,8 @@ import { PaymentService } from '../../application/payment.service';
 import { PaymentResponseDto, toPaymentResponseDto } from '../../dto/payment-response.dto';
 import { RefundPaymentDto } from '../../dto/refund-payment.dto';
 import { AdminPaymentQueryDto } from '../../dto/admin-payment-query.dto';
+import { BulkConfirmPaymentsDto } from '../../dto/bulk-confirm-payments.dto';
+import { BulkConfirmPaymentsResponseDto } from '../../dto/bulk-confirm-payments-response.dto';
 import { JwtAuthGuard } from '../../../../core/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../../core/guards/roles.guard';
 import { Roles } from '../../../../core/decorators/roles.decorator';
@@ -26,6 +28,16 @@ export class PaymentAdminController {
       : [];
     const payments = await this.paymentService.findAllForAdmin(orderIds);
     return payments.map((payment) => toPaymentResponseDto(payment));
+  }
+
+  // :id 라우트보다 먼저 선언할 필요는 없지만(경로 세그먼트 수가 달라 충돌하지 않음),
+  // 관례상 구체적인 고정 경로를 위에 둡니다.
+  @Patch('bulk-confirm')
+  async confirmBulk(
+    @Body() dto: BulkConfirmPaymentsDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<BulkConfirmPaymentsResponseDto> {
+    return this.paymentService.confirmBulk(dto.paymentIds, currentUser.email);
   }
 
   @Patch(':id/confirm')

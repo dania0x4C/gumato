@@ -256,6 +256,54 @@ describe('PaymentService', () => {
     });
   });
 
+  describe('confirmBulk', () => {
+    it('일부가 실패해도(PENDING 아님 등) 나머지 정상 건은 계속 처리하고 결과를 나눠 반환한다', async () => {
+      const okPayment = buildPayment({ id: 'payment-ok' });
+      const alreadyConfirmedPayment = buildPayment({
+        id: 'payment-bad',
+        status: PaymentStatus.CONFIRMED,
+      });
+      paymentRepository.findOne.mockImplementation(
+        (options: { where: { id: string } }) =>
+          Promise.resolve(
+            options.where.id === 'payment-ok' ? okPayment : alreadyConfirmedPayment,
+          ) as never,
+      );
+      bankTransferStrategy.confirm.mockResolvedValue({
+        ...okPayment,
+        status: PaymentStatus.CONFIRMED,
+      });
+
+      const result = await service.confirmBulk(['payment-ok', 'payment-bad'], 'admin@example.com');
+
+      expect(result.confirmed).toEqual(['payment-ok']);
+      expect(result.failed).toEqual([
+        { paymentId: 'payment-bad', reason: '입금 대기 상태의 결제만 확인 처리할 수 있습니다.' },
+      ]);
+      // 실패한 건 때문에 성공한 건의 감사로그 기록까지 막히면 안 됩니다.
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'payment.confirm',
+        'admin@example.com',
+        'payment-ok',
+        expect.anything(),
+      );
+    });
+
+    it('전부 성공하면 confirmed에 전부, failed는 빈 배열이다', async () => {
+      const payment = buildPayment();
+      paymentRepository.findOne.mockResolvedValue(payment);
+      bankTransferStrategy.confirm.mockResolvedValue({
+        ...payment,
+        status: PaymentStatus.CONFIRMED,
+      });
+
+      const result = await service.confirmBulk(['payment-1'], 'admin@example.com');
+
+      expect(result.confirmed).toEqual(['payment-1']);
+      expect(result.failed).toEqual([]);
+    });
+  });
+
   describe('confirmCardPayment', () => {
     it('카드 결제가 아니면 거부한다', async () => {
       paymentRepository.findOne.mockResolvedValue(

@@ -114,6 +114,30 @@ export class PaymentService {
     return confirmed;
   }
 
+  // 건별로 독립적으로 처리합니다(하나가 실패해도 나머지는 계속 진행) — 입금 확인은
+  // 입금자명 등을 관리자가 육안으로 대조해 승인하는 작업이라, 여러 건을 한 번에
+  // 선택했을 때 이미 처리된 건이나 기한이 지난 건이 섞여 있어도 나머지 정상 건까지
+  // 막히면 안 됩니다. 감사로그도 기존 confirm()과 동일하게 건당 하나씩 남습니다.
+  async confirmBulk(
+    paymentIds: string[],
+    actorEmail: string,
+  ): Promise<{ confirmed: string[]; failed: { paymentId: string; reason: string }[] }> {
+    const confirmed: string[] = [];
+    const failed: { paymentId: string; reason: string }[] = [];
+
+    for (const paymentId of paymentIds) {
+      try {
+        await this.confirm(paymentId, actorEmail);
+        confirmed.push(paymentId);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : '알 수 없는 오류';
+        failed.push({ paymentId, reason });
+      }
+    }
+
+    return { confirmed, failed };
+  }
+
   // 카드(토스페이먼츠 위젯) 결제는 관리자가 아니라 결제위젯 리다이렉트 콜백에서
   // paymentKey를 받아 승인합니다. 관리자 수동확인(confirm)과는 별도 경로입니다.
   async confirmCardPayment(

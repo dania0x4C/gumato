@@ -140,6 +140,8 @@ export default function AdminOrdersPage(): JSX.Element {
   const [shipmentCustomCourier, setShipmentCustomCourier] = useState('');
   const [shipmentTrackingNumber, setShipmentTrackingNumber] = useState('');
   const [isSubmittingShipment, setIsSubmittingShipment] = useState(false);
+  const [selectedPaymentIds, setSelectedPaymentIds] = useState<Set<string>>(new Set());
+  const [isBulkConfirming, setIsBulkConfirming] = useState(false);
 
   // 예전에는 주문/결제를 통째로 불러와 화면에서 걸러내고 잘라냈는데, 주문이 많아지면
   // 매번 전체를 내려받아야 해서 느려집니다. 검색/상태/정렬 조건은 서버로 보내 그 조건에
@@ -164,6 +166,9 @@ export default function AdminOrdersPage(): JSX.Element {
         setOrders(response.data.items);
         setTotal(response.data.total);
         setTotalPages(response.data.totalPages);
+        // 목록이 통째로 바뀌는데(페이지/필터/검색 이동) 선택 상태만 남아있으면, 화면에
+        // 안 보이는 이전 페이지의 결제 id가 계속 선택된 채로 남는 문제가 있습니다.
+        setSelectedPaymentIds(new Set());
 
         const orderIds = response.data.items.map((order) => order.id);
         if (orderIds.length === 0) {
@@ -206,6 +211,63 @@ export default function AdminOrdersPage(): JSX.Element {
       loadOrders();
     } catch (err) {
       setError(getErrorMessage(err, '입금 확인 처리에 실패했습니다.'));
+    }
+  };
+
+  // 무통장입금이면서 아직 입금대기 상태인 결제만 일괄확인 대상입니다. 카드 등 다른
+  // 결제수단은 관리자가 육안으로 확인하는 방식이 아니라 이 화면에서 다룰 수 없습니다.
+  const bulkConfirmablePaymentIds = orders
+    .map((order) => findPayment(order.id))
+    .filter((payment): payment is AdminPayment => !!payment)
+    .filter((payment) => payment.status === 'PENDING' && payment.method === 'BANK_TRANSFER')
+    .map((payment) => payment.id);
+
+  const toggleSelectAll = (): void => {
+    setSelectedPaymentIds((current) =>
+      current.size === bulkConfirmablePaymentIds.length
+        ? new Set()
+        : new Set(bulkConfirmablePaymentIds),
+    );
+  };
+
+  const toggleSelectOne = (paymentId: string): void => {
+    setSelectedPaymentIds((current) => {
+      const next = new Set(current);
+      if (next.has(paymentId)) {
+        next.delete(paymentId);
+      } else {
+        next.add(paymentId);
+      }
+      return next;
+    });
+  };
+
+  const handleBulkConfirm = async (): Promise<void> => {
+    if (selectedPaymentIds.size === 0 || isBulkConfirming) {
+      return;
+    }
+    if (!window.confirm(`선택한 ${selectedPaymentIds.size}건을 입금확인 처리하시겠습니까?`)) {
+      return;
+    }
+    setError(null);
+    setIsBulkConfirming(true);
+    try {
+      const { data } = await apiClient.patch<{
+        confirmed: string[];
+        failed: { paymentId: string; reason: string }[];
+      }>('/api/admin/payments/bulk-confirm', { paymentIds: Array.from(selectedPaymentIds) });
+      loadOrders();
+      if (data.failed.length > 0) {
+        setError(
+          `${data.confirmed.length}건 확인 완료, ${data.failed.length}건 실패: ${data.failed
+            .map((failure) => failure.reason)
+            .join(', ')}`,
+        );
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, '일괄 입금확인 처리에 실패했습니다.'));
+    } finally {
+      setIsBulkConfirming(false);
     }
   };
 
@@ -426,13 +488,44 @@ export default function AdminOrdersPage(): JSX.Element {
         </button>
       </div>
 
+      {selectedPaymentIds.size > 0 && (
+        <div className="mb-4 flex items-center gap-3 rounded border border-brand-200 bg-brand-50 px-3 py-2 text-sm">
+          <span>{selectedPaymentIds.size}건 선택됨</span>
+          <button
+            type="button"
+            onClick={() => void handleBulkConfirm()}
+            disabled={isBulkConfirming}
+            className="rounded bg-brand-600 px-3 py-1.5 font-medium text-white disabled:bg-gray-300"
+          >
+            {isBulkConfirming ? '처리 중...' : '선택 항목 입금확인'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedPaymentIds(new Set())}
+            className="text-gray-500"
+          >
+            선택 해제
+          </button>
+        </div>
+      )}
+
       {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
-              <th className="py-2">받는 분</th>
+              <th className="py-2">
+                {bulkConfirmablePaymentIds.length > 0 && (
+                  <input
+                    type="checkbox"
+                    checked={selectedPaymentIds.size === bulkConfirmablePaymentIds.length}
+                    onChange={toggleSelectAll}
+                    aria-label="입금대기 결제 전체 선택"
+                  />
+                )}
+              </th>
+              <th>받는 분</th>
               <th>연락처</th>
               <th>배송지</th>
               <th>금액</th>
@@ -449,8 +542,20 @@ export default function AdminOrdersPage(): JSX.Element {
                 order.courier && order.trackingNumber
                   ? getTrackingUrl(order.courier, order.trackingNumber)
                   : null;
+              const isBulkConfirmable =
+                !!payment && payment.status === 'PENDING' && payment.method === 'BANK_TRANSFER';
               return (
                 <tr key={order.id} className="border-b border-gray-100">
+                  <td className="py-2">
+                    {isBulkConfirmable && (
+                      <input
+                        type="checkbox"
+                        checked={selectedPaymentIds.has(payment.id)}
+                        onChange={() => toggleSelectOne(payment.id)}
+                        aria-label={`${order.recipientName} 주문 입금확인 선택`}
+                      />
+                    )}
+                  </td>
                   <td className="py-2">{order.recipientName}</td>
                   <td>{order.recipientPhone}</td>
                   <td>{order.shippingAddress}</td>
@@ -559,7 +664,7 @@ export default function AdminOrdersPage(): JSX.Element {
             })}
             {orders.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-4 text-sm text-gray-500">
+                <td colSpan={8} className="py-4 text-sm text-gray-500">
                   조건에 맞는 주문이 없습니다.
                 </td>
               </tr>
