@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { getOrderStatusLabel } from '@/lib/order-status';
@@ -100,6 +101,19 @@ export default function GuestOrderLookupPage(): JSX.Element {
               입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지
             </p>
           )}
+        </div>
+      )}
+
+      {order && (
+        <div className="mt-4 rounded border border-brand-200 bg-brand-50 p-4 text-xs">
+          <p className="mb-1 font-medium text-brand-700">매번 이렇게 찾아보기 번거로우셨나요?</p>
+          <p className="mb-2 text-gray-600">
+            회원가입 후 주문 내역 페이지에서 &lsquo;비회원 주문 연결하기&rsquo;를 이용하면, 이
+            주문을 포함한 이력을 계정에서 한눈에 볼 수 있어요.
+          </p>
+          <Link href="/login?mode=register" className="font-medium text-brand-700 underline">
+            회원가입하기
+          </Link>
         </div>
       )}
     </div>

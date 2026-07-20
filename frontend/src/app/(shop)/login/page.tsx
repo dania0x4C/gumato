@@ -17,7 +17,11 @@ function LoginForm(): JSX.Element {
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect');
   const setAuth = useAuthStore((state) => state.setAuth);
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  // 비회원 주문/찜하기 등에서 "회원가입하기" 링크로 바로 가입 화면으로 들어올 수 있게
+  // 초기 모드를 쿼리스트링(?mode=register)으로도 지정할 수 있습니다.
+  const [mode, setMode] = useState<'login' | 'register'>(
+    searchParams.get('mode') === 'register' ? 'register' : 'login',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');

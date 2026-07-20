@@ -193,6 +193,19 @@ export default function GuestOrderPage(): JSX.Element {
             amount={completedOrder.totalAmount}
           />
         </div>
+        <div className="mb-6 rounded border border-brand-200 bg-brand-50 p-4 text-left text-sm">
+          <p className="mb-1 font-medium text-brand-700">회원가입하고 더 편하게 쇼핑하세요</p>
+          <p className="mb-3 text-xs text-gray-600">
+            주문내역이 자동으로 저장되고, 재입고 알림·찜하기·리뷰 재작성도 훨씬 편해져요. 지금
+            가입하면 방금 주문도 계정에 연결할 수 있어요.
+          </p>
+          <Link
+            href="/login?mode=register"
+            className="inline-block rounded bg-brand-600 px-4 py-2 text-xs font-medium text-white"
+          >
+            회원가입하기
+          </Link>
+        </div>
         <Link href="/guest-order-lookup" className="text-brand-700 underline">
           주문 조회하러 가기
         </Link>
@@ -214,9 +227,15 @@ export default function GuestOrderPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-md">
       <h1 className="mb-2 text-xl font-bold">비회원 주문</h1>
-      <p className="mb-6 text-sm text-gray-500">
+      <p className="mb-1 text-sm text-gray-500">
         회원가입 없이 바로 주문할 수 있어요. 주문 후 발급되는 주문번호로 나중에 상태를 조회하시면
         됩니다.
+      </p>
+      <p className="mb-6 text-xs text-gray-400">
+        <Link href="/login?mode=register" className="text-brand-700 underline">
+          회원가입하고 진행
+        </Link>
+        하면 주문내역이 자동 저장되고 재입고 알림·찜하기도 더 편해져요.
       </p>
 
       <div className="mb-2 flex justify-end">

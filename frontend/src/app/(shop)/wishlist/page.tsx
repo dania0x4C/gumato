@@ -114,9 +114,14 @@ export default function WishlistPage(): JSX.Element {
     return (
       <div>
         <p className="mb-4 text-gray-600">로그인 후 이용할 수 있는 페이지입니다.</p>
-        <Link href="/login" className="text-brand-700 underline">
-          로그인 하러 가기
-        </Link>
+        <div className="flex gap-3">
+          <Link href="/login" className="text-brand-700 underline">
+            로그인 하러 가기
+          </Link>
+          <Link href="/login?mode=register" className="text-gray-500 underline">
+            회원가입 하러 가기
+          </Link>
+        </div>
       </div>
     );
   }
