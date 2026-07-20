@@ -227,12 +227,25 @@ export class OrderService {
     // 주문 생성 자체는 이미 완료됐으므로, 알림 발송 실패가 주문을 실패시키지 않도록 별도로 처리합니다.
     // 다만 실패가 완전히 조용히 사라지지 않도록 Sentry에는 남깁니다(예: 알림 채널 설정이
     // 잘못돼 모든 발송이 실패해도 알아챌 방법이 없었던 문제).
-    void this.notificationService
-      .send(order.recipientPhone, `[Gumato] 주문이 접수되었습니다. 주문번호: ${order.orderNumber}`)
-      .catch((error) => Sentry.captureException(error));
+    // 회원 주문은 로그인해서 마이페이지/주문내역에서 바로 확인할 수 있어 문자가 굳이
+    // 필요하지 않습니다. 비회원은 주문번호를 받을 다른 통로가 없어(문자를 놓치거나
+    // 발송이 실패하면 스스로 주문을 다시 찾을 방법이 없음) 비회원 주문에만 보냅니다.
+    if (!userId) {
+      // 상품을 전부 나열하면 여러 개 담았을 때 SMS 바이트 제한(90바이트)을 넘어 더 비싼
+      // LMS로 자동 전환될 수 있어, 결제위젯 주문명과 같은 방식으로 압축합니다.
+      const itemSummary =
+        order.items.length > 1
+          ? `${order.items[0].productName} 외 ${order.items.length - 1}건`
+          : order.items[0].productName;
+      void this.notificationService
+        .send(
+          order.recipientPhone,
+          `[Gumato] 주문이 접수되었습니다. ${itemSummary} / 주문번호: ${order.orderNumber}`,
+        )
+        .catch((error) => Sentry.captureException(error));
+    }
 
-    // 특히 비회원 주문은 문자를 놓치거나 실패하면 스스로 주문을 다시 찾을 방법이
-    // 없었습니다(주문번호를 받을 다른 통로가 없었음). 이메일을 남긴 경우에만 발송합니다.
+    // 비회원 주문에서 이메일을 남긴 경우에만 발송합니다.
     if (order.recipientEmail) {
       void this.emailService
         .send(

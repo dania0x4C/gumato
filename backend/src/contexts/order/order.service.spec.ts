@@ -486,7 +486,9 @@ describe('OrderService', () => {
       const manager = buildManagerForStock(product);
       dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
 
-      await service.createOrder('user-1', {
+      // 회원 주문은 SMS를 보내지 않으므로(마이페이지에서 바로 확인 가능), 여기서는
+      // 비회원 주문으로 호출해 SMS 발송 여부까지 함께 검증합니다.
+      await service.createOrder(null, {
         items: [{ productId: 'product-1', quantity: 1 }],
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
@@ -503,7 +505,7 @@ describe('OrderService', () => {
       const manager = buildManagerForStock(product);
       dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
 
-      await service.createOrder('user-1', {
+      await service.createOrder(null, {
         items: [{ productId: 'product-1', quantity: 2 }],
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
