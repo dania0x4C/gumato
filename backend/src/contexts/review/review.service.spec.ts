@@ -67,17 +67,17 @@ describe('ReviewService', () => {
   });
 
   describe('create', () => {
-    it('배송완료된 구매 이력이 없으면 리뷰 작성을 거부한다', async () => {
+    it('결제 완료된 구매 이력이 없으면 리뷰 작성을 거부한다', async () => {
       queryBuilderMock.getExists.mockResolvedValue(false);
 
       await expect(service.create('user-1', dto)).rejects.toThrow(BadRequestException);
       expect(reviewRepository.save).not.toHaveBeenCalled();
     });
 
-    it('이미 리뷰를 작성했고 그 이후 새로 배송완료된 주문이 없으면 재작성을 거부한다', async () => {
+    it('이미 리뷰를 작성했고 그 이후 새로 결제 확인된 주문이 없으면 재작성을 거부한다', async () => {
       queryBuilderMock.getExists
-        .mockResolvedValueOnce(true) // 최초 배송완료 구매 이력 확인
-        .mockResolvedValueOnce(false); // 마지막 리뷰 작성 이후 새 배송완료 구매는 없음
+        .mockResolvedValueOnce(true) // 최초 결제 완료 구매 이력 확인
+        .mockResolvedValueOnce(false); // 마지막 리뷰 작성 이후 새 결제 완료 구매는 없음
       reviewRepository.findOne.mockResolvedValue({
         id: 'review-1',
         updatedAt: new Date('2026-01-01'),
@@ -87,10 +87,10 @@ describe('ReviewService', () => {
       expect(reviewRepository.save).not.toHaveBeenCalled();
     });
 
-    it('이미 리뷰를 작성했더라도 그 이후 재구매해 배송완료되면 기존 리뷰를 덮어쓴다', async () => {
+    it('이미 리뷰를 작성했더라도 그 이후 재구매해 결제가 확인되면 기존 리뷰를 덮어쓴다', async () => {
       queryBuilderMock.getExists
-        .mockResolvedValueOnce(true) // 최초 배송완료 구매 이력 확인
-        .mockResolvedValueOnce(true); // 마지막 리뷰 작성 이후 새 배송완료 구매 있음
+        .mockResolvedValueOnce(true) // 최초 결제 완료 구매 이력 확인
+        .mockResolvedValueOnce(true); // 마지막 리뷰 작성 이후 새 결제 완료 구매 있음
       reviewRepository.findOne
         .mockResolvedValueOnce({
           id: 'review-1',
@@ -114,7 +114,7 @@ describe('ReviewService', () => {
       expect(result.id).toBe('review-1');
     });
 
-    it('배송완료 구매 이력이 있고 첫 리뷰면 정상 생성된다', async () => {
+    it('결제 완료 구매 이력이 있고 첫 리뷰면 정상 생성된다', async () => {
       queryBuilderMock.getExists.mockResolvedValue(true);
       reviewRepository.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
         id: 'review-1',

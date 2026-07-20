@@ -92,10 +92,12 @@ export class ReviewService {
   }
 
   async create(userId: string, dto: CreateReviewDto): Promise<Review> {
-    // 배송까지 완료된 실구매자만 리뷰를 남길 수 있도록 해서 허위 리뷰를 막습니다.
-    const hasDeliveredPurchase = await this.hasDeliveredPurchaseSince(userId, dto.productId);
-    if (!hasDeliveredPurchase) {
-      throw new BadRequestException('배송이 완료된 구매 건에 대해서만 리뷰를 작성할 수 있습니다.');
+    // 실구매자만 리뷰를 남길 수 있도록 해서 허위 리뷰를 막습니다. 배송완료까지 기다리게
+    // 하면 그 사이 배송 상태를 관리자가 추적해야 해서(택배사 API 없이는 정확한 배송완료
+    // 시점을 알 수 없음) 대신 결제가 확인된 시점(PAID 이상) 기준으로 완화했습니다.
+    const hasEligiblePurchase = await this.hasEligiblePurchaseSince(userId, dto.productId);
+    if (!hasEligiblePurchase) {
+      throw new BadRequestException('결제가 완료된 구매 건에 대해서만 리뷰를 작성할 수 있습니다.');
     }
 
     const existing = await this.reviewRepository.findOne({
@@ -103,16 +105,16 @@ export class ReviewService {
     });
 
     if (existing) {
-      // 재구매 후에는 리뷰를 다시 쓸 수 있도록 허용합니다. 지난 리뷰 작성/수정 이후
-      // 새로 배송완료된 주문이 있어야만 재작성으로 인정합니다(단순 재시도 방지).
-      const hasNewDeliveredPurchase = await this.hasDeliveredPurchaseSince(
+      // 재구매 후에는 리뷰를 다시 쓸 수 있도록 허용합니다. 지난 리뷰 작성/수정 이후 새로
+      // 주문해 결제까지 확인된 건이 있어야만 재작성으로 인정합니다(단순 재시도 방지).
+      const hasNewEligiblePurchase = await this.hasEligiblePurchaseSince(
         userId,
         dto.productId,
         existing.updatedAt,
       );
-      if (!hasNewDeliveredPurchase) {
+      if (!hasNewEligiblePurchase) {
         throw new ConflictException(
-          '이미 이 상품에 리뷰를 작성하셨습니다. 재구매 후 배송이 완료되면 리뷰를 다시 쓸 수 있어요.',
+          '이미 이 상품에 리뷰를 작성하셨습니다. 재구매 후 결제가 확인되면 리뷰를 다시 쓸 수 있어요.',
         );
       }
 
@@ -136,7 +138,16 @@ export class ReviewService {
     return this.findByIdOrFail(saved.id);
   }
 
-  private async hasDeliveredPurchaseSince(
+  // 결제 확인(PAID) 이후 상태(PREPARING/SHIPPED/DELIVERED)면 실구매로 인정합니다.
+  // PENDING_PAYMENT(입금 전)와 CANCELED만 제외합니다.
+  private static readonly ELIGIBLE_STATUSES = [
+    OrderStatus.PAID,
+    OrderStatus.PREPARING,
+    OrderStatus.SHIPPED,
+    OrderStatus.DELIVERED,
+  ];
+
+  private async hasEligiblePurchaseSince(
     userId: string,
     productId: string,
     since?: Date,
@@ -146,9 +157,13 @@ export class ReviewService {
       .innerJoin('orderItem.order', 'order')
       .where('order.user_id = :userId', { userId })
       .andWhere('orderItem.product_id = :productId', { productId })
-      .andWhere('order.status = :status', { status: OrderStatus.DELIVERED });
+      .andWhere('order.status IN (:...statuses)', { statuses: ReviewService.ELIGIBLE_STATUSES });
     if (since) {
-      qb.andWhere('order.deliveredAt > :since', { since });
+      // deliveredAt은 더 이상 채워지지 않으므로(배송완료 자동/수동 추적 폐지), 주문 생성
+      // 시점을 재구매 판단 기준으로 씁니다 — 어차피 결제 확인은 주문 생성 이후에만
+      // 일어나므로, "이 시점 이후 만든 주문이 결제까지 확인됐는지"로도 재구매를 정확히
+      // 가려낼 수 있습니다.
+      qb.andWhere('order.createdAt > :since', { since });
     }
     return qb.getExists();
   }

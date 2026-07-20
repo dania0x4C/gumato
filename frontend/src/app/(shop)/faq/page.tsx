@@ -128,8 +128,8 @@ const buildFaqCategories = (shippingFee: number, freeShippingThreshold: number):
         question: '리뷰는 아무나 쓸 수 있나요?',
         answer: (
           <p>
-            배송이 완료된 실제 구매 건에 한해 작성할 수 있습니다. 같은 상품을 재구매해 다시
-            배송완료되면, 기존에 썼던 리뷰를 새로 고쳐 쓸 수 있습니다.
+            결제가 확인된 실제 구매 건에 한해 작성할 수 있습니다. 같은 상품을 재구매해 다시
+            결제가 확인되면, 기존에 썼던 리뷰를 새로 고쳐 쓸 수 있습니다.
           </p>
         ),
       },
