@@ -296,6 +296,16 @@ export class OrderService {
     return order;
   }
 
+  // 비회원으로 주문한 뒤 나중에 회원가입/로그인한 고객이, 그 주문을 본인 계정의
+  // 주문내역으로 가져올 수 있게 합니다. 전화번호가 같다고 자동으로 연결하지는
+  // 않습니다(번호가 재사용/오기입될 수 있어 남의 주문이 잘못 연결될 위험이 있음).
+  // 대신 비회원 주문조회와 동일한 본인 확인(주문번호+연락처)을 거친 뒤에만 연결합니다.
+  async claimGuestOrder(userId: string, dto: GuestOrderLookupDto): Promise<Order> {
+    const order = await this.findByOrderNumberForGuest(dto);
+    order.user = { id: userId } as never;
+    return this.orderRepository.save(order);
+  }
+
   async findAllForAdmin(query: AdminOrderQueryDto): Promise<{ items: Order[]; total: number }> {
     const qb = this.buildAdminOrderFilterQuery(query.search, query.status, query.sortBy);
     const total = await qb.getCount();

@@ -48,6 +48,12 @@ export default function OrderHistoryPage(): JSX.Element {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
+  const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
+  const [claimOrderNumber, setClaimOrderNumber] = useState('');
+  const [claimPhone, setClaimPhone] = useState('');
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [isClaiming, setIsClaiming] = useState(false);
+
   const loadOrders = (): void => {
     if (!user) {
       return;
@@ -59,6 +65,37 @@ export default function OrderHistoryPage(): JSX.Element {
   };
 
   useEffect(loadOrders, [user]);
+
+  const openClaimModal = (): void => {
+    setClaimOrderNumber('');
+    setClaimPhone('');
+    setClaimError(null);
+    setIsClaimModalOpen(true);
+  };
+
+  // 비회원으로 주문한 뒤 나중에 회원가입/로그인한 경우, 그 주문을 여기서 본인 계정의
+  // 주문내역으로 가져올 수 있습니다. 연락처가 같다고 자동으로 연결하지 않고, 비회원
+  // 주문조회와 동일하게 주문번호+연락처를 직접 입력받아 본인 확인을 거칩니다.
+  const handleClaimSubmit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (isClaiming) {
+      return;
+    }
+    setClaimError(null);
+    setIsClaiming(true);
+    try {
+      await apiClient.post('/api/orders/claim', {
+        orderNumber: claimOrderNumber,
+        recipientPhone: claimPhone,
+      });
+      setIsClaimModalOpen(false);
+      loadOrders();
+    } catch (err) {
+      setClaimError(getErrorMessage(err, '주문 연결에 실패했습니다.'));
+    } finally {
+      setIsClaiming(false);
+    }
+  };
 
   const handleCancelOrder = async (orderId: string): Promise<void> => {
     const reason = window.prompt('취소 사유를 입력해주세요.');
@@ -106,9 +143,14 @@ export default function OrderHistoryPage(): JSX.Element {
     <div>
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-xl font-bold">주문 내역</h1>
-        <Link href="/my-page" className="text-sm text-brand-700 underline">
-          마이페이지로 돌아가기
-        </Link>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={openClaimModal} className="text-sm text-brand-700 underline">
+            비회원 주문 연결하기
+          </button>
+          <Link href="/my-page" className="text-sm text-brand-700 underline">
+            마이페이지로 돌아가기
+          </Link>
+        </div>
       </div>
 
       <div className="mb-6 flex flex-wrap gap-2">
@@ -189,6 +231,54 @@ export default function OrderHistoryPage(): JSX.Element {
           </p>
         )}
       </ul>
+
+      {isClaimModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+            <h2 className="mb-2 text-base font-bold">비회원 주문 연결하기</h2>
+            <p className="mb-4 text-xs text-gray-500">
+              회원가입 전에 비회원으로 주문하셨다면, 주문번호와 배송지 연락처로 본인 확인 후 이
+              계정의 주문 내역으로 가져올 수 있어요.
+            </p>
+            <form onSubmit={handleClaimSubmit} className="flex flex-col gap-2">
+              <input
+                placeholder="주문번호 (예: G20260716-ABC123)"
+                value={claimOrderNumber}
+                onChange={(event) => setClaimOrderNumber(event.target.value)}
+                className="rounded border border-gray-300 px-3 py-2 text-sm"
+                required
+              />
+              <input
+                type="tel"
+                inputMode="tel"
+                placeholder="연락처 (예: 010-1234-5678)"
+                value={claimPhone}
+                onChange={(event) => setClaimPhone(event.target.value)}
+                autoComplete="tel"
+                className="rounded border border-gray-300 px-3 py-2 text-sm"
+                required
+              />
+              {claimError && <p className="text-xs text-red-500">{claimError}</p>}
+              <div className="mt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsClaimModalOpen(false)}
+                  className="rounded px-4 py-2 text-sm text-gray-600"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isClaiming}
+                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                >
+                  {isClaiming ? '연결하는 중...' : '연결하기'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

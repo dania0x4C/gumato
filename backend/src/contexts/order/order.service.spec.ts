@@ -31,7 +31,7 @@ describe('OrderService', () => {
     }) as unknown as Order;
 
   let orderRepository: jest.Mocked<
-    Pick<Repository<Order>, 'findOne' | 'find' | 'update' | 'createQueryBuilder'>
+    Pick<Repository<Order>, 'findOne' | 'find' | 'update' | 'createQueryBuilder' | 'save'>
   >;
   let dataSource: { transaction: jest.Mock };
   let managerMock: jest.Mocked<
@@ -83,6 +83,7 @@ describe('OrderService', () => {
       find: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({ affected: 0 }),
       createQueryBuilder: jest.fn(),
+      save: jest.fn().mockImplementation((value) => Promise.resolve(value)),
     };
     configService = { get: jest.fn().mockReturnValue(24) };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
@@ -777,6 +778,37 @@ describe('OrderService', () => {
           recipientPhone: '010-9999-9999',
         }),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('claimGuestOrder', () => {
+    it('주문번호+연락처가 일치하면 비회원 주문을 해당 회원 계정으로 연결한다', async () => {
+      const guestOrder = buildOrder(OrderStatus.PENDING_PAYMENT, { user: null });
+      orderRepository.findOne.mockResolvedValue(guestOrder);
+
+      const result = await service.claimGuestOrder('user-1', {
+        orderNumber: 'G20260716-ABC123',
+        recipientPhone: '010-1234-5678',
+      });
+
+      expect(orderRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ user: { id: 'user-1' } }),
+      );
+      expect(result.user).toEqual({ id: 'user-1' });
+    });
+
+    it('이미 다른 회원에게 연결됐거나 존재하지 않는 주문번호+연락처면 연결을 거부한다', async () => {
+      // findByOrderNumberForGuest가 user: IsNull() 조건으로 조회하므로, 이미 누군가에게
+      // 연결된 주문은 애초에 조회되지 않아 여기서도 동일한 오류로 막힙니다.
+      orderRepository.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.claimGuestOrder('user-1', {
+          orderNumber: 'G20260716-ABC123',
+          recipientPhone: '010-9999-9999',
+        }),
+      ).rejects.toThrow(NotFoundException);
+      expect(orderRepository.save).not.toHaveBeenCalled();
     });
   });
 
