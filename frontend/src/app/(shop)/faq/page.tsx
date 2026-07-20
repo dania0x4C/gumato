@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { FREE_SHIPPING_THRESHOLD, SHIPPING_FEE } from '@/lib/constants';
+import { getShippingSettings } from '@/lib/settings';
 
 export const metadata: Metadata = {
   title: '자주 묻는 질문',
@@ -17,7 +17,7 @@ interface FaqCategory {
   items: FaqItem[];
 }
 
-const FAQ_CATEGORIES: FaqCategory[] = [
+const buildFaqCategories = (shippingFee: number, freeShippingThreshold: number): FaqCategory[] => [
   {
     title: '배송/주문',
     items: [
@@ -25,8 +25,8 @@ const FAQ_CATEGORIES: FaqCategory[] = [
         question: '배송비는 얼마인가요?',
         answer: (
           <p>
-            상품 금액 합계가 {FREE_SHIPPING_THRESHOLD.toLocaleString()}원 이상이면 무료배송이고,
-            미만이면 배송비 {SHIPPING_FEE.toLocaleString()}원이 부과됩니다. 신선식품 특성상 기상
+            상품 금액 합계가 {freeShippingThreshold.toLocaleString()}원 이상이면 무료배송이고,
+            미만이면 배송비 {shippingFee.toLocaleString()}원이 부과됩니다. 신선식품 특성상 기상
             여건이나 산지 사정에 따라 발송이 지연될 수 있습니다.
           </p>
         ),
@@ -160,7 +160,10 @@ const FAQ_CATEGORIES: FaqCategory[] = [
   },
 ];
 
-export default function FaqPage(): JSX.Element {
+export default async function FaqPage(): Promise<JSX.Element> {
+  const { shippingFee, freeShippingThreshold } = await getShippingSettings();
+  const FAQ_CATEGORIES = buildFaqCategories(shippingFee, freeShippingThreshold);
+
   return (
     <div className="mx-auto max-w-2xl">
       <h1 className="mb-2 text-xl font-bold">자주 묻는 질문</h1>

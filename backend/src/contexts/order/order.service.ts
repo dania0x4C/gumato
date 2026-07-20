@@ -34,6 +34,7 @@ import {
 } from '../../core/notification/notification.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
+import { AppSettingsService } from '../settings/app-settings.service';
 import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
 import * as Sentry from '@sentry/nestjs';
 
@@ -55,11 +56,13 @@ export class OrderService {
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
     private readonly couponService: CouponService,
+    private readonly appSettingsService: AppSettingsService,
   ) {}
 
   async createOrder(userId: string | null, dto: CreateOrderDto): Promise<Order> {
     const lowStockAlerts: string[] = [];
-    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    const appSettings = await this.appSettingsService.get();
+    const lowStockThreshold = appSettings.lowStockThreshold;
     // 위시리스트는 옵션이 아니라 상품 단위라, 옵션 재고가 아닌 "상품 자체" 재고가 0이
     // 되는 경우만 모아둡니다.
     const outOfStockProductIds: string[] = [];
@@ -163,10 +166,8 @@ export class OrderService {
 
       // 무료배송 기준은 쿠폰 할인 전 상품 금액으로 판단합니다. 할인 때문에 오히려
       // 무료배송 혜택을 잃는 상황을 막기 위해서입니다.
-      const shippingFeeAmount = this.configService.get<number>('shipping.fee') ?? 3000;
-      const freeShippingThreshold =
-        this.configService.get<number>('shipping.freeThreshold') ?? 30000;
-      const shippingFee = itemsAmount >= freeShippingThreshold ? 0 : shippingFeeAmount;
+      const shippingFee =
+        itemsAmount >= appSettings.freeShippingThreshold ? 0 : appSettings.shippingFee;
 
       let discountAmount = 0;
       let appliedCouponCode: string | null = null;

@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { href: '/coupons', label: '쿠폰 관리' },
   { href: '/reviews', label: '리뷰 관리' },
   { href: '/users', label: '관리자 관리' },
+  { href: '/settings', label: '사이트 설정' },
 ];
 
 export function AdminSidebar(): JSX.Element {

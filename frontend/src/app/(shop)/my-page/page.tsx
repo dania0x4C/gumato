@@ -72,11 +72,26 @@ export default function MyPage(): JSX.Element {
   const [couponError, setCouponError] = useState<string | null>(null);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
+  // 관리자가 설정 화면에서 바꿀 수 있는 값이라 빌드 시점 상수 대신 서버에서 받아오되,
+  // 조회 전/실패 시에는 마지막으로 알려진 기본값으로 미리보기를 보여줍니다. 실제
+  // 배송비는 어차피 주문 생성 시 서버가 다시 계산합니다.
+  const [shippingFee, setShippingFee] = useState(SHIPPING_FEE);
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(FREE_SHIPPING_THRESHOLD);
+  useEffect(() => {
+    apiClient
+      .get<{ shippingFee: number; freeShippingThreshold: number }>('/api/settings')
+      .then((response) => {
+        setShippingFee(response.data.shippingFee);
+        setFreeShippingThreshold(response.data.freeShippingThreshold);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const estimatedShippingFee = itemsTotal >= FREE_SHIPPING_THRESHOLD || itemsTotal === 0 ? 0 : SHIPPING_FEE;
+  const estimatedShippingFee = itemsTotal >= freeShippingThreshold || itemsTotal === 0 ? 0 : shippingFee;
   const discountAmount = appliedCoupon?.discountAmount ?? 0;
   const total = itemsTotal + estimatedShippingFee - discountAmount;
-  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - itemsTotal);
+  const remainingForFreeShipping = Math.max(0, freeShippingThreshold - itemsTotal);
 
   const handleApplyCoupon = async (codeOverride?: string): Promise<void> => {
     const code = (codeOverride ?? couponCode).trim();

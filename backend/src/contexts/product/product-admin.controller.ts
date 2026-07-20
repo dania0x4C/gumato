@@ -36,7 +36,7 @@ import {
   StorageService,
   UploadUrlResult,
 } from '../../core/storage/storage.interface';
-import { ConfigService } from '@nestjs/config';
+import { AppSettingsService } from '../settings/app-settings.service';
 
 @Controller('api/admin/products')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -45,11 +45,12 @@ export class ProductAdminController {
   constructor(
     private readonly productService: ProductService,
     @Inject(STORAGE_SERVICE) private readonly storageService: StorageService,
-    private readonly configService: ConfigService,
+    private readonly appSettingsService: AppSettingsService,
   ) {}
 
-  private getLowStockThreshold(): number {
-    return this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+  private async getLowStockThreshold(): Promise<number> {
+    const settings = await this.appSettingsService.get();
+    return settings.lowStockThreshold;
   }
 
   @Post('uploads/presign')
@@ -62,7 +63,7 @@ export class ProductAdminController {
     const { items, total } = await this.productService.findAllForAdmin(query);
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
-    const lowStockThreshold = this.getLowStockThreshold();
+    const lowStockThreshold = await this.getLowStockThreshold();
     return {
       items: items.map((item) => toAdminProductResponseDto(item, lowStockThreshold)),
       total,
@@ -78,7 +79,7 @@ export class ProductAdminController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<AdminProductResponseDto> {
     const product = await this.productService.create(dto, currentUser.email);
-    return toAdminProductResponseDto(product, this.getLowStockThreshold());
+    return toAdminProductResponseDto(product, await this.getLowStockThreshold());
   }
 
   @Patch(':id')
@@ -88,7 +89,7 @@ export class ProductAdminController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<AdminProductResponseDto> {
     const product = await this.productService.update(id, dto, currentUser.email);
-    return toAdminProductResponseDto(product, this.getLowStockThreshold());
+    return toAdminProductResponseDto(product, await this.getLowStockThreshold());
   }
 
   @Patch(':id/deactivate')

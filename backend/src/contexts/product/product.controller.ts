@@ -1,5 +1,4 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { ProductService } from './product.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
@@ -9,6 +8,7 @@ import { PaginatedProductsResponseDto } from './dto/paginated-products-response.
 import { ProductQueryDto } from './dto/product-query.dto';
 import { SubscribeRestockDto } from './dto/subscribe-restock.dto';
 import { ConfirmRestockSubscriptionDto } from './dto/confirm-restock-subscription.dto';
+import { AppSettingsService } from '../settings/app-settings.service';
 
 @Controller('api/products')
 export class ProductController {
@@ -16,13 +16,13 @@ export class ProductController {
     private readonly productService: ProductService,
     private readonly restockSubscriptionService: RestockSubscriptionService,
     private readonly reviewService: ReviewService,
-    private readonly configService: ConfigService,
+    private readonly appSettingsService: AppSettingsService,
   ) {}
 
   @Get()
   async findAll(@Query() query: ProductQueryDto): Promise<PaginatedProductsResponseDto> {
     const { items, total } = await this.productService.findAllActive(query);
-    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    const { lowStockThreshold } = await this.appSettingsService.get();
     const ratingSummaries = await this.reviewService.getRatingSummaries(
       items.map((item) => item.id),
     );
@@ -56,7 +56,7 @@ export class ProductController {
   @Get(':id')
   async findOne(@Param('id') id: string): Promise<ProductResponseDto> {
     const product = await this.productService.findActiveByIdOrFail(id);
-    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    const { lowStockThreshold } = await this.appSettingsService.get();
     const ratingSummaries = await this.reviewService.getRatingSummaries([product.id]);
     return toProductResponseDto(product, lowStockThreshold, ratingSummaries.get(product.id));
   }

@@ -16,6 +16,8 @@ import { NotificationService } from '../../core/notification/notification.interf
 import { EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
 import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
+import { AppSettingsService } from '../settings/app-settings.service';
+import { AppSettings } from '../settings/domain/app-settings.entity';
 
 describe('OrderService', () => {
   const buildOrder = (status: OrderStatus, overrides: Partial<Order> = {}): Order =>
@@ -45,6 +47,7 @@ describe('OrderService', () => {
     Pick<RestockSubscriptionService, 'autoSubscribeWishlistedUsers'>
   >;
   let couponService: jest.Mocked<Pick<CouponService, 'applyCoupon'>>;
+  let appSettingsService: jest.Mocked<Pick<AppSettingsService, 'get'>>;
   let service: OrderService;
   // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
   // 테스트별로 지정합니다. 대부분 orderRepository.findOne에 넘긴 것과 같은 객체를 씁니다.
@@ -85,7 +88,12 @@ describe('OrderService', () => {
       createQueryBuilder: jest.fn(),
       save: jest.fn().mockImplementation((value) => Promise.resolve(value)),
     };
-    configService = { get: jest.fn().mockReturnValue(24) };
+    // admin.adminEmails는 재고부족 알림 발송 시 순회(for...of)되므로, 이 키를
+    // 구체적으로 다루지 않는 테스트에서도 배열이어야 합니다(그 외 키는 대부분
+    // paymentDueHours류 숫자만 신경 쓰므로 24를 기본값으로 유지합니다).
+    configService = {
+      get: jest.fn().mockImplementation((key: unknown) => (key === 'admin.adminEmails' ? [] : 24)),
+    };
     notificationService = { send: jest.fn().mockResolvedValue(undefined) };
     emailService = { send: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = { record: jest.fn().mockResolvedValue(undefined) };
@@ -93,6 +101,15 @@ describe('OrderService', () => {
       autoSubscribeWishlistedUsers: jest.fn().mockResolvedValue(undefined),
     };
     couponService = { applyCoupon: jest.fn() };
+    appSettingsService = {
+      get: jest.fn().mockResolvedValue({
+        id: 'settings-1',
+        shippingFee: 3000,
+        freeShippingThreshold: 30000,
+        lowStockThreshold: 5,
+        updatedAt: new Date(),
+      } as AppSettings),
+    };
 
     service = new OrderService(
       orderRepository as unknown as Repository<Order>,
@@ -104,6 +121,7 @@ describe('OrderService', () => {
       notificationService,
       emailService,
       couponService as unknown as CouponService,
+      appSettingsService as unknown as AppSettingsService,
     );
   });
 
@@ -324,7 +342,9 @@ describe('OrderService', () => {
 
       expect(option.stock).toBe(3);
       expect(product.stock).toBe(10);
-      expect(Number(order.totalAmount)).toBe(24000);
+      // 이 테스트는 옵션 가격 반영을 검증하는 것이 목적이라, 배송비 기본값에 따라
+      // 흔들리는 totalAmount 대신 옵션 가격만 반영하는 itemsAmount로 확인합니다.
+      expect(Number(order.itemsAmount)).toBe(24000);
       expect(order.items[0].optionName).toBe('3kg');
       expect(stockMovementService.record).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -406,7 +426,6 @@ describe('OrderService', () => {
     beforeEach(() => {
       configService.get.mockImplementation((key: unknown) => {
         if (key === 'order.paymentDueHours') return 24;
-        if (key === 'inventory.lowStockThreshold') return 5;
         if (key === 'admin.adminEmails') return ['admin@example.com'];
         return undefined;
       });
@@ -484,7 +503,6 @@ describe('OrderService', () => {
     beforeEach(() => {
       configService.get.mockImplementation((key: unknown) => {
         if (key === 'order.paymentDueHours') return 24;
-        if (key === 'inventory.lowStockThreshold') return 5;
         if (key === 'admin.adminEmails') return [];
         return undefined;
       });
@@ -546,7 +564,6 @@ describe('OrderService', () => {
     beforeEach(() => {
       configService.get.mockImplementation((key: unknown) => {
         if (key === 'order.paymentDueHours') return 24;
-        if (key === 'inventory.lowStockThreshold') return 5;
         if (key === 'admin.adminEmails') return [];
         return undefined;
       });
@@ -663,8 +680,6 @@ describe('OrderService', () => {
     beforeEach(() => {
       configService.get.mockImplementation((key: unknown) => {
         if (key === 'order.paymentDueHours') return 24;
-        if (key === 'shipping.fee') return 3000;
-        if (key === 'shipping.freeThreshold') return 30000;
         return undefined;
       });
     });
@@ -724,8 +739,6 @@ describe('OrderService', () => {
     beforeEach(() => {
       configService.get.mockImplementation((key: unknown) => {
         if (key === 'order.paymentDueHours') return 24;
-        if (key === 'shipping.fee') return 3000;
-        if (key === 'shipping.freeThreshold') return 30000;
         return undefined;
       });
     });

@@ -1,24 +1,24 @@
 import { Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { WishlistService } from './wishlist.service';
 import { WishlistItemResponseDto, toWishlistItemResponseDto } from './dto/wishlist-response.dto';
 import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
 import { CurrentUser } from '../../core/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
+import { AppSettingsService } from '../settings/app-settings.service';
 
 @Controller('api/wishlist')
 @UseGuards(JwtAuthGuard)
 export class WishlistController {
   constructor(
     private readonly wishlistService: WishlistService,
-    private readonly configService: ConfigService,
+    private readonly appSettingsService: AppSettingsService,
   ) {}
 
   @Get()
   async findAll(@CurrentUser() currentUser: AuthenticatedUser): Promise<WishlistItemResponseDto[]> {
     const items = await this.wishlistService.findAllForUser(currentUser.userId);
-    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    const { lowStockThreshold } = await this.appSettingsService.get();
     return items.map((item) => toWishlistItemResponseDto(item, lowStockThreshold));
   }
 
@@ -39,7 +39,7 @@ export class WishlistController {
     @Param('productId') productId: string,
   ): Promise<WishlistItemResponseDto> {
     const item = await this.wishlistService.add(currentUser.userId, productId);
-    const lowStockThreshold = this.configService.get<number>('inventory.lowStockThreshold') ?? 5;
+    const { lowStockThreshold } = await this.appSettingsService.get();
     return toWishlistItemResponseDto(item, lowStockThreshold);
   }
 
