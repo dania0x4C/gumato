@@ -15,6 +15,7 @@ import { NotificationModule } from '../../core/notification/notification.module'
 import { EmailModule } from '../../core/email/email.module';
 import { ProductModule } from '../product/product.module';
 import { CouponModule } from '../coupon/coupon.module';
+import { AuditLogModule } from '../audit-log/audit-log.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { CouponModule } from '../coupon/coupon.module';
     EmailModule,
     ProductModule,
     CouponModule,
+    AuditLogModule,
   ],
   controllers: [OrderController, OrderAdminController, GuestOrderController],
   providers: [OrderService, OrderExpirationTask],

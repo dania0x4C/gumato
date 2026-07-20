@@ -18,6 +18,7 @@ import { CouponService } from '../coupon/coupon.service';
 import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
 import { AppSettingsService } from '../settings/app-settings.service';
 import { AppSettings } from '../settings/domain/app-settings.entity';
+import { AuditLogService } from '../audit-log/audit-log.service';
 
 describe('OrderService', () => {
   const buildOrder = (status: OrderStatus, overrides: Partial<Order> = {}): Order =>
@@ -48,6 +49,7 @@ describe('OrderService', () => {
   >;
   let couponService: jest.Mocked<Pick<CouponService, 'applyCoupon'>>;
   let appSettingsService: jest.Mocked<Pick<AppSettingsService, 'get'>>;
+  let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let service: OrderService;
   // transitionStatus()가 트랜잭션 안에서 행 잠금을 걸고 다시 조회하는 "현재 주문" 값을
   // 테스트별로 지정합니다. 대부분 orderRepository.findOne에 넘긴 것과 같은 객체를 씁니다.
@@ -110,6 +112,7 @@ describe('OrderService', () => {
         updatedAt: new Date(),
       } as AppSettings),
     };
+    auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
 
     service = new OrderService(
       orderRepository as unknown as Repository<Order>,
@@ -122,6 +125,7 @@ describe('OrderService', () => {
       emailService,
       couponService as unknown as CouponService,
       appSettingsService as unknown as AppSettingsService,
+      auditLogService as unknown as AuditLogService,
     );
   });
 
@@ -177,6 +181,39 @@ describe('OrderService', () => {
       await expect(
         service.registerShipment('order-1', 'CJ대한통운', '123456789', 'admin@example.com'),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('이미 발송(SHIPPED)된 주문에 다시 등록을 요청하면 상태 전이 없이 송장 정보만 정정하고 감사로그를 남긴다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, {
+        courier: 'CJ대한통운',
+        trackingNumber: '000000000',
+      });
+      orderRepository.findOne.mockResolvedValue(order);
+
+      const result = await service.registerShipment(
+        'order-1',
+        '한진택배',
+        '123456789',
+        'admin@example.com',
+      );
+
+      expect(result.status).toBe(OrderStatus.SHIPPED);
+      expect(result.courier).toBe('한진택배');
+      expect(result.trackingNumber).toBe('123456789');
+      // 상태 전이가 아니므로 트랜잭션(managerMock.save)이 아니라 리포지토리로 직접 저장합니다.
+      expect(orderRepository.save).toHaveBeenCalled();
+      expect(managerMock.save).not.toHaveBeenCalled();
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'order.shipment_update',
+        'admin@example.com',
+        'order-1',
+        expect.objectContaining({
+          previousCourier: 'CJ대한통운',
+          previousTrackingNumber: '000000000',
+          courier: '한진택배',
+          trackingNumber: '123456789',
+        }),
+      );
     });
 
     it('트랜잭션 안에서 다시 조회했을 때 이미 다른 상태로 바뀌어 있으면(경쟁 상태) 전이를 거부한다', async () => {

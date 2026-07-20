@@ -35,6 +35,7 @@ import {
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
 import { CouponService } from '../coupon/coupon.service';
 import { AppSettingsService } from '../settings/app-settings.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
 import * as Sentry from '@sentry/nestjs';
 
@@ -57,6 +58,7 @@ export class OrderService {
     private readonly emailService: EmailService,
     private readonly couponService: CouponService,
     private readonly appSettingsService: AppSettingsService,
+    private readonly auditLogService: AuditLogService,
   ) {}
 
   async createOrder(userId: string | null, dto: CreateOrderDto): Promise<Order> {
@@ -571,7 +573,7 @@ export class OrderService {
       void this.notificationService
         .send(
           order.recipientPhone,
-          `[Gumato] 주문(${order.orderNumber}) 입금 기한이 얼마 남지 않았습니다. 기한이 지나면 자동으로 취소됩니다.`,
+          `[Gumato] 주문(${order.orderNumber}) 입금 기한이 얼마 남지 않았습니다. 빠른 입금 부탁드립니다.`,
         )
         .catch((error) => Sentry.captureException(error));
     }
@@ -592,6 +594,27 @@ export class OrderService {
     changedByEmail: string,
   ): Promise<Order> {
     const order = await this.findByIdOrFail(orderId);
+
+    // 이미 발송 처리된 주문이면 오타 등을 정정하는 경우입니다. 상태는 이미 SHIPPED라
+    // 다시 전이할 필요가 없고(SHIPPED->SHIPPED는 유효한 전이가 아님), 값만 갱신합니다.
+    // 실제 택배사 조회 없이는 "진짜 송장번호인지"까지 검증할 수 없어(관리자가 직접
+    // 입력 → 조회 링크만 생성하는 소형 쇼핑몰 방식이라 대부분의 쇼핑몰 솔루션도
+    // 마찬가지) 잘못 입력됐을 때 고치는 경로를 열어둡니다.
+    if (order.status === OrderStatus.SHIPPED) {
+      const previousCourier = order.courier;
+      const previousTrackingNumber = order.trackingNumber;
+      order.courier = courier;
+      order.trackingNumber = trackingNumber;
+      const saved = await this.orderRepository.save(order);
+      await this.auditLogService.record('order.shipment_update', changedByEmail, orderId, {
+        previousCourier,
+        previousTrackingNumber,
+        courier,
+        trackingNumber,
+      });
+      return saved;
+    }
+
     order.courier = courier;
     order.trackingNumber = trackingNumber;
     return this.transitionStatus(order, OrderStatus.SHIPPED, changedByEmail, null);

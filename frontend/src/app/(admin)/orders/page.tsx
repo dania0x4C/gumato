@@ -61,28 +61,37 @@ interface AdminOrderExportRow extends AdminOrder {
 }
 
 // PREPARING -> SHIPPED 전이는 송장 등록과 함께 이뤄져야 해서 별도 버튼으로 분리했습니다.
-// 배송 완료/취소도 각각 종결 상태이며, 취소는 사유 입력이 필요해 별도 버튼으로 분리했습니다.
+// 취소는 사유 입력이 필요해 별도 버튼으로 분리했습니다. 택배사 API 계약 전까지는 배송
+// 중/완료 여부를 실시간으로 알 수 없어(관리자가 직접 확인할 방법도 없어), 관리자는
+// 발송(송장 등록)까지만 관리합니다. SHIPPED 이후 상태는 더 이상 이 화면에서 다루지 않습니다.
 const NEXT_STATUS: Record<string, string | null> = {
   PENDING_PAYMENT: 'PAID',
   PAID: 'PREPARING',
   PREPARING: null,
-  SHIPPED: 'DELIVERED',
+  SHIPPED: null,
   DELIVERED: null,
   CANCELED: null,
 };
 
 const CANCELABLE_STATUSES = ['PENDING_PAYMENT', 'PAID', 'PREPARING'];
 
+// DELIVERED는 더 이상 어떤 경로로도 새로 설정되지 않지만(배송완료 자동/수동 추적 폐지),
+// 예전에 수동으로 배송완료 처리됐던 과거 주문이 남아있을 수 있어 표시용 라벨은 유지합니다.
 const STATUS_LABELS: Record<string, string> = {
   PENDING_PAYMENT: '결제 대기중',
   PAID: '입금 확인됨',
   PREPARING: '배송 준비중',
-  SHIPPED: '배송중',
-  DELIVERED: '배송완료',
+  SHIPPED: '발송완료',
+  DELIVERED: '배송완료(과거)',
   CANCELED: '취소됨',
 };
 
-const STATUS_FILTER_OPTIONS = ['ALL', ...Object.keys(STATUS_LABELS)] as const;
+// 위와 같은 이유로 필터 목록에는 DELIVERED를 넣지 않습니다(더 이상 새로 발생하지 않는
+// 상태를 관리자가 걸러볼 필요는 없음 — 과거 건은 '전체'에서 확인 가능).
+const STATUS_FILTER_OPTIONS = [
+  'ALL',
+  ...Object.keys(STATUS_LABELS).filter((status) => status !== 'DELIVERED'),
+] as const;
 type StatusFilter = (typeof STATUS_FILTER_OPTIONS)[number];
 
 type SortBy = 'paymentConfirmed' | 'newest' | 'oldest' | 'amountDesc' | 'amountAsc';
@@ -330,11 +339,25 @@ export default function AdminOrdersPage(): JSX.Element {
     }
   };
 
-  const openShipmentModal = (orderId: string): void => {
+  // 등록(PREPARING, 값 없음)과 정정(SHIPPED, 기존 값 있음) 모두 이 모달을 함께 씁니다.
+  // 기존 값이 있으면 미리 채워서, 오탈자만 살짝 고치면 되도록 합니다.
+  const openShipmentModal = (
+    orderId: string,
+    existing?: { courier: string | null; trackingNumber: string | null },
+  ): void => {
     setShipmentModalOrderId(orderId);
-    setShipmentCourier(COURIER_NAMES[0]);
-    setShipmentCustomCourier('');
-    setShipmentTrackingNumber('');
+    if (existing?.courier && (COURIER_NAMES as readonly string[]).includes(existing.courier)) {
+      setShipmentCourier(existing.courier);
+      setShipmentCustomCourier('');
+    } else if (existing?.courier) {
+      setShipmentCourier(CUSTOM_COURIER_VALUE);
+      setShipmentCustomCourier(existing.courier);
+    } else {
+      setShipmentCourier(COURIER_NAMES[0]);
+      setShipmentCustomCourier('');
+    }
+    setShipmentTrackingNumber(existing?.trackingNumber ?? '');
+    setError(null);
   };
 
   const closeShipmentModal = (): void => {
@@ -353,6 +376,10 @@ export default function AdminOrdersPage(): JSX.Element {
     const courier =
       shipmentCourier === CUSTOM_COURIER_VALUE ? shipmentCustomCourier.trim() : shipmentCourier;
     if (!courier || !shipmentTrackingNumber.trim()) {
+      // required 속성이 공백만 입력된 경우는 걸러주지 못해서(빈 문자열이 아니라서
+      // 브라우저 기본 검증을 통과함), 여기서 한 번 더 막고 이유를 알려줍니다 —
+      // 예전에는 이 경우 아무 반응 없이 조용히 무시돼 관리자가 왜 안 되는지 알 수 없었습니다.
+      setError('택배사와 송장번호를 모두 입력해주세요.');
       return;
     }
     setError(null);
@@ -457,7 +484,7 @@ export default function AdminOrdersPage(): JSX.Element {
             className="rounded border border-gray-300 px-3 py-2"
           >
             <option value="ALL">전체</option>
-            {Object.keys(STATUS_LABELS).map((status) => (
+            {STATUS_FILTER_OPTIONS.filter((status) => status !== 'ALL').map((status) => (
               <option key={status} value={status}>
                 {STATUS_LABELS[status]}
               </option>
@@ -594,11 +621,6 @@ export default function AdminOrdersPage(): JSX.Element {
                         )}
                       </p>
                     )}
-                    {order.deliveredAt && (
-                      <p className="text-xs text-gray-400">
-                        배송완료: {new Date(order.deliveredAt).toLocaleString('ko-KR')}
-                      </p>
-                    )}
                     {payment?.refundedAt && (
                       <p className="text-xs text-gray-400">
                         환불: {new Date(payment.refundedAt).toLocaleString('ko-KR')}
@@ -647,6 +669,20 @@ export default function AdminOrdersPage(): JSX.Element {
                         className="text-xs text-brand-700"
                       >
                         송장 등록(배송 시작)
+                      </button>
+                    )}
+                    {order.status === 'SHIPPED' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openShipmentModal(order.id, {
+                            courier: order.courier,
+                            trackingNumber: order.trackingNumber,
+                          })
+                        }
+                        className="text-xs text-brand-700"
+                      >
+                        송장 정보 수정
                       </button>
                     )}
                     {CANCELABLE_STATUSES.includes(order.status) && (
@@ -752,7 +788,11 @@ export default function AdminOrdersPage(): JSX.Element {
       {shipmentModalOrderId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-base font-bold">송장 등록</h2>
+            <h2 className="mb-4 text-base font-bold">
+              {orders.find((order) => order.id === shipmentModalOrderId)?.status === 'SHIPPED'
+                ? '송장 정보 수정'
+                : '송장 등록'}
+            </h2>
             <form onSubmit={handleSubmitShipment} className="flex flex-col gap-3">
               <label className="flex flex-col gap-1 text-xs text-gray-500">
                 택배사
@@ -789,6 +829,7 @@ export default function AdminOrdersPage(): JSX.Element {
                   required
                 />
               </label>
+              {error && <p className="text-sm text-red-500">{error}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
