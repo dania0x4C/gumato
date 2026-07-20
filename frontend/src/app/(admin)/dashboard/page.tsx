@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
+import { getOrderStatusLabel } from '@/lib/order-status';
 
 interface OrderStats {
   total: number;
@@ -233,7 +234,7 @@ export default function DashboardPage(): JSX.Element {
           <ul className="flex flex-col gap-1 text-sm">
             {Object.entries(orderStats.counts).map(([status, count]) => (
               <li key={status} className="flex justify-between border-b border-gray-100 py-1">
-                <span>{status}</span>
+                <span>{getOrderStatusLabel(status)}</span>
                 <span>{count}건</span>
               </li>
             ))}

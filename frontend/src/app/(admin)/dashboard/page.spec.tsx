@@ -76,8 +76,8 @@ describe('DashboardPage', () => {
 
     fireEvent.click(screen.getByText('전체 주문'));
 
-    expect(await screen.findByText('PAID')).toBeInTheDocument();
-    expect(screen.getByText('PENDING_PAYMENT')).toBeInTheDocument();
+    expect(await screen.findByText('결제 완료')).toBeInTheDocument();
+    expect(screen.getByText('결제 대기중')).toBeInTheDocument();
   });
 
   // "매출" 스탯카드가 주문(order.status)을 자체 합산하면, 배송 이후 환불된 주문처럼
