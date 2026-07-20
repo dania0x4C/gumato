@@ -8,6 +8,7 @@ import { Pagination } from '@/components/pagination';
 interface AdminProduct {
   id: string;
   name: string;
+  description: string;
   category: string;
   origin: string | null;
   storageMethod: string | null;
@@ -68,6 +69,19 @@ const EMPTY_FORM = {
 
 const EMPTY_OPTION_FORM = { name: '', price: '', stock: '' };
 
+// 재고는 이미 목록의 인라인 입력이 전담하고 있어(재고 조정 이력까지 별도로 남김),
+// 여기서도 다시 받으면 같은 값을 두 경로로 고치는 셈이라 혼란스러워 뺐습니다.
+const EMPTY_EDIT_FORM = {
+  name: '',
+  category: '',
+  origin: '',
+  storageMethod: '',
+  description: '',
+  price: '',
+  costPrice: '',
+  imageUrl: '',
+};
+
 const PAGE_SIZE = 50;
 const MOVEMENTS_PAGE_SIZE = 50;
 
@@ -94,6 +108,12 @@ export default function InventoryPage(): JSX.Element {
   const [activePanel, setActivePanel] = useState<'options' | 'history'>('options');
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+
+  const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
+  const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
 
   const [linkSearch, setLinkSearch] = useState('');
   const [linkOptions, setLinkOptions] = useState<AdminProduct[]>([]);
@@ -333,6 +353,80 @@ export default function InventoryPage(): JSX.Element {
     }
   };
 
+  const openEditModal = (product: AdminProduct): void => {
+    setEditingProduct(product);
+    setEditForm({
+      name: product.name,
+      category: product.category,
+      origin: product.origin ?? '',
+      storageMethod: product.storageMethod ?? '',
+      description: product.description,
+      price: String(product.price),
+      costPrice: String(product.costPrice),
+      imageUrl: product.imageUrl ?? '',
+    });
+    setEditError(null);
+  };
+
+  const closeEditModal = (): void => {
+    setEditingProduct(null);
+  };
+
+  const handleEditImageSelect = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    setEditError(null);
+    setIsUploadingEditImage(true);
+    try {
+      const { data } = await apiClient.post<{ uploadUrl: string; fileUrl: string }>(
+        '/api/admin/products/uploads/presign',
+        { fileName: file.name, contentType: file.type, fileSize: file.size },
+      );
+      await fetch(data.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type },
+        body: file,
+      });
+      setEditForm((current) => ({ ...current, imageUrl: data.fileUrl }));
+    } catch (err) {
+      setEditError(getErrorMessage(err, '이미지 업로드에 실패했습니다. (S3 설정이 필요할 수 있습니다)'));
+    } finally {
+      setIsUploadingEditImage(false);
+    }
+  };
+
+  const handleSubmitEdit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!editingProduct || isSubmittingEdit) {
+      return;
+    }
+    setEditError(null);
+    setIsSubmittingEdit(true);
+    try {
+      await apiClient.patch(`/api/admin/products/${editingProduct.id}`, {
+        name: editForm.name,
+        category: editForm.category,
+        origin: editForm.origin,
+        storageMethod: editForm.storageMethod || undefined,
+        description: editForm.description,
+        price: Number(editForm.price),
+        costPrice: Number(editForm.costPrice),
+        imageUrl: editForm.imageUrl || undefined,
+      });
+      closeEditModal();
+      loadProducts();
+    } catch (err) {
+      setEditError(getErrorMessage(err, '상품 수정에 실패했습니다.'));
+    } finally {
+      setIsSubmittingEdit(false);
+    }
+  };
+
   return (
     <div>
       <h1 className="mb-6 text-xl font-bold">상품/재고 관리</h1>
@@ -524,6 +618,13 @@ export default function InventoryPage(): JSX.Element {
                   </span>
                 </td>
                 <td className="flex flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(product)}
+                    className="text-xs text-gray-600"
+                  >
+                    수정
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleActiveToggle(product.id, product.isActive)}
@@ -731,6 +832,129 @@ export default function InventoryPage(): JSX.Element {
         onChange={setPage}
         totalLabel={`전체 ${total.toLocaleString()}개`}
       />
+
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded bg-white p-6 shadow-lg">
+            <h2 className="mb-4 text-base font-bold">상품 정보 수정</h2>
+            <form onSubmit={handleSubmitEdit} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                상품명
+                <input
+                  value={editForm.name}
+                  onChange={(event) => setEditForm({ ...editForm, name: event.target.value })}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                카테고리
+                <input
+                  value={editForm.category}
+                  onChange={(event) => setEditForm({ ...editForm, category: event.target.value })}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                원산지
+                <input
+                  value={editForm.origin}
+                  onChange={(event) => setEditForm({ ...editForm, origin: event.target.value })}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                보관방법
+                <input
+                  value={editForm.storageMethod}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, storageMethod: event.target.value })
+                  }
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1 text-xs text-gray-500">
+                  판매가
+                  <input
+                    type="number"
+                    min={0}
+                    value={editForm.price}
+                    onChange={(event) => setEditForm({ ...editForm, price: event.target.value })}
+                    className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    required
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-gray-500">
+                  원가
+                  <input
+                    type="number"
+                    min={0}
+                    value={editForm.costPrice}
+                    onChange={(event) =>
+                      setEditForm({ ...editForm, costPrice: event.target.value })
+                    }
+                    className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    required
+                  />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                설명
+                <input
+                  value={editForm.description}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, description: event.target.value })
+                  }
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                이미지
+                <div className="flex items-center gap-2">
+                  <input
+                    value={editForm.imageUrl}
+                    onChange={(event) =>
+                      setEditForm({ ...editForm, imageUrl: event.target.value })
+                    }
+                    className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  />
+                  <label className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm text-gray-600">
+                    {isUploadingEditImage ? '업로드 중...' : '업로드'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleEditImageSelect}
+                      disabled={isUploadingEditImage}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </label>
+              {editError && <p className="text-sm text-red-500">{editError}</p>}
+              <div className="mt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeEditModal}
+                  className="rounded px-4 py-2 text-sm text-gray-600"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingEdit}
+                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                >
+                  {isSubmittingEdit ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
