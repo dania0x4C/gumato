@@ -606,13 +606,14 @@ export class OrderService {
       // 새로 잠금 조회한 엔티티에는 없으므로 그대로 옮겨줍니다.
       lockedOrder.courier = order.courier;
       lockedOrder.trackingNumber = order.trackingNumber;
+      // eager:true는 QueryBuilder에는 적용되지 않아 items가 채워지지 않습니다. 취소 시
+      // 재고 복구뿐 아니라, 이 메서드가 반환하는 주문을 그대로 API 응답으로 내려줄 때도
+      // (toOrderResponseDto가 order.items를 항상 참조함) 필요해 모든 전이에서 채웁니다.
+      lockedOrder.items = await manager.find(OrderItem, {
+        where: { order: { id: lockedOrder.id } },
+      });
 
       if (toStatus === OrderStatus.CANCELED) {
-        // eager:true는 QueryBuilder에는 적용되지 않으므로 재고 복구에 필요한
-        // 주문 항목(및 그 상품/옵션)을 별도로 조회해 채워줍니다.
-        lockedOrder.items = await manager.find(OrderItem, {
-          where: { order: { id: lockedOrder.id } },
-        });
         await this.restoreStock(manager, lockedOrder, changedByEmail);
         lockedOrder.canceledAt = new Date();
         lockedOrder.cancelReason = reason;

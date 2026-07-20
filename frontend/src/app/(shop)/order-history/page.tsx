@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { getOrderStatusLabel } from '@/lib/order-status';
+import { getTrackingUrl } from '@/lib/courier-tracking';
 
 interface OrderItemSummary {
   productId: string;
@@ -211,6 +212,23 @@ export default function OrderHistoryPage(): JSX.Element {
             {order.trackingNumber && (
               <p className="text-xs text-gray-400">
                 배송: {order.courier} {order.trackingNumber}
+                {order.courier &&
+                  (() => {
+                    const trackingUrl = getTrackingUrl(order.courier, order.trackingNumber);
+                    return trackingUrl ? (
+                      <>
+                        {' · '}
+                        <a
+                          href={trackingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-brand-700 underline"
+                        >
+                          배송조회
+                        </a>
+                      </>
+                    ) : null;
+                  })()}
               </p>
             )}
             {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (

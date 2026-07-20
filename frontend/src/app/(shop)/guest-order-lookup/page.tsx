@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { getOrderStatusLabel } from '@/lib/order-status';
+import { getTrackingUrl } from '@/lib/courier-tracking';
 
 interface GuestOrder {
   orderNumber: string;
@@ -94,6 +95,23 @@ export default function GuestOrderLookupPage(): JSX.Element {
           {order.trackingNumber && (
             <p className="mt-1 text-xs text-gray-400">
               배송: {order.courier} {order.trackingNumber}
+              {order.courier &&
+                (() => {
+                  const trackingUrl = getTrackingUrl(order.courier, order.trackingNumber);
+                  return trackingUrl ? (
+                    <>
+                      {' · '}
+                      <a
+                        href={trackingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-brand-700 underline"
+                      >
+                        배송조회
+                      </a>
+                    </>
+                  ) : null;
+                })()}
             </p>
           )}
           {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (

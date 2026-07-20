@@ -45,7 +45,17 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message,
     };
 
-    this.logger.error(`${request.method} ${request.url} -> ${statusCode}`);
+    // 예상치 못한 오류(HttpException이 아닌 경우)는 스택 트레이스까지 함께 남깁니다.
+    // 그렇지 않으면 로컬 개발처럼 Sentry가 꺼져 있는 환경에서는 "500이 났다"는 사실만
+    // 남고 원인을 알 방법이 없습니다.
+    if (!isHttpException) {
+      this.logger.error(
+        `${request.method} ${request.url} -> ${statusCode}`,
+        exception instanceof Error ? exception.stack : String(exception),
+      );
+    } else {
+      this.logger.error(`${request.method} ${request.url} -> ${statusCode}`);
+    }
     response.status(statusCode).json(body);
   }
 

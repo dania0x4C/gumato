@@ -172,6 +172,27 @@ describe('OrderService', () => {
       ).rejects.toThrow(BadRequestException);
       expect(managerMock.save).not.toHaveBeenCalled();
     });
+
+    it('반환된 주문에 items를 채운다 (QueryBuilder로 잠금 조회한 엔티티는 eager 관계가 비어있어, 채우지 않으면 컨트롤러의 응답 변환에서 죽음)', async () => {
+      const order = buildOrder(OrderStatus.PREPARING);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
+      const items = [{ id: 'item-1' }] as unknown as OrderItem[];
+      managerMock.find.mockResolvedValue(items);
+
+      const result = await service.registerShipment(
+        'order-1',
+        'CJ대한통운',
+        '123456789',
+        'admin@example.com',
+      );
+
+      expect(managerMock.find).toHaveBeenCalledWith(
+        OrderItem,
+        expect.objectContaining({ where: { order: { id: 'order-1' } } }),
+      );
+      expect(result.items).toBe(items);
+    });
   });
 
   describe('updateStatus - 배송완료 알림', () => {

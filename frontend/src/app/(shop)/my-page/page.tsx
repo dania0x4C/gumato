@@ -9,6 +9,7 @@ import { getErrorMessage } from '@/lib/error-message';
 import { openDaumPostcode } from '@/lib/daum-postcode';
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
+import { getTrackingUrl } from '@/lib/courier-tracking';
 import type { BankAccount } from '@/lib/bank-account';
 import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
 import { DepositInfo } from '@/components/deposit-info';
@@ -559,6 +560,23 @@ export default function MyPage(): JSX.Element {
                 {order.trackingNumber && (
                   <p className="text-xs text-gray-400">
                     배송: {order.courier} {order.trackingNumber}
+                    {order.courier &&
+                      (() => {
+                        const trackingUrl = getTrackingUrl(order.courier, order.trackingNumber);
+                        return trackingUrl ? (
+                          <>
+                            {' · '}
+                            <a
+                              href={trackingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-brand-700 underline"
+                            >
+                              배송조회
+                            </a>
+                          </>
+                        ) : null;
+                      })()}
                   </p>
                 )}
                 {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (

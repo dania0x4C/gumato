@@ -64,6 +64,16 @@ describe('HttpExceptionFilter', () => {
     expect(Sentry.captureException).toHaveBeenCalledWith(error);
   });
 
+  it('HttpException이 아닌 일반 오류는 로컬 로그에 스택 트레이스까지 남긴다', () => {
+    // Sentry가 꺼져 있는 로컬 개발 환경에서도 원인을 알 수 있어야 합니다.
+    const host = buildHost();
+    const error = new Error('unexpected failure');
+
+    filter.catch(error, host);
+
+    expect(filter['logger'].error).toHaveBeenCalledWith(expect.any(String), error.stack);
+  });
+
   it('예상된 오류(4xx HttpException)는 Sentry로 보내지 않는다', () => {
     const host = buildHost();
 

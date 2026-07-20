@@ -5,6 +5,9 @@ import * as XLSX from 'xlsx';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { Pagination } from '@/components/pagination';
+import { COURIER_NAMES, getTrackingUrl } from '@/lib/courier-tracking';
+
+const CUSTOM_COURIER_VALUE = '__CUSTOM__';
 
 interface AdminOrderItem {
   productName: string;
@@ -132,6 +135,11 @@ export default function AdminOrdersPage(): JSX.Element {
   const [reasonCategory, setReasonCategory] = useState('');
   const [refundAccountInput, setRefundAccountInput] = useState('');
   const [isSubmittingReason, setIsSubmittingReason] = useState(false);
+  const [shipmentModalOrderId, setShipmentModalOrderId] = useState<string | null>(null);
+  const [shipmentCourier, setShipmentCourier] = useState<string>(COURIER_NAMES[0]);
+  const [shipmentCustomCourier, setShipmentCustomCourier] = useState('');
+  const [shipmentTrackingNumber, setShipmentTrackingNumber] = useState('');
+  const [isSubmittingShipment, setIsSubmittingShipment] = useState(false);
 
   // 예전에는 주문/결제를 통째로 불러와 화면에서 걸러내고 잘라냈는데, 주문이 많아지면
   // 매번 전체를 내려받아야 해서 느려집니다. 검색/상태/정렬 조건은 서버로 보내 그 조건에
@@ -260,21 +268,43 @@ export default function AdminOrdersPage(): JSX.Element {
     }
   };
 
-  const handleRegisterShipment = async (orderId: string): Promise<void> => {
-    const courier = window.prompt('택배사를 입력해주세요. (예: CJ대한통운)');
-    if (!courier) {
+  const openShipmentModal = (orderId: string): void => {
+    setShipmentModalOrderId(orderId);
+    setShipmentCourier(COURIER_NAMES[0]);
+    setShipmentCustomCourier('');
+    setShipmentTrackingNumber('');
+  };
+
+  const closeShipmentModal = (): void => {
+    setShipmentModalOrderId(null);
+    setIsSubmittingShipment(false);
+  };
+
+  // 예전엔 택배사명을 자유 입력받아서, 오탈자 하나로 고객에게 보여줄 조회 링크를 만들 수
+  // 없었습니다. 자주 쓰는 택배사는 드롭다운으로 골라 정확한 이름을 저장하고, 목록에
+  // 없는 곳만 직접 입력을 허용합니다.
+  const handleSubmitShipment = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!shipmentModalOrderId || isSubmittingShipment) {
       return;
     }
-    const trackingNumber = window.prompt('송장번호를 입력해주세요.');
-    if (!trackingNumber) {
+    const courier =
+      shipmentCourier === CUSTOM_COURIER_VALUE ? shipmentCustomCourier.trim() : shipmentCourier;
+    if (!courier || !shipmentTrackingNumber.trim()) {
       return;
     }
     setError(null);
+    setIsSubmittingShipment(true);
     try {
-      await apiClient.patch(`/api/admin/orders/${orderId}/shipment`, { courier, trackingNumber });
+      await apiClient.patch(`/api/admin/orders/${shipmentModalOrderId}/shipment`, {
+        courier,
+        trackingNumber: shipmentTrackingNumber.trim(),
+      });
       loadOrders();
+      closeShipmentModal();
     } catch (err) {
       setError(getErrorMessage(err, '송장 등록에 실패했습니다.'));
+      setIsSubmittingShipment(false);
     }
   };
 
@@ -415,6 +445,10 @@ export default function AdminOrdersPage(): JSX.Element {
             {orders.map((order) => {
               const payment = findPayment(order.id);
               const nextStatus = NEXT_STATUS[order.status];
+              const trackingUrl =
+                order.courier && order.trackingNumber
+                  ? getTrackingUrl(order.courier, order.trackingNumber)
+                  : null;
               return (
                 <tr key={order.id} className="border-b border-gray-100">
                   <td className="py-2">{order.recipientName}</td>
@@ -440,6 +474,19 @@ export default function AdminOrdersPage(): JSX.Element {
                       <p className="text-xs text-gray-400">
                         발송: {new Date(order.shippedAt).toLocaleString('ko-KR')}
                         {order.trackingNumber && ` (${order.courier} ${order.trackingNumber})`}
+                        {trackingUrl && (
+                          <>
+                            {' · '}
+                            <a
+                              href={trackingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-brand-700 underline"
+                            >
+                              배송조회
+                            </a>
+                          </>
+                        )}
                       </p>
                     )}
                     {order.deliveredAt && (
@@ -491,7 +538,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     {order.status === 'PREPARING' && (
                       <button
                         type="button"
-                        onClick={() => handleRegisterShipment(order.id)}
+                        onClick={() => openShipmentModal(order.id)}
                         className="text-xs text-brand-700"
                       >
                         송장 등록(배송 시작)
@@ -590,6 +637,67 @@ export default function AdminOrdersPage(): JSX.Element {
                   className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
                 >
                   {isSubmittingReason ? '처리 중...' : '확인'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {shipmentModalOrderId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+            <h2 className="mb-4 text-base font-bold">송장 등록</h2>
+            <form onSubmit={handleSubmitShipment} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                택배사
+                <select
+                  value={shipmentCourier}
+                  onChange={(event) => setShipmentCourier(event.target.value)}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                >
+                  {COURIER_NAMES.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_COURIER_VALUE}>직접 입력</option>
+                </select>
+              </label>
+              {shipmentCourier === CUSTOM_COURIER_VALUE && (
+                <input
+                  type="text"
+                  value={shipmentCustomCourier}
+                  onChange={(event) => setShipmentCustomCourier(event.target.value)}
+                  placeholder="택배사명을 입력해주세요"
+                  className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  required
+                />
+              )}
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                송장번호
+                <input
+                  type="text"
+                  value={shipmentTrackingNumber}
+                  onChange={(event) => setShipmentTrackingNumber(event.target.value)}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                />
+              </label>
+              <div className="mt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeShipmentModal}
+                  className="rounded px-4 py-2 text-sm text-gray-600"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingShipment}
+                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                >
+                  {isSubmittingShipment ? '등록 중...' : '등록'}
                 </button>
               </div>
             </form>
