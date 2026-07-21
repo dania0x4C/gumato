@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { getProducts, getCategories, ProductSortOption } from '@/lib/products';
 import { ProductCard } from '@/components/product-card';
 import { ProductSortSelect } from '@/components/product-sort-select';
+import { ChatLaunchButton } from '@/components/chat-launch-button';
 
 export const metadata: Metadata = {
   description: '산지에서 직접 배송하는 신선한 농산물을 만나보세요.',
@@ -49,6 +50,7 @@ export default async function ShopHomePage({
 
   return (
     <div>
+      <ChatLaunchButton />
       <section className="mb-6">
         <h1 className="text-2xl font-bold">오늘의 농산물</h1>
         <p className="mt-1 text-sm text-gray-500">산지에서 바로 보내는 신선한 농산물</p>
