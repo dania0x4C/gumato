@@ -19,6 +19,8 @@ import { emailConfig } from './core/config/email.config';
 import { paymentConfig } from './core/config/payment.config';
 import { redisConfig } from './core/config/redis.config';
 import { aiConfig } from './core/config/ai.config';
+import { aiDatabaseConfig } from './core/config/ai-database.config';
+import { ProductChatView } from './contexts/ai-chat/domain/product-chat-view.entity';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
@@ -52,6 +54,7 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
         paymentConfig,
         redisConfig,
         aiConfig,
+        aiDatabaseConfig,
       ],
     }),
     ScheduleModule.forRoot(),
@@ -91,6 +94,24 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
         // UTC 기준으로 저장·조회됩니다. 매출 집계(DATE_FORMAT)와 주문번호 날짜 접두어가
         // 한국 자정 기준이 아니라 UTC 자정 기준으로 계산되는 문제가 있었습니다.
         timezone: '+09:00',
+      }),
+    }),
+    // AI 챗봇 전용 읽기전용 커넥션입니다. entities에 ProductChatView만 등록되어 있어
+    // User/Order/Payment 엔티티는 이 커넥션으로 애초에 조회할 방법이 없습니다(코드 레벨
+    // 방어선). DB 계정 자체도 이 VIEW에 대한 SELECT 권한만 가지고 있어 이중으로 막혀있습니다.
+    TypeOrmModule.forRootAsync({
+      name: 'aiReadOnly',
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        type: 'mysql',
+        host: configService.get<string>('aiDatabase.host'),
+        port: configService.get<number>('aiDatabase.port'),
+        username: configService.get<string>('aiDatabase.user'),
+        password: configService.get<string>('aiDatabase.password'),
+        database: configService.get<string>('aiDatabase.name'),
+        entities: [ProductChatView],
+        synchronize: false,
       }),
     }),
     UserModule,
