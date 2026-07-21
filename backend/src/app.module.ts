@@ -18,6 +18,7 @@ import { notificationConfig } from './core/config/notification.config';
 import { emailConfig } from './core/config/email.config';
 import { paymentConfig } from './core/config/payment.config';
 import { redisConfig } from './core/config/redis.config';
+import { aiConfig } from './core/config/ai.config';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
@@ -50,6 +51,7 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
         emailConfig,
         paymentConfig,
         redisConfig,
+        aiConfig,
       ],
     }),
     ScheduleModule.forRoot(),
