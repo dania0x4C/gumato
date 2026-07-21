@@ -4,21 +4,26 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { ChatLog } from './domain/chat-log.entity';
 import { ProductChatView } from './domain/product-chat-view.entity';
+import { ProductEmbedding } from './domain/product-embedding.entity';
 import { AiChatService } from './ai-chat.service';
 import { AiChatController } from './ai-chat.controller';
+import { ProductEmbeddingIndexService } from './product-embedding-index.service';
 import { AiModule } from '../../core/ai/ai.module';
+import { EmbeddingModule } from '../../core/ai/embeddings/embedding.module';
 import { AI_CHAT_REDIS } from './ai-chat.constants';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ChatLog]), // 기본 커넥션(쓰기용, chat_logs 테이블)
+    TypeOrmModule.forFeature([ChatLog, ProductEmbedding]), // 기본 커넥션(쓰기용)
     TypeOrmModule.forFeature([ProductChatView], 'aiReadOnly'), // 읽기전용 커넥션
     AiModule,
+    EmbeddingModule,
     ConfigModule,
   ],
   controllers: [AiChatController],
   providers: [
     AiChatService,
+    ProductEmbeddingIndexService,
     {
       provide: AI_CHAT_REDIS,
       inject: [ConfigService],
