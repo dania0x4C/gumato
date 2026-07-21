@@ -12,6 +12,11 @@ import { withSentryConfig } from '@sentry/nextjs';
 // 막아버립니다(백엔드 CORS 설정과는 별개의 방어선이라 둘 다 필요).
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 const storageOrigin = process.env.NEXT_PUBLIC_STORAGE_ORIGIN ?? '';
+// Next.js 개발 모드(next dev)의 Fast Refresh(자동 새로고침)는 내부적으로 eval()을 씁니다.
+// 운영 빌드(next build)는 eval을 쓰지 않으므로, 개발 모드에서만 'unsafe-eval'을 허용해
+// 로컬 개발 시 페이지의 자바스크립트 전체가 CSP에 막혀 죽는 문제를 없애면서도 운영
+// 환경의 보안 수준은 그대로 유지합니다.
+const isDev = process.env.NODE_ENV !== 'production';
 const contentSecurityPolicy = [
   "default-src 'self'",
   // Next.js가 하이드레이션에 인라인 스크립트를 쓰기 때문에 'unsafe-inline'이 필요합니다.
@@ -20,7 +25,7 @@ const contentSecurityPolicy = [
   // 막아 주소검색 버튼을 눌러도 아무 반응이 없습니다.
   // 다음 우편번호 서비스는 t1.daumcdn.net 외에 ssl.daumcdn.net에서도 스크립트/리소스를
   // 불러올 수 있어(팝업 내부에서 추가로 로드하는 리소스 포함) 도메인 전체(*.daumcdn.net)를 허용합니다.
-  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://*.daumcdn.net",
+  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval' " : ''}https://js.tosspayments.com https://*.daumcdn.net`,
   "style-src 'self' 'unsafe-inline' https://*.daumcdn.net",
   // 상품 이미지가 S3/R2/Oracle Object Storage 등 배포 환경마다 다른 도메인일 수 있어 https 전체를 허용합니다.
   "img-src 'self' data: https:",
