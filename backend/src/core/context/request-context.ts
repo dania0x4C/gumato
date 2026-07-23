@@ -7,6 +7,10 @@ import { AsyncLocalStorage } from 'async_hooks';
 export interface RequestContext {
   ipAddress: string;
   userAgent: string | null;
+  // 요청 하나에 부여되는 고유 ID입니다. 로그 한 줄만으로는 어떤 요청 때문에 이 로그가
+  // 남았는지 알 수 없는데, 이 값을 응답 헤더(X-Request-Id)로도 내려줘서 사용자가 겪은
+  // 문제를 문의할 때 이 ID만 알려주면 관련 로그를 전부 찾을 수 있게 합니다.
+  correlationId: string;
 }
 
 export const requestContextStorage = new AsyncLocalStorage<RequestContext>();

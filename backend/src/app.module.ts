@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -31,6 +31,7 @@ import { SettingsModule } from './contexts/settings/settings.module';
 import { InquiryModule } from './contexts/inquiry/inquiry.module';
 import { HealthController } from './core/health/health.controller';
 import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-throttler.guard';
+import { LoggingInterceptor } from './core/logging/logging.interceptor';
 
 @Module({
   imports: [
@@ -104,6 +105,9 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
     InquiryModule,
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: RedisResilientThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: RedisResilientThrottlerGuard },
+    { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
+  ],
 })
 export class AppModule {}

@@ -41,8 +41,13 @@ describe('AuditLogService', () => {
     });
 
     it('요청 컨텍스트(IP/User-Agent)가 있으면 함께 저장한다', async () => {
-      await requestContextStorage.run({ ipAddress: '203.0.113.10', userAgent: 'Mozilla/5.0' }, () =>
-        service.record('product.update', 'admin@example.com', 'product-1'),
+      await requestContextStorage.run(
+        {
+          ipAddress: '203.0.113.10',
+          userAgent: 'Mozilla/5.0',
+          correlationId: 'test-correlation-id',
+        },
+        () => service.record('product.update', 'admin@example.com', 'product-1'),
       );
 
       expect(auditLogRepository.save).toHaveBeenCalledWith(
