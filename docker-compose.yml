@@ -8,6 +8,12 @@ services:
     image: mysql:8.4
     container_name: gumato-mysql
     restart: unless-stopped
+    # 컨테이너 기본 시스템 타임존은 UTC라, createdAt처럼 DB가 CURRENT_TIMESTAMP로 직접
+    # 채우는 컬럼은 UTC로 기록됩니다. 반면 애플리케이션 코드에서 명시적으로 넣는 값(예:
+    # answeredAt = new Date())은 TypeORM 커넥션의 timezone: '+09:00' 설정을 거쳐 KST로
+    # 기록됩니다. 이 둘이 어긋나면 같은 화면에서 등록 시각과 답변 시각이 9시간씩
+    # 틀어져 보입니다 — 서버 자체의 기본 타임존을 KST로 맞춰 근본적으로 일치시킵니다.
+    command: --default-time-zone=+09:00
     environment:
       # 기본값(root/gumato)은 로컬 개발 편의용입니다. 운영 배포 시에는 저장소 루트 .env에
       # MYSQL_ROOT_PASSWORD/MYSQL_USER/MYSQL_PASSWORD를 반드시 강력한 값으로 설정하세요
