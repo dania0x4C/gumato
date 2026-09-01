@@ -25,6 +25,14 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    # dorny/paths-filter가 PR 이벤트에서 변경 파일 목록을 GitHub API로 조회할 때
+    # (actions/checkout의 기본 얕은 클론만으로는 base와 로컬 diff를 뜰 수 없어
+    # API 폴백을 탑니다) pull-requests 읽기 권한이 없으면 "Resource not accessible
+    # by integration" 오류로 실패합니다. 리포지토리의 기본 GITHUB_TOKEN 권한이
+    # 제한적으로 설정되어 있어도 이 잡만은 항상 동작하도록 명시적으로 부여합니다.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
