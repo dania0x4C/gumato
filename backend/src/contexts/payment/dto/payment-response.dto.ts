@@ -16,6 +16,9 @@ export interface PaymentResponseDto {
   refundReason: string | null;
   refundReasonCategory: CancellationReasonCategory | null;
   refundAccount: string | null;
+  refundRequestedAt: Date | null;
+  refundRequestReason: string | null;
+  refundRequestReasonCategory: CancellationReasonCategory | null;
   createdAt: Date;
   bankAccount?: BankConfig;
 }
@@ -35,6 +38,9 @@ export const toPaymentResponseDto = (
   refundReason: payment.refundReason,
   refundReasonCategory: payment.refundReasonCategory,
   refundAccount: payment.refundAccount,
+  refundRequestedAt: payment.refundRequestedAt,
+  refundRequestReason: payment.refundRequestReason,
+  refundRequestReasonCategory: payment.refundRequestReasonCategory,
   createdAt: payment.createdAt,
   bankAccount: payment.method === PaymentMethod.BANK_TRANSFER ? bankAccount : undefined,
 });

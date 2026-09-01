@@ -17,7 +17,27 @@ interface GuestOrder {
   courier: string | null;
   trackingNumber: string | null;
   paymentDueAt: string | null;
+  shippedAt: string | null;
 }
+
+// 발송 후에는 파손/불량·오배송에 한해서만, 발송일로부터 30일 이내에만 환불을 요청할 수
+// 있습니다(백엔드 PaymentService.requestRefund와 동일한 규칙).
+const REFUND_REQUEST_REASON_LABELS: Record<string, string> = {
+  DAMAGED_OR_DEFECTIVE: '파손/불량 상품을 받았어요',
+  WRONG_ITEM_SHIPPED: '주문한 것과 다른 상품이 왔어요',
+};
+const REFUND_REQUEST_WINDOW_DAYS = 30;
+
+const canRequestRefund = (order: GuestOrder): boolean => {
+  if (order.status !== 'SHIPPED' && order.status !== 'DELIVERED') {
+    return false;
+  }
+  if (!order.shippedAt) {
+    return false;
+  }
+  const deadline = new Date(order.shippedAt).getTime() + REFUND_REQUEST_WINDOW_DAYS * 86_400_000;
+  return Date.now() <= deadline;
+};
 
 export default function GuestOrderLookupPage(): JSX.Element {
   const [orderNumber, setOrderNumber] = useState('');
@@ -26,6 +46,13 @@ export default function GuestOrderLookupPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
 
+  const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
+  const [refundReasonCategory, setRefundReasonCategory] = useState('');
+  const [refundReasonText, setRefundReasonText] = useState('');
+  const [refundRequestError, setRefundRequestError] = useState<string | null>(null);
+  const [isSubmittingRefundRequest, setIsSubmittingRefundRequest] = useState(false);
+  const [refundRequested, setRefundRequested] = useState(false);
+
   const handleSearch = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
     if (isSearching) {
@@ -33,6 +60,7 @@ export default function GuestOrderLookupPage(): JSX.Element {
     }
     setError(null);
     setOrder(null);
+    setRefundRequested(false);
     setIsSearching(true);
     try {
       const { data } = await apiClient.post<GuestOrder>('/api/orders/guest/lookup', {
@@ -44,6 +72,35 @@ export default function GuestOrderLookupPage(): JSX.Element {
       setError(getErrorMessage(err, '주문 조회에 실패했습니다.'));
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const openRefundModal = (): void => {
+    setRefundReasonCategory('');
+    setRefundReasonText('');
+    setRefundRequestError(null);
+    setIsRefundModalOpen(true);
+  };
+
+  const handleSubmitRefundRequest = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (isSubmittingRefundRequest) {
+      return;
+    }
+    setIsSubmittingRefundRequest(true);
+    setRefundRequestError(null);
+    try {
+      await apiClient.patch('/api/payments/guest/request-refund', {
+        orderNumber,
+        recipientPhone,
+        reason: refundReasonText,
+        reasonCategory: refundReasonCategory,
+      });
+      setRefundRequested(true);
+      setIsRefundModalOpen(false);
+    } catch (err) {
+      setRefundRequestError(getErrorMessage(err, '환불 요청에 실패했습니다.'));
+      setIsSubmittingRefundRequest(false);
     }
   };
 
@@ -119,6 +176,19 @@ export default function GuestOrderLookupPage(): JSX.Element {
               입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지
             </p>
           )}
+          {refundRequested ? (
+            <p className="mt-2 text-xs text-gray-400">환불 요청됨 (검토 중)</p>
+          ) : (
+            canRequestRefund(order) && (
+              <button
+                type="button"
+                onClick={openRefundModal}
+                className="mt-2 text-xs text-red-500"
+              >
+                환불 요청
+              </button>
+            )
+          )}
         </div>
       )}
 
@@ -132,6 +202,67 @@ export default function GuestOrderLookupPage(): JSX.Element {
           <Link href="/login?mode=register" className="font-medium text-brand-700 underline">
             회원가입하기
           </Link>
+        </div>
+      )}
+
+      {isRefundModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+            <h2 className="mb-2 text-base font-bold">환불 요청</h2>
+            <p className="mb-4 text-xs text-gray-500">
+              발송 후에는 파손/불량 또는 오배송인 경우에만 환불을 요청할 수 있어요. 요청 후
+              관리자가 확인하면 환불이 진행됩니다(즉시 환불되지 않아요).
+            </p>
+            <form onSubmit={handleSubmitRefundRequest} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                사유
+                <select
+                  value={refundReasonCategory}
+                  onChange={(event) => setRefundReasonCategory(event.target.value)}
+                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  required
+                >
+                  <option value="" disabled>
+                    선택해주세요
+                  </option>
+                  {Object.entries(REFUND_REQUEST_REASON_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-gray-500">
+                상세 내용
+                <textarea
+                  value={refundReasonText}
+                  onChange={(event) => setRefundReasonText(event.target.value)}
+                  rows={3}
+                  placeholder="어떤 부분이 파손/불량이었는지, 또는 어떤 상품이 잘못 왔는지 알려주세요."
+                  className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  required
+                  minLength={2}
+                />
+              </label>
+              {refundRequestError && <p className="text-xs text-red-500">{refundRequestError}</p>}
+              <div className="mt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRefundModalOpen(false)}
+                  className="rounded px-4 py-2 text-sm text-gray-600"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingRefundRequest}
+                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                >
+                  {isSubmittingRefundRequest ? '요청하는 중...' : '환불 요청'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

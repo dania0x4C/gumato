@@ -7,8 +7,15 @@ import { ProductSortOption } from './dto/product-sort-option.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
+import { ProductPriceHistoryService } from './product-price-history.service';
 
 const buildStockMovementService = (): jest.Mocked<Pick<StockMovementService, 'record'>> => ({
+  record: jest.fn().mockResolvedValue(undefined),
+});
+
+const buildProductPriceHistoryService = (): jest.Mocked<
+  Pick<ProductPriceHistoryService, 'record'>
+> => ({
   record: jest.fn().mockResolvedValue(undefined),
 });
 
@@ -57,6 +64,7 @@ describe('ProductService.findAllActive', () => {
   let restockSubscriptionService: jest.Mocked<
     Pick<RestockSubscriptionService, 'notifySubscribers'>
   >;
+  let productPriceHistoryService: jest.Mocked<Pick<ProductPriceHistoryService, 'record'>>;
   let service: ProductService;
 
   const buildQuery = (overrides: Partial<ProductQueryDto> = {}): ProductQueryDto =>
@@ -87,12 +95,14 @@ describe('ProductService.findAllActive', () => {
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
     restockSubscriptionService = buildRestockSubscriptionService();
+    productPriceHistoryService = buildProductPriceHistoryService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
       stockMovementService as unknown as StockMovementService,
       restockSubscriptionService as unknown as RestockSubscriptionService,
+      productPriceHistoryService as unknown as ProductPriceHistoryService,
     );
   });
 
@@ -286,6 +296,7 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
   let restockSubscriptionService: jest.Mocked<
     Pick<RestockSubscriptionService, 'notifySubscribers'>
   >;
+  let productPriceHistoryService: jest.Mocked<Pick<ProductPriceHistoryService, 'record'>>;
   let service: ProductService;
 
   beforeEach(() => {
@@ -307,12 +318,14 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
     restockSubscriptionService = buildRestockSubscriptionService();
+    productPriceHistoryService = buildProductPriceHistoryService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
       stockMovementService as unknown as StockMovementService,
       restockSubscriptionService as unknown as RestockSubscriptionService,
+      productPriceHistoryService as unknown as ProductPriceHistoryService,
     );
   });
 
@@ -427,6 +440,72 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
     expect(stockMovementService.record).not.toHaveBeenCalled();
   });
 
+  it('가격을 바꿔 상품을 수정하면 가격 변동 이력을 남긴다', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: 'product-1',
+      stock: 10,
+      price: 1000,
+      costPrice: 500,
+    } as Product);
+
+    await service.update('product-1', { price: 1200 }, 'admin@example.com');
+
+    expect(productPriceHistoryService.record).toHaveBeenCalledWith({
+      productId: 'product-1',
+      oldPrice: 1000,
+      newPrice: 1200,
+      oldCostPrice: 500,
+      newCostPrice: 500,
+      actorEmail: 'admin@example.com',
+    });
+  });
+
+  it('원가만 바꿔도 가격 변동 이력을 남긴다', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: 'product-1',
+      stock: 10,
+      price: 1000,
+      costPrice: 500,
+    } as Product);
+
+    await service.update('product-1', { costPrice: 700 }, 'admin@example.com');
+
+    expect(productPriceHistoryService.record).toHaveBeenCalledWith({
+      productId: 'product-1',
+      oldPrice: 1000,
+      newPrice: 1000,
+      oldCostPrice: 500,
+      newCostPrice: 700,
+      actorEmail: 'admin@example.com',
+    });
+  });
+
+  it('가격/원가와 무관한 필드만 바뀌면 가격 이력을 남기지 않는다', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: 'product-1',
+      stock: 10,
+      price: 1000,
+      costPrice: 500,
+    } as Product);
+
+    await service.update('product-1', { description: '새 설명' }, 'admin@example.com');
+
+    expect(productPriceHistoryService.record).not.toHaveBeenCalled();
+  });
+
+  it('같은 값으로 "변경"해도 실제로 바뀐 게 없으면 이력을 남기지 않는다', async () => {
+    productRepository.findOne.mockResolvedValue({
+      id: 'product-1',
+      stock: 10,
+      price: 1000,
+      costPrice: 500,
+    } as Product);
+
+    await service.update('product-1', { price: 1000 }, 'admin@example.com');
+
+    expect(productPriceHistoryService.record).not.toHaveBeenCalled();
+  });
+
   it('품절(0)이었다가 재고가 생기면 재입고 알림을 보낸다', async () => {
     productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 0 } as Product);
 
@@ -462,6 +541,7 @@ describe('ProductService - 상품 옵션', () => {
   let restockSubscriptionService: jest.Mocked<
     Pick<RestockSubscriptionService, 'notifySubscribers'>
   >;
+  let productPriceHistoryService: jest.Mocked<Pick<ProductPriceHistoryService, 'record'>>;
   let service: ProductService;
 
   beforeEach(() => {
@@ -478,12 +558,14 @@ describe('ProductService - 상품 옵션', () => {
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
     restockSubscriptionService = buildRestockSubscriptionService();
+    productPriceHistoryService = buildProductPriceHistoryService();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
       auditLogService as unknown as AuditLogService,
       stockMovementService as unknown as StockMovementService,
       restockSubscriptionService as unknown as RestockSubscriptionService,
+      productPriceHistoryService as unknown as ProductPriceHistoryService,
     );
   });
 

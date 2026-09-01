@@ -15,8 +15,16 @@ describe('PaymentService', () => {
   const buildOrder = (
     status: OrderStatus = OrderStatus.PENDING_PAYMENT,
     paymentDueAt: Date | null = null,
+    shippedAt: Date | null = null,
   ) =>
-    ({ id: 'order-1', status, totalAmount: 10000, paymentDueAt, recipientName: '홍길동' }) as never;
+    ({
+      id: 'order-1',
+      status,
+      totalAmount: 10000,
+      paymentDueAt,
+      shippedAt,
+      recipientName: '홍길동',
+    }) as never;
 
   const buildPayment = (overrides: Partial<Payment> = {}): Payment =>
     ({
@@ -32,7 +40,9 @@ describe('PaymentService', () => {
       ...overrides,
     }) as Payment;
 
-  let paymentRepository: jest.Mocked<Pick<Repository<Payment>, 'findOne' | 'update' | 'find'>>;
+  let paymentRepository: jest.Mocked<
+    Pick<Repository<Payment>, 'findOne' | 'update' | 'find' | 'save'>
+  >;
   let orderService: jest.Mocked<
     Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest' | 'cancelOrderAsAdmin'>
   >;
@@ -46,6 +56,7 @@ describe('PaymentService', () => {
       findOne: jest.fn(),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
       find: jest.fn().mockResolvedValue([]),
+      save: jest.fn().mockImplementation((payment) => Promise.resolve(payment)),
     };
     orderService = {
       findByIdForUser: jest.fn(),
@@ -454,6 +465,189 @@ describe('PaymentService', () => {
         expect(orderService.cancelOrderAsAdmin).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('requestRefundForUser (고객 환불 요청)', () => {
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const shippedRecently = new Date(Date.now() - ONE_DAY_MS);
+    const shippedTooLongAgo = new Date(Date.now() - 31 * ONE_DAY_MS);
+
+    it('CONFIRMED 상태가 아닌 결제는 거부한다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, null, shippedRecently);
+      orderService.findByIdForUser.mockResolvedValue(order);
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.PENDING, order }),
+      );
+
+      await expect(
+        service.requestRefundForUser(
+          'user-1',
+          'order-1',
+          '파손됨',
+          CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(paymentRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('이미 접수된 환불 요청이 있으면 중복 요청을 거부한다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, null, shippedRecently);
+      orderService.findByIdForUser.mockResolvedValue(order);
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({
+          status: PaymentStatus.CONFIRMED,
+          order,
+          refundRequestedAt: new Date(),
+        }),
+      );
+
+      await expect(
+        service.requestRefundForUser(
+          'user-1',
+          'order-1',
+          '파손됨',
+          CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(paymentRepository.save).not.toHaveBeenCalled();
+    });
+
+    it.each([OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, OrderStatus.PREPARING])(
+      '발송 전(%s) 주문은 주문취소를 안내하며 거부한다',
+      async (status) => {
+        const order = buildOrder(status);
+        orderService.findByIdForUser.mockResolvedValue(order);
+        paymentRepository.findOne.mockResolvedValue(
+          buildPayment({ status: PaymentStatus.CONFIRMED, order }),
+        );
+
+        await expect(
+          service.requestRefundForUser(
+            'user-1',
+            'order-1',
+            '파손됨',
+            CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+          ),
+        ).rejects.toThrow(BadRequestException);
+        expect(paymentRepository.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('발송 후에는 단순변심 등 허용되지 않은 사유를 거부한다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, null, shippedRecently);
+      orderService.findByIdForUser.mockResolvedValue(order);
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED, order }),
+      );
+
+      await expect(
+        service.requestRefundForUser(
+          'user-1',
+          'order-1',
+          '그냥 변심',
+          CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(paymentRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('발송 정보(shippedAt)가 없으면 기간을 확인할 수 없어 거부한다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, null, null);
+      orderService.findByIdForUser.mockResolvedValue(order);
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED, order }),
+      );
+
+      await expect(
+        service.requestRefundForUser(
+          'user-1',
+          'order-1',
+          '파손됨',
+          CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('발송 후 30일이 지나면 기간 만료로 거부한다', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, null, shippedTooLongAgo);
+      orderService.findByIdForUser.mockResolvedValue(order);
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED, order }),
+      );
+
+      await expect(
+        service.requestRefundForUser(
+          'user-1',
+          'order-1',
+          '파손됨',
+          CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('발송 후 30일 이내 하자/오배송 사유면 요청을 접수한다(즉시 환불되지 않음)', async () => {
+      const order = buildOrder(OrderStatus.SHIPPED, null, shippedRecently);
+      orderService.findByIdForUser.mockResolvedValue(order);
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED, order }),
+      );
+
+      const result = await service.requestRefundForUser(
+        'user-1',
+        'order-1',
+        '박스가 파손되어 왔어요',
+        CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+      );
+
+      expect(result.refundRequestedAt).toBeInstanceOf(Date);
+      expect(result.refundRequestReason).toBe('박스가 파손되어 왔어요');
+      expect(result.refundRequestReasonCategory).toBe(
+        CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+      );
+      expect(result.status).toBe(PaymentStatus.CONFIRMED);
+      expect(bankTransferStrategy.refund).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rejectRefundRequest', () => {
+    it('대기 중인 환불 요청이 없으면 거부한다', async () => {
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED, refundRequestedAt: null }),
+      );
+
+      await expect(
+        service.rejectRefundRequest('payment-1', 'admin@example.com'),
+      ).rejects.toThrow(BadRequestException);
+      expect(paymentRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('요청을 반려하면 요청 필드를 지우고 감사로그를 남긴다', async () => {
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({
+          status: PaymentStatus.CONFIRMED,
+          refundRequestedAt: new Date(),
+          refundRequestReason: '파손됨',
+          refundRequestReasonCategory: CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+        }),
+      );
+
+      const result = await service.rejectRefundRequest(
+        'payment-1',
+        'admin@example.com',
+        '증빙 사진 미제출',
+      );
+
+      expect(result.refundRequestedAt).toBeNull();
+      expect(result.refundRequestReason).toBeNull();
+      expect(result.refundRequestReasonCategory).toBeNull();
+      expect(result.status).toBe(PaymentStatus.CONFIRMED);
+      expect(auditLogService.record).toHaveBeenCalledWith(
+        'payment.refund_request_reject',
+        'admin@example.com',
+        'payment-1',
+        { adminNote: '증빙 사진 미제출' },
+      );
+    });
   });
 
   describe('findAllForAdmin', () => {

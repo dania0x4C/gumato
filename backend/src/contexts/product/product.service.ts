@@ -14,6 +14,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { StockMovementReason } from './domain/stock-movement.entity';
 import { RestockSubscriptionService } from './restock-subscription.service';
+import { ProductPriceHistoryService } from './product-price-history.service';
 import { PaymentStatus } from '../payment/domain/payment-status.enum';
 
 export interface PaginatedProducts {
@@ -31,6 +32,7 @@ export class ProductService {
     private readonly auditLogService: AuditLogService,
     private readonly stockMovementService: StockMovementService,
     private readonly restockSubscriptionService: RestockSubscriptionService,
+    private readonly productPriceHistoryService: ProductPriceHistoryService,
   ) {}
 
   async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
@@ -197,11 +199,14 @@ export class ProductService {
   async update(id: string, dto: UpdateProductDto, actorEmail: string): Promise<Product> {
     const product = await this.findByIdOrFail(id);
     const stockBefore = product.stock;
+    const priceBefore = Number(product.price);
+    const costPriceBefore = Number(product.costPrice);
     Object.assign(product, dto);
     const saved = await this.productRepository.save(product);
     await this.auditLogService.record('product.update', actorEmail, id, { ...dto });
 
     await this.recordManualStockAdjustment(id, null, stockBefore, dto.stock, actorEmail);
+    await this.recordPriceChange(id, priceBefore, costPriceBefore, dto, actorEmail);
 
     return saved;
   }
@@ -292,6 +297,30 @@ export class ProductService {
     if (stockBefore === 0 && newStock > 0) {
       await this.restockSubscriptionService.notifySubscribers(productId, productOptionId);
     }
+  }
+
+  // 가격/원가 중 하나라도 실제로 바뀐 경우에만 이력을 남깁니다(dto에 값이 왔지만
+  // 기존과 동일한 경우까지 기록하면 "아무것도 안 바뀐 변경"이 계속 쌓입니다).
+  private async recordPriceChange(
+    productId: string,
+    priceBefore: number,
+    costPriceBefore: number,
+    dto: UpdateProductDto,
+    actorEmail: string,
+  ): Promise<void> {
+    const newPrice = dto.price ?? priceBefore;
+    const newCostPrice = dto.costPrice ?? costPriceBefore;
+    if (newPrice === priceBefore && newCostPrice === costPriceBefore) {
+      return;
+    }
+    await this.productPriceHistoryService.record({
+      productId,
+      oldPrice: priceBefore,
+      newPrice,
+      oldCostPrice: costPriceBefore,
+      newCostPrice,
+      actorEmail,
+    });
   }
 
   private async findOptionByIdOrFail(productId: string, optionId: string): Promise<ProductOption> {
