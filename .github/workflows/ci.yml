@@ -47,7 +47,65 @@ jobs:
             frontend:
               - 'frontend/**'
 
-  backend:
+  # 예전에는 lint/유닛테스트/build/e2e가 하나의 backend 잡 안에서 순차 실행됐습니다.
+  # 그러면 mysql/redis 서비스 컨테이너가 healthy해질 때까지 GitHub Actions가 그 잡의
+  # 첫 스텝(checkout)조차 시작하지 않아서, DB가 필요 없는 lint까지 매번 서비스 기동을
+  # 기다려야 했습니다. lint/유닛테스트/build는 실제로 DB/Redis에 의존하지 않으므로
+  # (유닛테스트는 리포지토리를 전부 mock으로 주입하고, redis-resilient-throttler
+  # 테스트는 오히려 "Redis 연결 실패 시 fail-open"을 의도적으로 검증합니다) 서비스
+  # 컨테이너가 필요한 e2e만 별도 잡으로 분리해, 서로 병렬로 돌게 했습니다.
+  backend-lint:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  backend-test:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run test -- --passWithNoTests
+
+  backend-build:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  backend-e2e:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
@@ -98,15 +156,14 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: npm run lint
-      - run: npm run test -- --passWithNoTests
-      - run: npm run build
       # PG/SMS/S3처럼 실제 자격증명이 필요한 외부 연동은 이 환경에 없으므로,
       # e2e 테스트는 그 부분에 의존하지 않는 흐름(회원가입/로그인/상품조회/
       # 비회원 주문+무통장입금 결제/입력값 검증/S3 미설정 시 우아한 실패)만 검증합니다.
       - run: npm run test:e2e
 
-  frontend:
+  # frontend도 동일하게 lint/유닛테스트/build를 병렬 잡으로 분리했습니다(서비스
+  # 컨테이너는 원래 없었지만, 세 단계가 서로 독립적이라 순차로 묶어둘 이유가 없습니다).
+  frontend-lint:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -122,15 +179,53 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+
+  frontend-test:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
       - run: npm run test -- --ci
+
+  frontend-build:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
       - run: npm run build
         env:
           NEXT_PUBLIC_API_BASE_URL: http://localhost:3000
           NEXT_PUBLIC_APP_NAME: Gumato
 
   docker-backend:
-    needs: [changes, backend]
-    if: needs.changes.outputs.backend == 'true'
+    needs: [changes, backend-lint, backend-test, backend-build, backend-e2e]
+    # 이미지 빌드는 backend/ 안의 Dockerfile이 자체적으로 npm ci + build를 다시
+    # 수행해 backend-build 잡과 사실상 중복 작업이라, PR에서는 건너뛰고 실제로
+    # GHCR에 올려야 하는 main push 시점에만 검증 겸 빌드합니다. 대신 이 검증을
+    # 건너뛴 채로 main에 머지된 커밋이 배포될 위험을 남기지 않도록, deploy.yml이
+    # 배포 직전에 "이 커밋의 CI/CD 워크플로가 실제로 success였는지"를 확인합니다
+    # (이미지 빌드가 이 잡에서 실패하면 그 커밋은 success가 아니게 되어 배포가 막힘).
+    if: github.event_name == 'push' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -157,8 +252,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend
 
   docker-frontend:
-    needs: [changes, frontend]
-    if: needs.changes.outputs.frontend == 'true'
+    needs: [changes, frontend-lint, frontend-test, frontend-build]
+    # docker-backend와 동일한 이유로 PR에서는 건너뛰고 push에만 빌드합니다.
+    if: github.event_name == 'push' && needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
