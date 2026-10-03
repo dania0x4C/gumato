@@ -11,6 +11,8 @@ import {
   buildShippingAddress,
   normalizeEmail,
   validateOrderForm,
+  type FieldError,
+  type OrderFormField,
 } from '@/lib/form-validation';
 import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode';
 import { SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
@@ -18,6 +20,7 @@ import type { BankAccount } from '@/lib/bank-account';
 import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
 import { DepositInfo } from '@/components/deposit-info';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
+import { FieldErrorText } from '@/components/field-error-text';
 import { AvailableCoupons } from '@/components/available-coupons';
 
 type PaymentMethod = 'BANK_TRANSFER' | 'CARD';
@@ -35,6 +38,7 @@ export default function GuestOrderPage(): JSX.Element {
   const [depositorName, setDepositorName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
+  const [fieldError, setFieldError] = useState<FieldError<OrderFormField> | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<{
@@ -108,6 +112,7 @@ export default function GuestOrderPage(): JSX.Element {
       const result = await openDaumPostcode();
       setZonecode(result.zonecode);
       setBaseAddress(result.address);
+      setFieldError((current) => (current?.field === 'address' ? null : current));
     } catch (err) {
       setError(getErrorMessage(err, '주소 검색 서비스를 불러오지 못했습니다.'));
     }
@@ -133,9 +138,15 @@ export default function GuestOrderPage(): JSX.Element {
       agreedToPolicy,
     });
     if (validationError) {
-      setError(validationError);
+      // 장바구니가 비어 있는 경우처럼 특정 입력칸의 문제가 아니면 기존처럼 폼 아래에 보여줍니다.
+      if (validationError.field === 'items') {
+        setError(validationError.message);
+      } else {
+        setFieldError(validationError);
+      }
       return;
     }
+    setFieldError(null);
     setError(null);
     setIsSubmitting(true);
     try {
@@ -361,7 +372,12 @@ export default function GuestOrderPage(): JSX.Element {
       )}
       <p className="mb-6 text-right font-bold">합계 {total.toLocaleString()}원</p>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+      {/* 입력을 고치기 시작하면 이전 칸별 안내 문구는 지웁니다. */}
+      <form
+        onSubmit={handleSubmit}
+        onChange={() => setFieldError(null)}
+        className="flex flex-col gap-2"
+      >
         <input
           placeholder="받는 분 이름"
           value={recipientName}
@@ -371,6 +387,7 @@ export default function GuestOrderPage(): JSX.Element {
           maxLength={NAME_MAX_LENGTH}
           required
         />
+        <FieldErrorText message={fieldError?.field === 'recipientName' ? fieldError.message : null} />
         <input
           type="tel"
           inputMode="tel"
@@ -383,6 +400,7 @@ export default function GuestOrderPage(): JSX.Element {
           className="rounded border border-gray-300 px-3 py-2"
           required
         />
+        <FieldErrorText message={fieldError?.field === 'recipientPhone' ? fieldError.message : null} />
         <input
           type="email"
           placeholder="이메일 (선택 — 입력하면 주문 확인 메일을 보내드려요)"
@@ -414,6 +432,7 @@ export default function GuestOrderPage(): JSX.Element {
           className="rounded border border-gray-300 bg-gray-50 px-3 py-2"
           required
         />
+        <FieldErrorText message={fieldError?.field === 'address' ? fieldError.message : null} />
         <input
           placeholder="상세주소 (동/호수 등)"
           value={detailAddress}
@@ -455,6 +474,7 @@ export default function GuestOrderPage(): JSX.Element {
             required
           />
         )}
+        <FieldErrorText message={fieldError?.field === 'depositorName' ? fieldError.message : null} />
         <label className="flex items-start gap-2 text-xs text-gray-600">
           <input
             type="checkbox"
@@ -471,6 +491,7 @@ export default function GuestOrderPage(): JSX.Element {
             에 동의합니다.
           </span>
         </label>
+        <FieldErrorText message={fieldError?.field === 'agreedToPolicy' ? fieldError.message : null} />
         <PurchaseProtectionNotice />
         <button
           type="submit"

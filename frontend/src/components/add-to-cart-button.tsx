@@ -1,13 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useCartStore } from '@/store/cart-store';
+import { useAuthStore } from '@/store/auth-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import type { Product } from '@/lib/products';
 
 export function AddToCartButton({ product }: { product: Product }): JSX.Element {
+  const router = useRouter();
   const addItem = useCartStore((state) => state.addItem);
+  const user = useAuthStore((state) => state.user);
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
@@ -46,7 +50,9 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
   // 그 사이 품절됐다면 담지 않고, 줄어들었다면 담을 수 있는 만큼만 담습니다. 최종
   // 검증은 어차피 결제 시점에 서버가 다시 하지만, 체크아웃까지 가서야 알게 되는
   // 것보다 담는 시점에 바로 알려주는 편이 낫습니다.
-  const handleClick = async (): Promise<void> => {
+  // "바로 구매하기"도 같은 확인을 거쳐 장바구니에 담은 뒤 주문서로 이동합니다. 주문서는
+  // 장바구니를 그대로 주문하므로, 이전에 담아둔 다른 상품도 함께 보이며 거기서 뺄 수 있습니다.
+  const handleClick = async (mode: 'cart' | 'buy'): Promise<void> => {
     if (isAdding) {
       return;
     }
@@ -81,6 +87,11 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
         price: selectedOption ? selectedOption.price : product.price,
         quantity: quantityToAdd,
       });
+      if (mode === 'buy') {
+        // 헤더의 장바구니 링크와 같은 기준입니다(회원은 마이페이지 주문서, 비회원은 비회원 주문서).
+        router.push(user ? '/my-page' : '/guest-order');
+        return;
+      }
       setAdded(true);
       setTimeout(() => setAdded(false), 1500);
     } catch (err) {
@@ -133,13 +144,7 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
 
       {!inStock ? (
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            disabled
-            className="rounded bg-gray-300 px-6 py-3 font-medium text-white"
-          >
-            품절
-          </button>
+          <p className="text-sm font-medium text-gray-500">품절된 상품입니다.</p>
           {restockSubmitted ? (
             <p className="text-sm text-brand-700">
               확인 메시지를 보냈어요. 받으신 링크를 눌러야 신청이 완료돼요!
@@ -165,7 +170,7 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
           {restockError && <p className="text-xs text-red-500">{restockError}</p>}
         </div>
       ) : (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center rounded border border-gray-300">
             <button
               type="button"
@@ -188,11 +193,19 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
           </div>
           <button
             type="button"
-            onClick={() => void handleClick()}
+            onClick={() => void handleClick('cart')}
+            disabled={isAdding}
+            className="rounded border border-brand-600 px-6 py-3 font-medium text-brand-700 disabled:border-gray-300 disabled:text-gray-300"
+          >
+            {isAdding ? '확인 중...' : added ? '담았습니다' : '장바구니 담기'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleClick('buy')}
             disabled={isAdding}
             className="rounded bg-brand-600 px-6 py-3 font-medium text-white disabled:bg-gray-300"
           >
-            {isAdding ? '확인 중...' : added ? '담았습니다' : '장바구니 담기'}
+            바로 구매하기
           </button>
         </div>
       )}

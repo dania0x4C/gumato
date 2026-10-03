@@ -45,10 +45,10 @@ export function Header(): JSX.Element {
   return (
     <header className="border-b border-gray-200">
       <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-        <Link href="/" className="text-lg font-bold text-brand-700">
-          {APP_NAME}
-        </Link>
+        {/* 로고는 브랜드 표시만 하고, 상품 목록으로 가는 길은 "상품" 탭으로 분리했습니다. */}
+        <span className="text-lg font-bold text-brand-700">{APP_NAME}</span>
         <nav className="flex items-center gap-4 text-sm">
+          <Link href="/">상품</Link>
           <Link href="/faq">자주 묻는 질문</Link>
           <Link href="/inquiries">1:1 문의</Link>
           <Link href={user ? '/my-page' : '/guest-order'}>
