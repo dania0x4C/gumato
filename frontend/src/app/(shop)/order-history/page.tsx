@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { getOrderStatusLabel } from '@/lib/order-status';
 import { getTrackingUrl } from '@/lib/courier-tracking';
+import { LoginRequired } from '@/components/login-required';
 
 interface OrderItemSummary {
   productId: string;
@@ -194,46 +195,34 @@ export default function OrderHistoryPage(): JSX.Element {
 
   if (!user) {
     return (
-      <div>
-        <p className="mb-4 text-gray-600">로그인 후 이용할 수 있는 페이지입니다.</p>
-        <div className="flex gap-3">
-          <Link href="/login" className="text-brand-700 underline">
-            로그인 하러 가기
-          </Link>
-          <Link href="/login?mode=register" className="text-gray-500 underline">
-            회원가입 하러 가기
-          </Link>
-        </div>
-      </div>
+      <LoginRequired description="로그인하면 주문내역을 확인할 수 있어요." />
     );
   }
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">주문 내역</h1>
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={openClaimModal} className="text-sm text-brand-700 underline">
-            비회원 주문 연결하기
-          </button>
-          <Link href="/my-page" className="text-sm text-brand-700 underline">
-            마이페이지로 돌아가기
-          </Link>
-        </div>
+      <h1 className="page-title">주문 내역</h1>
+      <div className="mb-5 mt-2 flex items-center gap-4">
+        <button type="button" onClick={openClaimModal} className="link text-sm">
+          비회원 주문 연결하기
+        </button>
+        <Link href="/my-page" className="btn-ghost">
+          마이페이지
+        </Link>
       </div>
 
-      <div className="mb-6 flex flex-wrap gap-2">
+      <div className="mb-6 grid grid-cols-[1fr_auto] gap-2">
         <input
           type="search"
           placeholder="주문번호 또는 상품명으로 검색"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+          className="field flex-1"
         />
         <select
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
-          className="rounded border border-gray-300 px-3 py-2 text-sm"
+          className="field w-auto"
         >
           {STATUS_FILTER_OPTIONS.map((status) => (
             <option key={status} value={status}>
@@ -243,32 +232,35 @@ export default function OrderHistoryPage(): JSX.Element {
         </select>
       </div>
 
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && <p className="error-text mb-4">{error}</p>}
 
       <ul className="flex flex-col gap-3">
         {filteredOrders.map((order) => (
-          <li key={order.id} className="rounded border border-gray-200 px-4 py-3 text-sm">
+          <li key={order.id} className="rounded-xl bg-gray-50 p-4 text-sm">
             <div className="mb-1 flex items-center justify-between">
-              <p className="font-mono text-xs text-gray-400">{order.orderNumber}</p>
-              <p className="font-medium">{getOrderStatusLabel(order.status)}</p>
+              <span className="badge badge-soft">{getOrderStatusLabel(order.status)}</span>
+              <p className="caption">{new Date(order.createdAt).toLocaleDateString('ko-KR')}</p>
             </div>
-            <p className="text-xs text-gray-400">
-              주문일시: {new Date(order.createdAt).toLocaleString('ko-KR')}
-            </p>
-            <ul className="mt-2 flex flex-col gap-0.5 text-xs text-gray-500">
+            <p className="tabular mt-2 text-xs font-semibold text-gray-400">{order.orderNumber}</p>
+            <ul className="mt-2 flex flex-col gap-1 text-[14px] text-gray-700">
               {order.items.map((item) => (
-                <li key={`${item.productId}:${item.optionName ?? ''}`}>
-                  {item.productName}
-                  {item.optionName && ` (${item.optionName})`} x {item.quantity} -{' '}
-                  {(item.unitPrice * item.quantity).toLocaleString()}원
+                <li key={`${item.productId}:${item.optionName ?? ''}`} className="flex justify-between gap-2">
+                  <span className="truncate">
+                    {item.productName}
+                    {item.optionName && ` (${item.optionName})`} × {item.quantity}
+                  </span>
+                  <span className="tabular shrink-0">
+                    {(item.unitPrice * item.quantity).toLocaleString()}원
+                  </span>
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-xs text-gray-400">
-              상품 금액 {order.itemsAmount.toLocaleString()}원 + 배송비{' '}
-              {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
-            </p>
-            <p className="font-medium text-gray-700">합계 {order.totalAmount.toLocaleString()}원</p>
+            <div className="mt-3 flex items-center justify-between border-t border-gray-200 pt-3">
+              <span className="caption">
+                배송비 {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
+              </span>
+              <span className="price tabular text-base">{order.totalAmount.toLocaleString()}원</span>
+            </div>
             {order.status === 'CANCELED' && order.cancelReason && (
               <p className="text-xs text-gray-400">취소 사유: {order.cancelReason}</p>
             )}
@@ -285,7 +277,7 @@ export default function OrderHistoryPage(): JSX.Element {
                           href={trackingUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-brand-700 underline"
+                          className="link"
                         >
                           배송조회
                         </a>
@@ -295,7 +287,7 @@ export default function OrderHistoryPage(): JSX.Element {
               </p>
             )}
             {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (
-              <p className="text-xs text-amber-600">
+              <p className="text-xs font-semibold text-accent-600">
                 입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 (기한이
                 지나면 자동 취소됩니다)
               </p>
@@ -304,7 +296,7 @@ export default function OrderHistoryPage(): JSX.Element {
               <button
                 type="button"
                 onClick={() => handleCancelOrder(order.id)}
-                className="mt-2 text-xs text-red-500"
+                className="btn btn-sm btn-danger mt-3"
               >
                 주문 취소
               </button>
@@ -316,7 +308,7 @@ export default function OrderHistoryPage(): JSX.Element {
                 <button
                   type="button"
                   onClick={() => openRefundRequestModal(order.id)}
-                  className="mt-2 text-xs text-red-500"
+                  className="btn btn-sm btn-danger mt-3"
                 >
                   환불 요청
                 </button>
@@ -325,16 +317,16 @@ export default function OrderHistoryPage(): JSX.Element {
           </li>
         ))}
         {filteredOrders.length === 0 && (
-          <p className="text-sm text-gray-500">
-            {orders.length === 0 ? '주문 내역이 없습니다.' : '조건에 맞는 주문이 없습니다.'}
+          <p className="empty-state">
+            {orders.length === 0 ? '주문 내역이 없어요.' : '조건에 맞는 주문이 없어요.'}
           </p>
         )}
       </ul>
 
       {isClaimModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
-            <h2 className="mb-2 text-base font-bold">비회원 주문 연결하기</h2>
+        <div className="overlay">
+          <div className="modal-panel max-w-sm">
+            <h2 className="mb-2 text-lg font-bold">비회원 주문 연결하기</h2>
             <p className="mb-4 text-xs text-gray-500">
               회원가입 전에 비회원으로 주문하셨다면, 주문번호와 배송지 연락처로 본인 확인 후 이
               계정의 주문 내역으로 가져올 수 있어요.
@@ -344,7 +336,7 @@ export default function OrderHistoryPage(): JSX.Element {
                 placeholder="주문번호 (예: G20260716-ABC123)"
                 value={claimOrderNumber}
                 onChange={(event) => setClaimOrderNumber(event.target.value)}
-                className="rounded border border-gray-300 px-3 py-2 text-sm"
+                className="field"
                 required
               />
               <input
@@ -354,22 +346,22 @@ export default function OrderHistoryPage(): JSX.Element {
                 value={claimPhone}
                 onChange={(event) => setClaimPhone(event.target.value)}
                 autoComplete="tel"
-                className="rounded border border-gray-300 px-3 py-2 text-sm"
+                className="field"
                 required
               />
-              {claimError && <p className="text-xs text-red-500">{claimError}</p>}
+              {claimError && <p className="error-text">{claimError}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsClaimModalOpen(false)}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isClaiming}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary"
                 >
                   {isClaiming ? '연결하는 중...' : '연결하기'}
                 </button>
@@ -380,9 +372,9 @@ export default function OrderHistoryPage(): JSX.Element {
       )}
 
       {refundRequestOrderId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
-            <h2 className="mb-2 text-base font-bold">환불 요청</h2>
+        <div className="overlay">
+          <div className="modal-panel max-w-sm">
+            <h2 className="mb-2 text-lg font-bold">환불 요청</h2>
             <p className="mb-4 text-xs text-gray-500">
               발송 후에는 파손/불량 또는 오배송인 경우에만 환불을 요청할 수 있어요. 요청 후
               관리자가 확인하면 환불이 진행됩니다(즉시 환불되지 않아요).
@@ -393,7 +385,7 @@ export default function OrderHistoryPage(): JSX.Element {
                 <select
                   value={refundReasonCategory}
                   onChange={(event) => setRefundReasonCategory(event.target.value)}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 >
                   <option value="" disabled>
@@ -413,24 +405,24 @@ export default function OrderHistoryPage(): JSX.Element {
                   onChange={(event) => setRefundReasonText(event.target.value)}
                   rows={3}
                   placeholder="어떤 부분이 파손/불량이었는지, 또는 어떤 상품이 잘못 왔는지 알려주세요."
-                  className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  className="field"
                   required
                   minLength={2}
                 />
               </label>
-              {refundRequestError && <p className="text-xs text-red-500">{refundRequestError}</p>}
+              {refundRequestError && <p className="error-text">{refundRequestError}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={closeRefundRequestModal}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingRefundRequest}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary"
                 >
                   {isSubmittingRefundRequest ? '요청하는 중...' : '환불 요청'}
                 </button>

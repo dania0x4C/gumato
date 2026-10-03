@@ -33,7 +33,7 @@ export default function ForgotPasswordPage(): JSX.Element {
 
   return (
     <div className="mx-auto max-w-sm">
-      <h1 className="mb-2 text-xl font-bold">비밀번호 찾기</h1>
+      <h1 className="page-title mb-2">비밀번호 찾기</h1>
       <p className="mb-6 text-sm text-gray-500">
         가입하신 이메일을 입력하시면 비밀번호 재설정 링크를 보내드립니다.
       </p>
@@ -44,18 +44,18 @@ export default function ForgotPasswordPage(): JSX.Element {
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           autoComplete="email"
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
+          className="btn btn-primary"
         >
           {isSubmitting ? '처리 중...' : '재설정 링크 받기'}
         </button>
         {message && <p className="text-sm text-gray-600">{message}</p>}
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="error-text">{error}</p>}
       </form>
       <Link href="/login" className="mt-4 inline-block text-sm text-gray-500 underline">
         로그인으로 돌아가기

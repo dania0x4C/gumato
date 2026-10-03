@@ -9,11 +9,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (!user || user.role !== 'ADMIN') {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-center">
-          <p className="mb-4 text-gray-600">관리자 권한이 필요합니다.</p>
-          <Link href="/login" className="text-brand-700 underline">
-            로그인 하러 가기
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+        <div className="rounded-3xl bg-white p-10 text-center shadow-float">
+          <p className="text-lg font-bold">관리자 권한이 필요해요</p>
+          <Link href="/login" className="btn btn-primary mt-6">
+            로그인
           </Link>
         </div>
       </div>
@@ -23,7 +23,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <AdminSidebar />
-      <main className="flex-1 overflow-x-hidden p-4 md:p-8">{children}</main>
+      <main className="min-w-0 flex-1 overflow-x-hidden px-4 py-6 md:px-10 md:py-10">{children}</main>
     </div>
   );
 }

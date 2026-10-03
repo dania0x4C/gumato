@@ -3,7 +3,7 @@ import { BUSINESS_INFO } from '@/lib/constants';
 export default function PrivacyPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="mb-6 text-xl font-bold">개인정보처리방침</h1>
+      <h1 className="page-title mb-6">개인정보처리방침</h1>
       <div className="flex flex-col gap-6 text-sm leading-relaxed text-gray-700">
         <section>
           <h2 className="mb-2 font-bold">1. 수집하는 개인정보 항목</h2>

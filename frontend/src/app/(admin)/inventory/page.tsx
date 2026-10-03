@@ -476,35 +476,35 @@ export default function InventoryPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-6 text-xl font-bold">상품/재고 관리</h1>
+      <h1 className="page-title mb-6">상품/재고 관리</h1>
 
-      <form onSubmit={handleCreate} className="mb-8 grid grid-cols-2 gap-2 rounded border border-gray-200 p-4 md:grid-cols-3">
+      <form onSubmit={handleCreate} className="card mb-8 grid grid-cols-2 gap-2 md:grid-cols-3">
         <input
           placeholder="상품명"
           value={form.name}
           onChange={(event) => setForm({ ...form, name: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <input
           placeholder="카테고리 (예: 과일, 채소, 쌀/잡곡)"
           value={form.category}
           onChange={(event) => setForm({ ...form, category: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <input
           placeholder="원산지 (예: 국산 - 충남 논산)"
           value={form.origin}
           onChange={(event) => setForm({ ...form, origin: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <input
           placeholder="보관방법 (예: 냉장보관)"
           value={form.storageMethod}
           onChange={(event) => setForm({ ...form, storageMethod: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
         />
         <input
           placeholder="판매가"
@@ -512,7 +512,7 @@ export default function InventoryPage(): JSX.Element {
           min={0}
           value={form.price}
           onChange={(event) => setForm({ ...form, price: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <input
@@ -521,7 +521,7 @@ export default function InventoryPage(): JSX.Element {
           min={0}
           value={form.costPrice}
           onChange={(event) => setForm({ ...form, costPrice: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <input
@@ -530,7 +530,7 @@ export default function InventoryPage(): JSX.Element {
           min={0}
           value={form.stock}
           onChange={(event) => setForm({ ...form, stock: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <div className="col-span-2 flex items-center gap-2 md:col-span-3">
@@ -538,7 +538,7 @@ export default function InventoryPage(): JSX.Element {
             placeholder="이미지 URL (예: /products/apple.svg, S3 업로드 시 자동 입력)"
             value={form.imageUrl}
             onChange={(event) => setForm({ ...form, imageUrl: event.target.value })}
-            className="flex-1 rounded border border-gray-300 px-3 py-2"
+            className="field flex-1"
           />
           <label className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm text-gray-600">
             {isUploadingImage ? '업로드 중...' : '이미지 업로드'}
@@ -561,12 +561,12 @@ export default function InventoryPage(): JSX.Element {
             placeholder="상품명으로 검색해서 좁혀보세요"
             value={linkSearch}
             onChange={(event) => setLinkSearch(event.target.value)}
-            className="mb-2 w-full rounded border border-gray-300 px-3 py-2 text-sm"
+            className="field mb-2 w-full"
           />
           <select
             value={form.linkFromProductId}
             onChange={(event) => setForm({ ...form, linkFromProductId: event.target.value })}
-            className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
+            className="field w-full"
           >
             <option value="">선택 안 함 (새로운 품목)</option>
             {linkOptions.map((product) => (
@@ -580,29 +580,29 @@ export default function InventoryPage(): JSX.Element {
           placeholder="설명"
           value={form.description}
           onChange={(event) => setForm({ ...form, description: event.target.value })}
-          className="col-span-2 rounded border border-gray-300 px-3 py-2 md:col-span-3"
+          className="field col-span-2 md:col-span-3"
           required
         />
         <button
           type="submit"
           disabled={isSubmitting}
-          className="col-span-2 rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300 md:col-span-3"
+          className="btn btn-primary col-span-2 md:col-span-3"
         >
           {isSubmitting ? '등록 중...' : '상품 등록'}
         </button>
       </form>
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && <p className="error-text mb-4">{error}</p>}
 
       <input
         type="search"
         placeholder="상품명으로 검색"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        className="mb-4 w-full max-w-xs rounded border border-gray-300 px-3 py-2 text-sm"
+        className="field mb-4 w-full max-w-xs"
       />
 
       <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table className="table-base">
         <thead>
           <tr className="border-b border-gray-200 text-gray-500">
             <th className="py-2">사진</th>
@@ -649,7 +649,7 @@ export default function InventoryPage(): JSX.Element {
                     type="number"
                     min={0}
                     defaultValue={product.stock}
-                    className="w-20 rounded border border-gray-300 px-2 py-1"
+                    className="field field-sm w-20"
                     onBlur={(event) => handleStockChange(product.id, Number(event.target.value))}
                   />
                 </td>
@@ -718,7 +718,7 @@ export default function InventoryPage(): JSX.Element {
                     {activePanel === 'options' && (
                       <>
                         <div className="overflow-x-auto">
-                          <table className="mb-4 w-full text-left text-sm">
+                          <table className="table-base mb-4">
                             <thead>
                               <tr className="border-b border-gray-200 text-gray-500">
                                 <th className="py-1">옵션명</th>
@@ -778,7 +778,7 @@ export default function InventoryPage(): JSX.Element {
                             onChange={(event) =>
                               setOptionForm({ ...optionForm, name: event.target.value })
                             }
-                            className="rounded border border-gray-300 px-3 py-2 text-sm"
+                            className="field"
                             required
                           />
                           <input
@@ -789,7 +789,7 @@ export default function InventoryPage(): JSX.Element {
                             onChange={(event) =>
                               setOptionForm({ ...optionForm, price: event.target.value })
                             }
-                            className="w-28 rounded border border-gray-300 px-3 py-2 text-sm"
+                            className="field w-28"
                             required
                           />
                           <input
@@ -800,24 +800,24 @@ export default function InventoryPage(): JSX.Element {
                             onChange={(event) =>
                               setOptionForm({ ...optionForm, stock: event.target.value })
                             }
-                            className="w-24 rounded border border-gray-300 px-3 py-2 text-sm"
+                            className="field w-24"
                             required
                           />
                           <button
                             type="submit"
                             disabled={isSubmittingOption}
-                            className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                            className="btn btn-primary btn-md"
                           >
                             {isSubmittingOption ? '등록 중...' : '옵션 추가'}
                           </button>
                         </form>
-                        {optionError && <p className="mt-2 text-sm text-red-500">{optionError}</p>}
+                        {optionError && <p className="error-text mt-2">{optionError}</p>}
                       </>
                     )}
 
                     {activePanel === 'history' && (
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
+                        <table className="table-base">
                           <thead>
                             <tr className="border-b border-gray-200 text-gray-500">
                               <th className="py-1">일시</th>
@@ -868,7 +868,7 @@ export default function InventoryPage(): JSX.Element {
 
                     {activePanel === 'priceHistory' && (
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
+                        <table className="table-base">
                           <thead>
                             <tr className="border-b border-gray-200 text-gray-500">
                               <th className="py-1">일시</th>
@@ -954,8 +954,8 @@ export default function InventoryPage(): JSX.Element {
       />
 
       {editingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded bg-white p-6 shadow-lg">
+        <div className="overlay">
+          <div className="modal-panel max-h-[90vh] max-w-lg overflow-y-auto">
             <h2 className="mb-4 text-base font-bold">상품 정보 수정</h2>
             <form onSubmit={handleSubmitEdit} className="flex flex-col gap-3">
               <label className="flex flex-col gap-1 text-xs text-gray-500">
@@ -963,7 +963,7 @@ export default function InventoryPage(): JSX.Element {
                 <input
                   value={editForm.name}
                   onChange={(event) => setEditForm({ ...editForm, name: event.target.value })}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 />
               </label>
@@ -972,7 +972,7 @@ export default function InventoryPage(): JSX.Element {
                 <input
                   value={editForm.category}
                   onChange={(event) => setEditForm({ ...editForm, category: event.target.value })}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 />
               </label>
@@ -981,7 +981,7 @@ export default function InventoryPage(): JSX.Element {
                 <input
                   value={editForm.origin}
                   onChange={(event) => setEditForm({ ...editForm, origin: event.target.value })}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 />
               </label>
@@ -992,7 +992,7 @@ export default function InventoryPage(): JSX.Element {
                   onChange={(event) =>
                     setEditForm({ ...editForm, storageMethod: event.target.value })
                   }
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                 />
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -1003,7 +1003,7 @@ export default function InventoryPage(): JSX.Element {
                     min={0}
                     value={editForm.price}
                     onChange={(event) => setEditForm({ ...editForm, price: event.target.value })}
-                    className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    className="field"
                     required
                   />
                 </label>
@@ -1016,7 +1016,7 @@ export default function InventoryPage(): JSX.Element {
                     onChange={(event) =>
                       setEditForm({ ...editForm, costPrice: event.target.value })
                     }
-                    className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    className="field"
                     required
                   />
                 </label>
@@ -1028,7 +1028,7 @@ export default function InventoryPage(): JSX.Element {
                   onChange={(event) =>
                     setEditForm({ ...editForm, description: event.target.value })
                   }
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 />
               </label>
@@ -1040,7 +1040,7 @@ export default function InventoryPage(): JSX.Element {
                     onChange={(event) =>
                       setEditForm({ ...editForm, imageUrl: event.target.value })
                     }
-                    className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    className="field flex-1"
                   />
                   <label className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm text-gray-600">
                     {isUploadingEditImage ? '업로드 중...' : '업로드'}
@@ -1054,19 +1054,19 @@ export default function InventoryPage(): JSX.Element {
                   </label>
                 </div>
               </label>
-              {editError && <p className="text-sm text-red-500">{editError}</p>}
+              {editError && <p className="error-text">{editError}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={closeEditModal}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary btn-md"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingEdit}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary btn-md"
                 >
                   {isSubmittingEdit ? '저장 중...' : '저장'}
                 </button>

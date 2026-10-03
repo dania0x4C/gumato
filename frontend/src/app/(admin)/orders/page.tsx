@@ -488,7 +488,7 @@ export default function AdminOrdersPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold">주문/입금 확인</h1>
+      <h1 className="page-title mb-2">주문/입금 확인</h1>
       <p className="mb-4 text-sm text-gray-500">
         상태로 걸러 보거나 정렬 기준을 바꿔서, 필요한 주문만 모아볼 수 있습니다.
       </p>
@@ -499,14 +499,14 @@ export default function AdminOrdersPage(): JSX.Element {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="주문번호·받는분·연락처·입금자명으로 검색"
-          className="w-64 rounded border border-gray-300 px-3 py-2"
+          className="field w-64"
         />
         <label className="flex items-center gap-2">
           <span className="text-gray-600">상태</span>
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           >
             <option value="ALL">전체</option>
             {STATUS_FILTER_OPTIONS.filter((status) => status !== 'ALL').map((status) => (
@@ -521,7 +521,7 @@ export default function AdminOrdersPage(): JSX.Element {
           <select
             value={sortBy}
             onChange={(event) => setSortBy(event.target.value as SortBy)}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           >
             {(Object.keys(SORT_LABELS) as SortBy[]).map((key) => (
               <option key={key} value={key}>
@@ -534,7 +534,7 @@ export default function AdminOrdersPage(): JSX.Element {
           type="button"
           onClick={() => void handleExportExcel()}
           disabled={isExporting}
-          className="ml-auto rounded border border-gray-300 px-3 py-2 text-gray-600 hover:bg-gray-50 disabled:text-gray-300"
+          className="btn btn-secondary ml-auto"
         >
           {isExporting ? '내보내는 중...' : '엑셀로 내보내기'}
         </button>
@@ -547,7 +547,7 @@ export default function AdminOrdersPage(): JSX.Element {
             type="button"
             onClick={() => void handleBulkConfirm()}
             disabled={isBulkConfirming}
-            className="rounded bg-brand-600 px-3 py-1.5 font-medium text-white disabled:bg-gray-300"
+            className="btn btn-primary btn-md"
           >
             {isBulkConfirming ? '처리 중...' : '선택 항목 입금확인'}
           </button>
@@ -561,10 +561,10 @@ export default function AdminOrdersPage(): JSX.Element {
         </div>
       )}
 
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && <p className="error-text mb-4">{error}</p>}
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="table-base">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
               <th className="py-2">
@@ -642,7 +642,7 @@ export default function AdminOrdersPage(): JSX.Element {
                               href={trackingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-brand-700 underline"
+                              className="link"
                             >
                               배송조회
                             </a>
@@ -657,7 +657,7 @@ export default function AdminOrdersPage(): JSX.Element {
                       </p>
                     )}
                     {payment?.refundRequestedAt && (
-                      <p className="text-xs font-medium text-red-500">
+                      <p className="error-text font-medium">
                         고객 환불 요청 (
                         {REASON_CATEGORY_LABELS[payment.refundRequestReasonCategory ?? ''] ??
                           payment.refundRequestReasonCategory}
@@ -670,12 +670,12 @@ export default function AdminOrdersPage(): JSX.Element {
                       <button
                         type="button"
                         onClick={() => handleConfirmPayment(payment.id)}
-                        className="rounded bg-brand-600 px-3 py-1 text-xs text-white"
+                        className="btn btn-primary btn-sm"
                       >
                         입금 확인 ({payment.depositorName})
                       </button>
                     )}
-                    {payment?.status === 'PENDING' && isPaymentExpired(order) && (
+                    {payment?.status === 'PENDING' && order.status === 'PENDING_PAYMENT' && isPaymentExpired(order) && (
                       <span className="text-xs text-gray-400">입금기한 만료</span>
                     )}
                     {payment && payment.status === 'CONFIRMED' && (
@@ -683,7 +683,7 @@ export default function AdminOrdersPage(): JSX.Element {
                         <button
                           type="button"
                           onClick={() => openReasonModal({ kind: 'refund', payment })}
-                          className="rounded border border-red-300 px-3 py-1 text-xs text-red-500"
+                          className="btn btn-danger btn-sm"
                         >
                           환불 처리
                         </button>
@@ -768,8 +768,8 @@ export default function AdminOrdersPage(): JSX.Element {
       />
 
       {reasonModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+        <div className="overlay">
+          <div className="modal-panel max-w-sm">
             <h2 className="mb-4 text-base font-bold">
               {reasonModal.kind === 'cancel' ? '주문 취소' : '환불 처리'}
             </h2>
@@ -779,7 +779,7 @@ export default function AdminOrdersPage(): JSX.Element {
                 <select
                   value={reasonCategory}
                   onChange={(event) => setReasonCategory(event.target.value)}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 >
                   <option value="" disabled>
@@ -798,7 +798,7 @@ export default function AdminOrdersPage(): JSX.Element {
                   value={reasonText}
                   onChange={(event) => setReasonText(event.target.value)}
                   rows={3}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  className="field"
                   required
                   minLength={2}
                 />
@@ -811,7 +811,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     value={refundAccountInput}
                     onChange={(event) => setRefundAccountInput(event.target.value)}
                     placeholder="예: 국민은행 123-456 홍길동"
-                    className="rounded border border-gray-300 px-3 py-2 text-sm"
+                    className="field"
                   />
                 </label>
               )}
@@ -819,14 +819,14 @@ export default function AdminOrdersPage(): JSX.Element {
                 <button
                   type="button"
                   onClick={closeReasonModal}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary btn-md"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingReason}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary btn-md"
                 >
                   {isSubmittingReason ? '처리 중...' : '확인'}
                 </button>
@@ -837,8 +837,8 @@ export default function AdminOrdersPage(): JSX.Element {
       )}
 
       {shipmentModalOrderId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
+        <div className="overlay">
+          <div className="modal-panel max-w-sm">
             <h2 className="mb-4 text-base font-bold">
               {orders.find((order) => order.id === shipmentModalOrderId)?.status === 'SHIPPED'
                 ? '송장 정보 수정'
@@ -850,7 +850,7 @@ export default function AdminOrdersPage(): JSX.Element {
                 <select
                   value={shipmentCourier}
                   onChange={(event) => setShipmentCourier(event.target.value)}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                 >
                   {COURIER_NAMES.map((name) => (
                     <option key={name} value={name}>
@@ -866,7 +866,7 @@ export default function AdminOrdersPage(): JSX.Element {
                   value={shipmentCustomCourier}
                   onChange={(event) => setShipmentCustomCourier(event.target.value)}
                   placeholder="택배사명을 입력해주세요"
-                  className="rounded border border-gray-300 px-3 py-2 text-sm"
+                  className="field"
                   required
                 />
               )}
@@ -876,23 +876,23 @@ export default function AdminOrdersPage(): JSX.Element {
                   type="text"
                   value={shipmentTrackingNumber}
                   onChange={(event) => setShipmentTrackingNumber(event.target.value)}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                   required
                 />
               </label>
-              {error && <p className="text-sm text-red-500">{error}</p>}
+              {error && <p className="error-text">{error}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={closeShipmentModal}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary btn-md"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingShipment}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary btn-md"
                 >
                   {isSubmittingShipment ? '등록 중...' : '등록'}
                 </button>

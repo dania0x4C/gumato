@@ -86,10 +86,13 @@ function LoginForm(): JSX.Element {
   };
 
   return (
-    <div className="mx-auto max-w-sm">
-      <h1 className="mb-6 text-xl font-bold">{mode === 'login' ? '로그인' : '회원가입'}</h1>
+    <div className="pt-4">
+      <p className="eyebrow">{mode === 'login' ? '다시 오셨네요' : '처음 오셨나요'}</p>
+      <h1 className="page-title mb-7 mt-1">
+        {mode === 'login' ? '로그인하고 주문내역을 편하게' : '회원가입하고 더 편하게 쇼핑하세요'}
+      </h1>
       {redirectTo && mode === 'login' && (
-        <p className="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-700">
+        <p className="notice-warn mb-4">
           로그인이 필요합니다. 계속하려면 다시 로그인해주세요.
         </p>
       )}
@@ -106,7 +109,7 @@ function LoginForm(): JSX.Element {
             value={name}
             onChange={(event) => setName(event.target.value)}
             autoComplete="name"
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
             maxLength={NAME_MAX_LENGTH}
             required
           />
@@ -118,7 +121,7 @@ function LoginForm(): JSX.Element {
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           autoComplete="email"
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <input
@@ -127,7 +130,7 @@ function LoginForm(): JSX.Element {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
           // 로그인에는 길이 규칙을 걸지 않습니다(정책 도입 전 가입자도 로그인할 수 있어야 함).
           maxLength={mode === 'register' ? PASSWORD_MAX_LENGTH : undefined}
@@ -143,7 +146,7 @@ function LoginForm(): JSX.Element {
               checked={agreedToTerms}
               onChange={(event) => setAgreedToTerms(event.target.checked)}
               required
-              className="mt-0.5"
+              className="check mt-0.5"
             />
             <span>
               <Link href="/terms" target="_blank" className="underline">
@@ -158,16 +161,16 @@ function LoginForm(): JSX.Element {
           </label>
         )}
         <FieldErrorText message={fieldError?.field === 'terms' ? fieldError.message : null} />
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="error-text">{error}</p>}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
+          className="btn btn-primary"
         >
           {isSubmitting ? '처리 중...' : mode === 'login' ? '로그인' : '회원가입'}
         </button>
       </form>
-      <div className="mt-4 flex items-center justify-between text-sm">
+      <div className="mt-5 flex items-center justify-between">
         <button
           type="button"
           onClick={() => {
@@ -176,23 +179,23 @@ function LoginForm(): JSX.Element {
             setFieldError(null);
           }}
           disabled={isSubmitting}
-          className="text-gray-500 underline"
+          className="btn-ghost"
         >
           {mode === 'login' ? '계정이 없으신가요? 회원가입' : '이미 계정이 있으신가요? 로그인'}
         </button>
         {mode === 'login' && (
-          <Link href="/forgot-password" className="text-gray-500 underline">
+          <Link href="/forgot-password" className="btn-ghost">
             비밀번호를 잊으셨나요?
           </Link>
         )}
       </div>
 
-      <div className="mt-8 flex flex-col gap-1 border-t border-gray-200 pt-4 text-sm">
-        <Link href="/guest-order" className="text-brand-700 underline">
-          회원가입 없이 비회원으로 주문하기
+      <div className="mt-10 grid grid-cols-2 gap-2 border-t border-gray-100 pt-6">
+        <Link href="/guest-order" className="btn btn-secondary">
+          비회원 주문하기
         </Link>
-        <Link href="/guest-order-lookup" className="text-gray-500 underline">
-          비회원 주문 조회
+        <Link href="/guest-order-lookup" className="btn btn-secondary">
+          비회원 주문조회
         </Link>
       </div>
     </div>

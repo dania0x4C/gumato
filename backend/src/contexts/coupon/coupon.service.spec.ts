@@ -245,6 +245,29 @@ describe('CouponService', () => {
       );
     });
 
+    it('사용 기록을 주문 연결 전 상태(order: null)로 저장해 돌려준다', async () => {
+      const coupon = buildCoupon({
+        discountType: CouponDiscountType.FIXED_AMOUNT,
+        discountValue: 1000,
+      });
+      const managerMock = {
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue(coupon),
+        }),
+        count: jest.fn().mockResolvedValue(0),
+        save: jest
+          .fn()
+          .mockImplementation((_entity, value) => Promise.resolve({ id: 'usage-1', ...value })),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      } as unknown as EntityManager;
+
+      const result = await service.applyCoupon('welcome10', 10000, managerMock, '010-1234-5678');
+
+      expect(result.usage).toEqual(expect.objectContaining({ id: 'usage-1', order: null }));
+    });
+
     it('1인당 사용 한도를 채운 연락처는 거부한다', async () => {
       const coupon = buildCoupon({ perUserLimit: 1 });
       const queryBuilderMock = {
@@ -333,6 +356,50 @@ describe('CouponService', () => {
         '(coupon.usageLimit IS NULL OR coupon.usedCount < coupon.usageLimit)',
       );
       expect(result).toBe(coupons);
+    });
+  });
+
+  describe('releaseUsageForOrder (주문 취소 시 쿠폰 사용 되돌리기)', () => {
+    const buildManager = (usage: unknown, coupon: Coupon | null) =>
+      ({
+        findOne: jest.fn().mockResolvedValue(usage),
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue(coupon),
+        }),
+        delete: jest.fn().mockResolvedValue(undefined),
+        save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+      }) as unknown as EntityManager & { delete: jest.Mock; save: jest.Mock };
+
+    it('주문에 연결된 사용 기록을 지우고 사용 횟수를 1 줄인다(쿠폰 행 잠금)', async () => {
+      const coupon = buildCoupon({ usedCount: 3 });
+      const manager = buildManager({ id: 'usage-1', coupon }, coupon);
+
+      await service.releaseUsageForOrder('order-1', manager);
+
+      expect(manager.delete).toHaveBeenCalledWith(CouponUsage, { id: 'usage-1' });
+      expect(coupon.usedCount).toBe(2);
+      expect(manager.save).toHaveBeenCalledWith(Coupon, coupon);
+    });
+
+    it('연결된 사용 기록이 없으면(쿠폰 미사용 주문) 아무것도 하지 않는다', async () => {
+      const manager = buildManager(null, null);
+
+      await service.releaseUsageForOrder('order-1', manager);
+
+      expect(manager.delete).not.toHaveBeenCalled();
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('사용 횟수가 이미 0이면 음수로 내리지 않는다', async () => {
+      const coupon = buildCoupon({ usedCount: 0 });
+      const manager = buildManager({ id: 'usage-1', coupon }, coupon);
+
+      await service.releaseUsageForOrder('order-1', manager);
+
+      expect(coupon.usedCount).toBe(0);
+      expect(manager.save).not.toHaveBeenCalled();
     });
   });
 });

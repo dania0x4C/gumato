@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuthStore } from '@/store/auth-store';
 import { apiClient } from '@/lib/api-client';
+import { HeartIcon } from '@/components/icons';
 
 export function WishlistButton({ productId }: { productId: string }): JSX.Element {
   const user = useAuthStore((state) => state.user);
@@ -27,9 +28,11 @@ export function WishlistButton({ productId }: { productId: string }): JSX.Elemen
     return (
       <Link
         href="/login"
-        className="inline-flex items-center gap-1 rounded border border-gray-300 px-3 py-2 text-sm text-gray-600"
+        className="flex h-14 w-14 shrink-0 items-center justify-center rounded border border-gray-200 text-gray-400 hover:text-gray-600"
+        aria-label="찜하기 (로그인 필요)"
+        title="로그인하고 찜하기"
       >
-        ♡ 찜하기 (로그인 필요)
+        <HeartIcon className="h-6 w-6" />
       </Link>
     );
   }
@@ -59,13 +62,13 @@ export function WishlistButton({ productId }: { productId: string }): JSX.Elemen
       type="button"
       onClick={handleToggle}
       disabled={isChecking || isSubmitting}
-      className={`inline-flex items-center gap-1 rounded border px-3 py-2 text-sm ${
-        wishlisted
-          ? 'border-brand-300 bg-brand-50 text-brand-700'
-          : 'border-gray-300 text-gray-600'
+      className={`flex h-14 w-14 shrink-0 items-center justify-center rounded border ${
+        wishlisted ? 'border-red-200 bg-red-50 text-red-500' : 'border-gray-200 text-gray-400 hover:text-gray-600'
       }`}
+      aria-label={wishlisted ? '찜 해제' : '찜하기'}
+      aria-pressed={wishlisted}
     >
-      {wishlisted ? '♥ 찜한 상품' : '♡ 찜하기'}
+      <HeartIcon className="h-6 w-6" filled={wishlisted} />
     </button>
   );
 }

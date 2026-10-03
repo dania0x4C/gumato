@@ -45,20 +45,20 @@ export function AvailableCoupons({
   }
 
   return (
-    <div className="rounded border border-dashed border-brand-300 bg-brand-50 p-3 text-xs">
-      <p className="mb-2 font-medium text-brand-700">지금 사용 가능한 쿠폰</p>
+    <div className="rounded-xl bg-brand-50 p-4 text-[13px]">
+      <p className="mb-2.5 font-bold text-brand-800">사용 가능한 쿠폰</p>
       <ul className="flex flex-col gap-2">
         {coupons.map((coupon) => (
           <li key={coupon.code} className="flex items-center justify-between gap-2">
             <span>
-              <span className="font-mono font-bold">{coupon.code}</span> — {formatDiscount(coupon)}
+              <span className="font-bold text-gray-900">{coupon.code}</span> — {formatDiscount(coupon)}
               {coupon.minOrderAmount > 0 && ` (${coupon.minOrderAmount.toLocaleString()}원 이상)`}
               {coupon.description && <span className="block text-gray-500">{coupon.description}</span>}
             </span>
             <button
               type="button"
               onClick={() => onSelect(coupon.code)}
-              className="whitespace-nowrap rounded border border-brand-300 bg-white px-2 py-1 text-brand-700"
+              className="btn btn-sm bg-white text-brand-700 hover:bg-brand-100"
             >
               적용
             </button>

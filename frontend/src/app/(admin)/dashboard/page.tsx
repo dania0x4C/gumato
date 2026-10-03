@@ -201,7 +201,7 @@ export default function DashboardPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-6 text-xl font-bold">대시보드</h1>
+      <h1 className="page-title mb-6">대시보드</h1>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <StatCard
           label="전체 주문"
@@ -259,7 +259,7 @@ export default function DashboardPage(): JSX.Element {
               ))}
             </ul>
           )}
-          <Link href="/inventory" className="mt-3 inline-block text-xs text-brand-700 underline">
+          <Link href="/inventory" className="link mt-3 inline-block text-xs">
             상품/재고 관리 페이지에서 조정하기
           </Link>
         </DetailPanel>
@@ -269,7 +269,7 @@ export default function DashboardPage(): JSX.Element {
         <DetailPanel title="기간별 매출">
           <GranularityToggle value={granularity} onChange={setGranularity} />
           {!isLoadingRevenue && revenue.some((row) => row.refundCount) && (
-            <p className="mt-2 text-xs text-red-500">
+            <p className="error-text mt-2">
               조회 기간 환불 합계 {revenue.reduce((sum, row) => sum + (row.refundCount ?? 0), 0)}건 ·{' '}
               {revenue.reduce((sum, row) => sum + (row.refundAmount ?? 0), 0).toLocaleString()}원
             </p>
@@ -360,7 +360,7 @@ export default function DashboardPage(): JSX.Element {
                       <span className="font-medium">{row.revenue.toLocaleString()}원</span>
                     </button>
                     {selectedGroupKey === row.groupKey && groupDetail && (
-                      <div className="ml-2 mb-2 rounded border border-gray-200 p-3">
+                      <div className="card ml-2 mb-2">
                         <GranularityToggle value={granularity} onChange={setGranularity} />
                         <RevenueTable rows={groupDetail.timeline} className="mt-3" />
                         <p className="mb-1 mt-4 text-xs font-bold text-gray-500">
@@ -439,7 +439,7 @@ function StatCard({
 
 function DetailPanel({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
   return (
-    <div className="mt-4 rounded-lg border border-gray-200 p-4">
+    <div className="card mt-4">
       <h2 className="mb-3 text-sm font-bold text-gray-700">{title}</h2>
       {children}
     </div>
@@ -496,7 +496,7 @@ function RevenueTable({ rows, className = '' }: { rows: RevenuePeriod[]; classNa
             />
           </div>
           {!!row.refundCount && (
-            <p className="mt-1 text-right text-xs text-red-500">
+            <p className="error-text mt-1 text-right">
               환불 {row.refundCount}건 · {(row.refundAmount ?? 0).toLocaleString()}원
             </p>
           )}

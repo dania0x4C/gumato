@@ -64,7 +64,7 @@ export default function AdminSettingsPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold">사이트 설정</h1>
+      <h1 className="page-title mb-2">사이트 설정</h1>
       <p className="mb-6 text-sm text-gray-500">
         배송비/무료배송 기준/재고 부족 임계치를 여기서 바꾸면 재배포 없이 즉시 반영됩니다.
       </p>
@@ -76,7 +76,7 @@ export default function AdminSettingsPage(): JSX.Element {
             min={0}
             value={form.shippingFee}
             onChange={(event) => setForm({ ...form, shippingFee: event.target.value })}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
             required
           />
         </label>
@@ -87,7 +87,7 @@ export default function AdminSettingsPage(): JSX.Element {
             min={0}
             value={form.freeShippingThreshold}
             onChange={(event) => setForm({ ...form, freeShippingThreshold: event.target.value })}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
             required
           />
           <span className="text-xs text-gray-400">
@@ -101,7 +101,7 @@ export default function AdminSettingsPage(): JSX.Element {
             min={0}
             value={form.lowStockThreshold}
             onChange={(event) => setForm({ ...form, lowStockThreshold: event.target.value })}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
             required
           />
           <span className="text-xs text-gray-400">
@@ -109,12 +109,12 @@ export default function AdminSettingsPage(): JSX.Element {
             주문으로 이 수량 아래가 되는 순간 관리자에게 이메일 알림이 갑니다.
           </span>
         </label>
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="error-text">{error}</p>}
         {successMessage && <p className="text-sm text-brand-700">{successMessage}</p>}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
+          className="btn btn-primary"
         >
           {isSubmitting ? '저장 중...' : '저장'}
         </button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LeafIcon } from '@/components/icons';
 
 export function ProductImage({
   src,
@@ -15,8 +16,12 @@ export function ProductImage({
 
   if (!src || failed) {
     return (
-      <div className={`${className} flex items-center justify-center bg-gray-100 text-xs text-gray-400`}>
-        이미지 없음
+      <div
+        className={`${className} flex items-center justify-center bg-gray-100 text-gray-300`}
+        role="img"
+        aria-label={`${alt} (이미지 준비 중)`}
+      >
+        <LeafIcon className="h-1/4 max-h-16 w-1/4 max-w-16" strokeWidth={1.5} />
       </div>
     );
   }

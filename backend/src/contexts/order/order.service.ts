@@ -32,7 +32,7 @@ import {
   NotificationService,
 } from '../../core/notification/notification.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
-import { CouponService } from '../coupon/coupon.service';
+import { AppliedDiscount, CouponService } from '../coupon/coupon.service';
 import { AppSettingsService } from '../settings/app-settings.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
@@ -172,6 +172,7 @@ export class OrderService {
 
       let discountAmount = 0;
       let appliedCouponCode: string | null = null;
+      let appliedCoupon: AppliedDiscount | null = null;
       if (dto.couponCode) {
         const applied = await this.couponService.applyCoupon(
           dto.couponCode,
@@ -181,6 +182,7 @@ export class OrderService {
         );
         discountAmount = applied.discountAmount;
         appliedCouponCode = applied.coupon.code;
+        appliedCoupon = applied;
       }
 
       const totalAmount = itemsAmount + shippingFee - discountAmount;
@@ -206,6 +208,9 @@ export class OrderService {
         items,
       });
       const savedOrder = await manager.save(Order, order);
+      if (appliedCoupon) {
+        await this.couponService.linkUsageToOrder(appliedCoupon.usage, savedOrder.id, manager);
+      }
 
       await manager.save(
         OrderStatusHistory,
@@ -628,6 +633,8 @@ export class OrderService {
 
       if (toStatus === OrderStatus.CANCELED) {
         await this.restoreStock(manager, lockedOrder, changedByEmail);
+        // 취소된 주문에서 쓴 쿠폰은 다시 쓸 수 있도록 사용 횟수를 되돌립니다.
+        await this.couponService.releaseUsageForOrder(lockedOrder.id, manager);
         lockedOrder.canceledAt = new Date();
         lockedOrder.cancelReason = reason;
         lockedOrder.cancelReasonCategory = reasonCategory;

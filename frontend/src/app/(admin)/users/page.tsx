@@ -115,25 +115,25 @@ export default function AdminUsersPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold">관리자 관리</h1>
+      <h1 className="page-title mb-2">관리자 관리</h1>
       <p className="mb-6 text-sm text-gray-500">
         이메일을 확인하고 원하는 계정에 관리자 권한을 부여하거나 회수할 수 있습니다.
       </p>
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && <p className="error-text mb-4">{error}</p>}
       <div className="mb-4 flex flex-wrap gap-2">
         <input
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="이름 또는 이메일로 검색"
-          className="w-64 rounded border border-gray-300 px-3 py-2 text-sm"
+          className="field w-64"
         />
         <label className="flex items-center gap-2 text-sm">
           <span className="text-gray-600">정렬</span>
           <select
             value={sortBy}
             onChange={(event) => setSortBy(event.target.value as UserSortBy)}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           >
             {(Object.keys(SORT_LABELS) as UserSortBy[]).map((key) => (
               <option key={key} value={key}>
@@ -144,7 +144,7 @@ export default function AdminUsersPage(): JSX.Element {
         </label>
       </div>
       <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table className="table-base">
         <thead>
           <tr className="border-b border-gray-200 text-gray-500">
             <th className="py-2">이름</th>
@@ -208,9 +208,9 @@ export default function AdminUsersPage(): JSX.Element {
       <Pagination page={page} totalPages={totalPages} onChange={setPage} />
 
       {promotionTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded bg-white p-6 shadow-lg">
-            <h2 className="mb-2 text-base font-bold">관리자 권한 부여</h2>
+        <div className="overlay">
+          <div className="modal-panel max-w-sm">
+            <h2 className="mb-2 text-lg font-bold">관리자 권한 부여</h2>
             <p className="mb-4 text-sm text-gray-600">
               <strong>{promotionTarget.email}</strong> 계정에 관리자 권한을 부여합니다. 본인 확인을
               위해 비밀번호를 입력해주세요.
@@ -222,21 +222,21 @@ export default function AdminUsersPage(): JSX.Element {
                 value={passwordInput}
                 onChange={(event) => setPasswordInput(event.target.value)}
                 placeholder="비밀번호"
-                className="rounded border border-gray-300 px-3 py-2 text-sm"
+                className="field"
                 required
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={closePromotionModal}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary btn-md"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isConfirming}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary btn-md"
                 >
                   {isConfirming ? '확인 중...' : '권한 부여'}
                 </button>

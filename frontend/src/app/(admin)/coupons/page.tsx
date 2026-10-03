@@ -119,17 +119,17 @@ export default function AdminCouponsPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-6 text-xl font-bold">쿠폰 관리</h1>
+      <h1 className="page-title mb-6">쿠폰 관리</h1>
 
       <form
         onSubmit={handleCreate}
-        className="mb-8 grid grid-cols-2 gap-2 rounded border border-gray-200 p-4 md:grid-cols-3"
+        className="card mb-8 grid grid-cols-2 gap-2 md:grid-cols-3"
       >
         <input
           placeholder="쿠폰 코드 (예: WELCOME3000)"
           value={form.code}
           onChange={(event) => setForm({ ...form, code: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         <select
@@ -137,7 +137,7 @@ export default function AdminCouponsPage(): JSX.Element {
           onChange={(event) =>
             setForm({ ...form, discountType: event.target.value as DiscountType })
           }
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
         >
           <option value="PERCENTAGE">비율 할인 (%)</option>
           <option value="FIXED_AMOUNT">정액 할인 (원)</option>
@@ -148,7 +148,7 @@ export default function AdminCouponsPage(): JSX.Element {
           min={1}
           value={form.discountValue}
           onChange={(event) => setForm({ ...form, discountValue: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           required
         />
         {form.discountType === 'PERCENTAGE' && (
@@ -158,7 +158,7 @@ export default function AdminCouponsPage(): JSX.Element {
             min={0}
             value={form.maxDiscountAmount}
             onChange={(event) => setForm({ ...form, maxDiscountAmount: event.target.value })}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           />
         )}
         <input
@@ -167,7 +167,7 @@ export default function AdminCouponsPage(): JSX.Element {
           min={0}
           value={form.minOrderAmount}
           onChange={(event) => setForm({ ...form, minOrderAmount: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
         />
         <input
           placeholder="사용 한도(선택, 전체 발급 개수)"
@@ -175,7 +175,7 @@ export default function AdminCouponsPage(): JSX.Element {
           min={1}
           value={form.usageLimit}
           onChange={(event) => setForm({ ...form, usageLimit: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
         />
         <input
           placeholder="1인당 사용 한도(선택, 연락처 기준)"
@@ -183,7 +183,7 @@ export default function AdminCouponsPage(): JSX.Element {
           min={1}
           value={form.perUserLimit}
           onChange={(event) => setForm({ ...form, perUserLimit: event.target.value })}
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
         />
         <label className="flex flex-col text-xs text-gray-500">
           시작일(선택)
@@ -191,7 +191,7 @@ export default function AdminCouponsPage(): JSX.Element {
             type="date"
             value={form.validFrom}
             onChange={(event) => setForm({ ...form, validFrom: event.target.value })}
-            className="mt-1 rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+            className="field mt-1"
           />
         </label>
         <label className="flex flex-col text-xs text-gray-500">
@@ -200,24 +200,24 @@ export default function AdminCouponsPage(): JSX.Element {
             type="date"
             value={form.validUntil}
             onChange={(event) => setForm({ ...form, validUntil: event.target.value })}
-            className="mt-1 rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+            className="field mt-1"
           />
         </label>
         <input
           placeholder="설명(선택, 관리자용 메모)"
           value={form.description}
           onChange={(event) => setForm({ ...form, description: event.target.value })}
-          className="col-span-2 rounded border border-gray-300 px-3 py-2 md:col-span-3"
+          className="field col-span-2 md:col-span-3"
         />
         <button
           type="submit"
           disabled={isSubmitting}
-          className="col-span-2 rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300 md:col-span-3"
+          className="btn btn-primary col-span-2 md:col-span-3"
         >
           {isSubmitting ? '등록 중...' : '쿠폰 등록'}
         </button>
       </form>
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && <p className="error-text mb-4">{error}</p>}
 
       <div className="mb-3 flex justify-end">
         <label className="flex items-center gap-2 text-sm">
@@ -225,7 +225,7 @@ export default function AdminCouponsPage(): JSX.Element {
           <select
             value={sortBy}
             onChange={(event) => setSortBy(event.target.value as CouponSortBy)}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           >
             {(Object.keys(SORT_LABELS) as CouponSortBy[]).map((key) => (
               <option key={key} value={key}>
@@ -237,7 +237,7 @@ export default function AdminCouponsPage(): JSX.Element {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="table-base">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
               <th className="py-2">코드</th>

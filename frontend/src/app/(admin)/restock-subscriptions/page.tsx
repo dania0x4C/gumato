@@ -81,7 +81,7 @@ export default function AdminRestockSubscriptionsPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold">재입고 알림 구독 현황</h1>
+      <h1 className="page-title mb-2">재입고 알림 구독 현황</h1>
       <p className="mb-4 text-sm text-gray-500">
         상품이 품절됐을 때 재입고 알림을 신청한 고객 목록입니다. (전체 {total.toLocaleString()}건)
       </p>
@@ -92,14 +92,14 @@ export default function AdminRestockSubscriptionsPage(): JSX.Element {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="상품명으로 검색"
-          className="w-64 rounded border border-gray-300 px-3 py-2"
+          className="field w-64"
         />
         <label className="flex items-center gap-2">
           <span className="text-gray-600">상태</span>
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           >
             <option value="ALL">전체</option>
             {Object.keys(STATUS_LABELS).map((status) => (
@@ -112,7 +112,7 @@ export default function AdminRestockSubscriptionsPage(): JSX.Element {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="table-base">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
               <th className="py-2">상품</th>
