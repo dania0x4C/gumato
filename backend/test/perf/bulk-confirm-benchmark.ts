@@ -136,16 +136,16 @@ async function main(): Promise<void> {
   const cookieParser = (await import('cookie-parser')).default;
   const request = (await import('supertest')).default;
   const { AppModule } = await import('../../src/app.module');
-  const { RedisResilientThrottlerGuard } = await import(
-    '../../src/core/guards/redis-resilient-throttler.guard'
-  );
+  const { RedisResilientThrottlerGuard } =
+    await import('../../src/core/guards/redis-resilient-throttler.guard');
 
   // 벤치마크는 짧은 시간에 확인 API를 반복 호출해 순수 처리 시간을 재는 것이 목적이라,
   // 전역 rate limit(분당 60회) 가드는 측정을 방해할 뿐입니다. DI 컨테이너를 거치지 않고
   // 가드 클래스의 canActivate를 직접 통과 처리로 패치합니다(APP_GUARD 프로바이더 오버라이드는
   // 전역 가드가 컴파일 시점에 이미 고정되어 반영되지 않았습니다).
-  (RedisResilientThrottlerGuard.prototype as unknown as { canActivate: () => Promise<boolean> }).canActivate =
-    async () => true;
+  (
+    RedisResilientThrottlerGuard.prototype as unknown as { canActivate: () => Promise<boolean> }
+  ).canActivate = async () => true;
 
   const { Product } = await import('../../src/contexts/product/domain/product.entity');
   const { Order } = await import('../../src/contexts/order/domain/order.entity');
@@ -210,7 +210,9 @@ async function main(): Promise<void> {
       name: '벤치마크 관리자',
     });
     if (registerResponse.status !== 201) {
-      throw new Error(`관리자 가입 실패: ${registerResponse.status} ${JSON.stringify(registerResponse.body)}`);
+      throw new Error(
+        `관리자 가입 실패: ${registerResponse.status} ${JSON.stringify(registerResponse.body)}`,
+      );
     }
     const userRepository = dataSource.getRepository(User);
     await userRepository.update({ email: adminEmail }, { role: UserRole.ADMIN });
@@ -305,7 +307,9 @@ async function main(): Promise<void> {
         .send({ paymentIds: bulkIds });
       const bulkMs = performance.now() - bulkStart;
       if (bulkResponse.status !== 200) {
-        throw new Error(`일괄 확인 실패: ${bulkResponse.status} ${JSON.stringify(bulkResponse.body)}`);
+        throw new Error(
+          `일괄 확인 실패: ${bulkResponse.status} ${JSON.stringify(bulkResponse.body)}`,
+        );
       }
       if (bulkResponse.body.confirmed?.length !== bulkIds.length) {
         throw new Error(

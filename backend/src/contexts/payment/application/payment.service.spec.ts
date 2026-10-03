@@ -615,9 +615,9 @@ describe('PaymentService', () => {
         buildPayment({ status: PaymentStatus.CONFIRMED, refundRequestedAt: null }),
       );
 
-      await expect(
-        service.rejectRefundRequest('payment-1', 'admin@example.com'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.rejectRefundRequest('payment-1', 'admin@example.com')).rejects.toThrow(
+        BadRequestException,
+      );
       expect(paymentRepository.save).not.toHaveBeenCalled();
     });
 
