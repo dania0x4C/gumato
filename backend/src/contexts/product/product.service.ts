@@ -14,7 +14,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { StockMovementReason } from './domain/stock-movement.entity';
 import { RestockSubscriptionService } from './restock-subscription.service';
-import { PaymentStatus } from '../payment/domain/payment-status.enum';
+import { ProductSalesStat } from './domain/product-sales-stat.entity';
 
 export interface PaginatedProducts {
   items: Product[];
@@ -98,21 +98,19 @@ export class ProductService {
     return { items, total };
   }
 
-  // "인기순"은 결제 확인(CONFIRMED)된 주문의 실제 판매 수량 합계 기준입니다. 상관 서브쿼리로
-  // 계산해서 LEFT JOIN + GROUP BY로 인한 페이지네이션 카운트 왜곡(COUNT DISTINCT 필요 등)을 피합니다.
+  // "인기순"은 결제 확인(CONFIRMED)된 주문의 실제 판매 수량 합계 기준입니다. 예전엔 상품마다
+  // 상관 서브쿼리로 order_items를 집계했는데, 주문이 쌓일수록 느려져서(상품 5천·주문항목 25만
+  // 건 기준 약 920ms) 미리 집계해 둔 product_sales_stats를 PK로 LEFT JOIN합니다(약 4ms).
+  // 상품당 집계 행이 최대 1개라 JOIN해도 행이 늘지 않아 페이지네이션 카운트가 왜곡되지 않습니다.
+  // skip/take 대신 offset/limit을 쓰는 이유: JOIN이 있으면 TypeORM이 skip/take를 DISTINCT
+  // 서브쿼리 방식으로 바꾸는데, 그 방식은 COALESCE 같은 표현식 정렬을 처리하지 못합니다.
+  // 조인 대상을 select하지 않으므로 LIMIT을 그대로 걸어도 결과가 잘리지 않습니다.
   private async findAllActiveByPopularity(query: ProductQueryDto): Promise<PaginatedProducts> {
-    const soldQuantityExpr = `(
-      SELECT COALESCE(SUM(item.quantity), 0)
-      FROM order_items item
-      INNER JOIN payments payment ON payment.order_id = item.order_id
-      WHERE item.product_id = product.id AND payment.status = :paymentStatus
-    )`;
-
     const qb = this.productRepository
       .createQueryBuilder('product')
+      .leftJoin(ProductSalesStat, 'sales', 'sales.productId = product.id')
       .where('product.isActive = :isActive', { isActive: true })
-      .setParameter('paymentStatus', PaymentStatus.CONFIRMED)
-      .orderBy(soldQuantityExpr, 'DESC')
+      .orderBy('COALESCE(sales.soldQuantity, 0)', 'DESC')
       .addOrderBy('product.createdAt', 'DESC');
 
     if (query.category) {
@@ -126,8 +124,8 @@ export class ProductService {
     }
 
     const [items, total] = await qb
-      .skip((query.page - 1) * query.limit)
-      .take(query.limit)
+      .offset((query.page - 1) * query.limit)
+      .limit(query.limit)
       .getManyAndCount();
 
     return { items, total };

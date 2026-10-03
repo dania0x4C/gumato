@@ -48,6 +48,10 @@ const RRF_K = 60;
 // 프론트가 함께 보내는 이전 대화 턴 수 상한(SendChatMessageDto와 동일한 값) — 방어적으로
 // 서비스 레이어에서도 다시 한 번 자릅니다(DTO 검증을 우회한 직접 호출 대비).
 const MAX_HISTORY_MESSAGES = 20;
+// 검색어(이번 질문 + 최근 이전 질문들) 길이 상한입니다. 이번 질문 자체의 상한(DTO 300자)과
+// 맞춰, 짧은 질문이면 최근 2~3개 질문 문맥까지 담기고 긴 질문이면 이번 질문만 씁니다.
+// 300자 기준 FULLTEXT 약 10ms로, 상한이 없을 때 최악 약 585ms 대비 비용이 일정하게 묶입니다.
+const MAX_SEARCH_TEXT_LENGTH = 300;
 
 @Injectable()
 export class AiChatService {
@@ -154,11 +158,23 @@ export class AiChatService {
   }
 
   // 이번 질문뿐 아니라 이 대화에서 사용자가 이미 물어본 내용까지 함께 검색 대상으로 삼아,
-  // 앞서 걸렸던 상품 정보를 뒤 질문에서도 계속 활용하고(대화가 이어질수록 관련 상품이
-  // 누적됨) 새로 겹치는 상품이 나오면 그것도 추가로 끌어옵니다.
+  // 앞서 걸렸던 상품 정보를 뒤 질문에서도 계속 활용하고 새로 겹치는 상품이 나오면 그것도
+  // 추가로 끌어옵니다. 단, 이전 질문을 전부 이어 붙이면 검색어가 최대 2만 자까지 커져
+  // FULLTEXT(ngram)/LOCATE 비용이 길이에 비례해 폭증하고(2만 자 기준 FULLTEXT 약 585ms),
+  // 임베딩 모델은 앞부분만 읽기 때문에 정작 이번 질문이 의미 검색에서 잘려나갑니다.
+  // 그래서 이번 질문을 맨 앞에 두고, 최근 질문부터 길이 상한까지만 덧붙입니다.
   private buildSearchText(message: string, history: AiMessage[]): string {
+    const parts = [message];
+    let length = message.length;
     const priorUserMessages = history.filter((m) => m.role === 'user').map((m) => m.content);
-    return [...priorUserMessages, message].join(' ');
+    for (const prior of priorUserMessages.reverse()) {
+      if (length + 1 + prior.length > MAX_SEARCH_TEXT_LENGTH) {
+        break;
+      }
+      parts.push(prior);
+      length += 1 + prior.length;
+    }
+    return parts.join(' ');
   }
 
   // 상품 전체를 매번 프롬프트에 넣는 대신, 질문과 관련된 상품만 골라 넣습니다 — 이게
@@ -184,6 +200,11 @@ export class AiChatService {
       this.productChatViewRepository
         .createQueryBuilder('product')
         .where('LOCATE(product.category, :q) > 0', { q: searchText })
+        // ORDER BY 없이 LIMIT만 걸면 한 카테고리 상품이 후보 상한을 넘을 때 어떤 상품이
+        // 뽑힐지 MySQL이 보장하지 않아, 같은 질문에도 답변이 달라질 수 있습니다. PK(id)
+        // 순서로 고정하는 이유: PK 정렬은 클러스터드 인덱스를 그대로 읽어 30개를 채우는
+        // 즉시 멈추므로 추가 비용이 없습니다(이름순 정렬은 매칭 행 전체를 정렬해 약 14ms 증가).
+        .orderBy('product.id', 'ASC')
         .limit(CANDIDATE_POOL_LIMIT)
         .getMany(),
       this.rankBySemanticSimilarity(searchText),

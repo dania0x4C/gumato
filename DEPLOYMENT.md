@@ -137,6 +137,7 @@ docker compose ps   # 전부 healthy인지 확인
    - `DEPLOY_SSH_KEY`: 2번에서 다운받은 프라이빗 키 파일의 **전체 내용** (또는 배포 전용으로 새로 만든 키의 프라이빗 키 — 이 경우 그 키의 공개키를 VM의 `~/.ssh/authorized_keys`에 반드시 먼저 추가해야 합니다)
 2. 이후 코드를 수정하고 main에 푸시하면 `ci.yml`이 새 이미지를 GHCR에 올려두고, GitHub 저장소 → Actions 탭 → **Deploy** 워크플로우 → **Run workflow** 버튼을 누르면 VM이 `git pull` + GHCR 로그인 + `docker compose pull` + `up -d`만 수행합니다(빌드 없음, 보통 수십 초 이내).
    - main에 푸시할 때마다 자동으로 배포되지는 않습니다 (실서비스라 의도적으로 수동 트리거로 만들었습니다). 자동 배포를 원하면 `.github/workflows/deploy.yml`의 `on:`을 `push: branches: [main]`으로 바꾸세요.
+   - **DB 스키마 변경이 있는 배포**: 운영 백엔드는 `synchronize: false`라 엔티티에 추가한 테이블·인덱스가 운영 DB에 자동으로 생기지 않습니다. `backend/docker/mysql-migrations/`에 아직 적용하지 않은 스크립트가 있으면, **배포 전에** VM에서 1회 실행하세요(여러 번 실행해도 안전하게 작성되어 있습니다). 예: `docker exec -i gumato-mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" gumato' < backend/docker/mysql-migrations/2026-10-03-db-tuning.sql` — 이 스크립트를 빠뜨리면 인기순 상품 목록 조회가 `product_sales_stats` 테이블이 없다는 오류로 실패합니다.
    - **배포 중 다운타임**: `docker compose up -d`는 이미지가 실제로 바뀐 서비스의 컨테이너만 내렸다 올립니다 — mysql/redis는 건드리지 않고, backend만 바뀌었다면 frontend는 계속 떠 있습니다(반대도 마찬가지). 바뀐 서비스는 컨테이너가 교체되는 짧은 순간(보통 몇 초, healthcheck 통과까지 포함) 동안만 해당 서비스로의 요청이 실패할 수 있습니다 — 완전한 서비스 중단이 아니라 그 서비스에 한정된 짧은 끊김입니다. 무중단(rolling/blue-green) 배포는 이 규모(서버 1대)에서는 들이는 복잡도 대비 이득이 크지 않아 적용하지 않았습니다.
 
 ---

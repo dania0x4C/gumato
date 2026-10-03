@@ -121,6 +121,9 @@ describe('AiChatService', () => {
     it('카테고리성 질문은 상품명/설명뿐 아니라 카테고리로도 검색한다', async () => {
       await service.ask('채소 뭐 있어요?');
 
+      // 후보 상한을 넘는 카테고리에서도 같은 질문엔 같은 후보가 나오도록 정렬을 고정합니다.
+      expect(queryBuilderMock.orderBy).toHaveBeenCalledWith('product.id', 'ASC');
+
       expect(queryBuilderMock.where).toHaveBeenCalledWith('LOCATE(product.category, :q) > 0', {
         q: '채소 뭐 있어요?',
       });
@@ -132,8 +135,25 @@ describe('AiChatService', () => {
       await service.ask('그중에 제일 싼 건 뭐예요?', history);
 
       expect(queryBuilderMock.where).toHaveBeenCalledWith('LOCATE(product.category, :q) > 0', {
-        q: '채소 뭐 있어요? 그중에 제일 싼 건 뭐예요?',
+        q: '그중에 제일 싼 건 뭐예요? 채소 뭐 있어요?',
       });
+    });
+
+    it('검색어는 이번 질문을 맨 앞에 두고, 최근 이전 질문부터 길이 상한(300자)까지만 덧붙인다', async () => {
+      const history = [
+        { role: 'user' as const, content: '오래된 질문 '.repeat(40) }, // 280자 — 더하면 상한 초과라 제외
+        { role: 'assistant' as const, content: '답변' },
+        { role: 'user' as const, content: '채소 뭐 있어요?' },
+      ];
+
+      await service.ask('그중에 제일 싼 건 뭐예요?', history);
+
+      expect(queryBuilderMock.where).toHaveBeenCalledWith('LOCATE(product.category, :q) > 0', {
+        q: '그중에 제일 싼 건 뭐예요? 채소 뭐 있어요?',
+      });
+      expect(embeddingClient.embed).toHaveBeenCalledWith(
+        '그중에 제일 싼 건 뭐예요? 채소 뭐 있어요?',
+      );
     });
 
     it('키워드/카테고리로 못 찾아도 임베딩 유사도로 관련 상품을 찾아 답변에 포함한다', async () => {
