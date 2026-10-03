@@ -17,7 +17,8 @@ export function ProductImage({
   if (!src || failed) {
     return (
       <div
-        className={`${className} flex items-center justify-center bg-gray-100 text-gray-300`}
+        // 사진 없음 표시에는 흰 배경 섞기(mix-blend) 효과가 필요 없어, 색이 한 번 더 어두워지지 않게 뺍니다.
+        className={`${className.replace('mix-blend-multiply', '')} flex items-center justify-center bg-gray-100 text-gray-300`}
         role="img"
         aria-label={`${alt} (이미지 준비 중)`}
       >

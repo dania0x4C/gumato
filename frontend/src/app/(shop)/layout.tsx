@@ -4,8 +4,9 @@ import { BrandPanel } from '@/components/layout/brand-panel';
 import { FloatingActions } from '@/components/layout/floating-actions';
 import { ChatLaunchButton } from '@/components/chat-launch-button';
 
-// 넓은 PC(1280px 이상)에서는 초록 배경 위에 [브랜드 패널 | 쇼핑 기둥(640px)]을 나란히 두고,
-// 태블릿·좁은 PC에서는 초록 배경 가운데에 기둥만, 모바일에서는 기둥만 꽉 차게 보여줍니다. 모든 쇼핑 화면이 같은 폭에서 그려지므로 화면마다
+// 넓은 PC(1280px 이상)에서는 쇼핑 기둥(640px)을 화면 오른쪽 끝에 붙이고, 남은 왼쪽 초록 영역
+// 가운데에 브랜드 패널을 둡니다. 태블릿·좁은 PC에서는 초록 배경 가운데에 기둥만, 모바일에서는
+// 기둥만 꽉 차게 보여줍니다. 모든 쇼핑 화면이 같은 폭에서 그려지므로 화면마다
 // 반응형 분기를 따로 둘 필요가 없습니다.
 export default function ShopLayout({ children }: { children: React.ReactNode }): JSX.Element {
   return (
@@ -18,8 +19,10 @@ export default function ShopLayout({ children }: { children: React.ReactNode }):
         <div className="absolute bottom-[-180px] left-[28%] h-[460px] w-[380px] rotate-12 rounded-[50%_50%_45%_55%] bg-brand-700/30" />
         <div className="absolute -right-24 top-1/3 h-[420px] w-[420px] rounded-full bg-brand-500/50" />
       </div>
-      <div className="relative mx-auto flex justify-center gap-20">
-        <BrandPanel />
+      <div className="relative flex justify-center xl:justify-end">
+        <div className="hidden min-w-0 flex-1 justify-center px-10 xl:flex">
+          <BrandPanel />
+        </div>
         <div className="relative flex min-h-screen w-full max-w-shop flex-col bg-white md:shadow-[0_0_40px_rgba(0,0,0,0.12)]">
           <Header />
           <main className="flex-1 px-4 pb-8 pt-5">{children}</main>

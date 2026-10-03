@@ -136,11 +136,13 @@ export default function WishlistPage(): JSX.Element {
           {items.map((item) => (
             <li key={item.id}>
               <Link href={`/products/${item.productId}`} className="block">
-                <ProductImage
-                  src={item.imageUrl}
-                  alt={item.productName}
-                  className="mb-3 aspect-square w-full rounded-xl bg-gray-100 object-cover"
-                />
+                <div className="mb-3 overflow-hidden rounded-xl bg-gray-100">
+                  <ProductImage
+                    src={item.imageUrl}
+                    alt={item.productName}
+                    className="aspect-square w-full object-cover mix-blend-multiply"
+                  />
+                </div>
                 <p className="truncate text-base font-semibold">
                   {item.productName}
                   {!item.isActive && <span className="ml-1 text-xs text-gray-400">(판매중지)</span>}
