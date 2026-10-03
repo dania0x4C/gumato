@@ -5,13 +5,13 @@ import { APP_NAME } from '@/lib/constants';
 import { useAuthStore } from '@/store/auth-store';
 import { ChevronRightIcon } from '@/components/icons';
 
-// PC 화면(lg 이상)에서 쇼핑 기둥 왼쪽에 고정되는 브랜드 패널입니다. 모바일에서는 숨겨지고
+// 넓은 PC 화면(xl, 1280px 이상)에서 쇼핑 기둥 왼쪽에 고정되는 브랜드 패널입니다. 모바일에서는 숨겨지고
 // 쇼핑 기둥만 보입니다.
 export function BrandPanel(): JSX.Element {
   const user = useAuthStore((state) => state.user);
 
   return (
-    <aside className="sticky top-0 hidden h-screen w-[400px] shrink-0 flex-col justify-between py-14 text-white lg:flex">
+    <aside className="sticky top-0 hidden h-screen w-[400px] shrink-0 flex-col justify-between py-14 text-white xl:flex">
       <div>
         <div className="flex items-center justify-between">
           <span className="text-[30px] font-black tracking-tighter">{APP_NAME}</span>

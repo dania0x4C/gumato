@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { APP_NAME, SITE_URL } from '@/lib/constants';
 // 글꼴은 CSP(font-src 'self') 때문에 외부 CDN 대신 패키지에서 직접 서빙합니다. 동적 서브셋이라
 // 화면에 실제로 쓰인 글자 범위의 파일만 내려받습니다.
@@ -23,6 +23,15 @@ export const metadata: Metadata = {
     title: APP_NAME,
     description: DESCRIPTION,
   },
+};
+
+// viewportFit: 'cover'여야 아이폰 하단 홈 바 영역(safe-area-inset)을 CSS에서 계산할 수 있습니다.
+// 확대(핀치 줌)는 접근성을 위해 막지 않습니다.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#1E7548',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }): JSX.Element {

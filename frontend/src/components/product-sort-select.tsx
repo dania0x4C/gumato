@@ -34,7 +34,7 @@ export function ProductSortSelect({
       value={sort}
       onChange={handleChange}
       aria-label="상품 정렬"
-      className="cursor-pointer appearance-none bg-transparent pr-1 text-[13px] font-semibold text-gray-600 focus:outline-none"
+      className="cursor-pointer appearance-none bg-transparent pr-1 text-base font-semibold text-gray-600 focus:outline-none md:text-[13px]"
     >
       {(Object.keys(SORT_LABELS) as ProductSortOption[]).map((option) => (
         <option key={option} value={option}>

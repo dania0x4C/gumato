@@ -168,7 +168,7 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
   return (
     <>
       {/* 상세 화면 하단 고정 구매 바입니다(쇼핑 기둥 폭 안에서 sticky). */}
-      <div className="sticky bottom-0 z-30 -mx-4 mt-6 flex gap-2 border-t border-gray-100 bg-white/95 px-4 py-3 backdrop-blur">
+      <div className="sticky bottom-0 z-30 -mx-4 mt-6 flex gap-2 border-t border-gray-100 bg-white/95 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
         <WishlistButton productId={product.id} />
         <button
           type="button"
@@ -187,7 +187,7 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
             onClick={() => setIsSheetOpen(false)}
             aria-label="닫기"
           />
-          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[88vh] w-full max-w-shop flex-col rounded-t-3xl bg-white shadow-sheet lg:translate-x-[240px]">
+          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] w-full max-w-shop flex-col rounded-t-3xl bg-white shadow-sheet xl:translate-x-[240px]">
             <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-gray-200" />
             <div className="flex items-center justify-between border-b border-gray-100 px-5 pb-3 pt-2">
               <p className="text-lg font-bold">상품 옵션 선택</p>
@@ -299,7 +299,7 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
               {addToCartNotice && <p className="notice-warn mt-4">{addToCartNotice}</p>}
             </div>
 
-            <div className="border-t border-gray-100 px-5 pb-5 pt-3">
+            <div className="border-t border-gray-100 px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3">
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-sm font-medium text-gray-500">합계</span>
                 <span className="price tabular text-[22px]">
