@@ -45,6 +45,10 @@ jobs:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          # 기본 실행 제한(10분)을 넘기면 SSH가 끊겨 docker compose up -d가 중간에 멈춥니다.
+          # 실제로 MySQL 이미지 재다운로드 + 헬스체크 대기로 10분을 넘겨 프론트·Caddy가
+          # 시작되지 못해 사이트가 내려간 적이 있어(2026-10-03) 여유 있게 늘립니다.
+          command_timeout: 30m
           # 서버에서는 절대 이미지를 새로 빌드하지 않습니다(사양이 낮아 오래 걸림). 빌드는
           # ci.yml이 push마다 GitHub의 러너에서 미리 끝내 GHCR에 올려두고, 여기서는 그
           # 완성된 이미지를 pull만 합니다. GITHUB_TOKEN은 이 워크플로 실행 동안만 유효한
