@@ -79,37 +79,58 @@ export const buildShippingAddress = (
   detailAddress: string,
 ): string => `[${zonecode.trim()}] ${baseAddress.trim()} ${detailAddress.trim()}`.trim();
 
+export type OrderFormField =
+  | 'items'
+  | 'recipientName'
+  | 'recipientPhone'
+  | 'address'
+  | 'depositorName'
+  | 'agreedToPolicy';
+
+// 어떤 입력칸의 문제인지 함께 돌려줘서, 화면이 폼 맨 아래가 아니라 해당 칸 바로 아래에
+// 안내 문구를 띄울 수 있게 합니다.
+export interface FieldError<Field extends string> {
+  field: Field;
+  message: string;
+}
+
 // 주문하기 버튼을 눌렀을 때 서버 호출 전에 확인합니다. 우편번호·기본주소 칸은 주소 검색으로만
 // 채워지는 읽기 전용 입력이라 브라우저의 required 검사가 적용되지 않아(HTML 명세상 readonly
 // 입력은 제약 검증에서 빠짐), 여기서 직접 확인하지 않으면 주소 없이 주문이 넘어갑니다.
-export const validateOrderForm = (input: OrderFormInput): string | null => {
+export const validateOrderForm = (input: OrderFormInput): FieldError<OrderFormField> | null => {
   if (input.itemCount === 0) {
-    return '주문할 상품이 없습니다. 장바구니를 확인해주세요.';
+    return { field: 'items', message: '주문할 상품이 없습니다. 장바구니를 확인해주세요.' };
   }
   const recipientName = input.recipientName.trim();
   if (!recipientName) {
-    return '받는 분 이름을 입력해주세요.';
+    return { field: 'recipientName', message: '받는 분 이름을 입력해주세요.' };
   }
   if (recipientName.length > NAME_MAX_LENGTH) {
-    return `받는 분 이름은 ${NAME_MAX_LENGTH}자 이하로 입력해주세요.`;
+    return {
+      field: 'recipientName',
+      message: `받는 분 이름은 ${NAME_MAX_LENGTH}자 이하로 입력해주세요.`,
+    };
   }
   if (!KOREAN_PHONE_PATTERN.test(input.recipientPhone.trim())) {
-    return '올바른 전화번호 형식이 아닙니다. (예: 010-1234-5678)';
+    return {
+      field: 'recipientPhone',
+      message: '올바른 전화번호 형식이 아닙니다. (예: 010-1234-5678)',
+    };
   }
   if (!ZONECODE_PATTERN.test(input.zonecode.trim()) || !input.baseAddress.trim()) {
-    return '주소 검색 버튼을 눌러 우편번호와 기본주소를 입력해주세요.';
+    return { field: 'address', message: '주소 검색 버튼을 눌러 우편번호와 기본주소를 입력해주세요.' };
   }
   if (
     buildShippingAddress(input.zonecode, input.baseAddress, input.detailAddress).length >
     ADDRESS_MAX_LENGTH
   ) {
-    return '배송지 주소가 너무 깁니다. 상세주소를 줄여주세요.';
+    return { field: 'address', message: '배송지 주소가 너무 깁니다. 상세주소를 줄여주세요.' };
   }
   if (input.paymentMethod === 'BANK_TRANSFER' && !input.depositorName.trim()) {
-    return '무통장 입금자명을 입력해주세요.';
+    return { field: 'depositorName', message: '무통장 입금자명을 입력해주세요.' };
   }
   if (!input.agreedToPolicy) {
-    return '환불정책(청약철회 제한 안내)에 동의해주세요.';
+    return { field: 'agreedToPolicy', message: '환불정책(청약철회 제한 안내)에 동의해주세요.' };
   }
   return null;
 };

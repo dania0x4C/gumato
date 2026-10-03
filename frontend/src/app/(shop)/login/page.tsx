@@ -13,6 +13,7 @@ import {
   validateName,
   validatePassword,
 } from '@/lib/form-validation';
+import { FieldErrorText } from '@/components/field-error-text';
 import { useAuthStore } from '@/store/auth-store';
 
 interface AuthResponse {
@@ -34,6 +35,11 @@ function LoginForm(): JSX.Element {
   const [name, setName] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 회원가입 입력 검증 실패는 폼 아래가 아니라 해당 입력칸 바로 아래에 보여줍니다.
+  const [fieldError, setFieldError] = useState<{
+    field: 'name' | 'password' | 'terms';
+    message: string;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent): Promise<void> => {
@@ -43,15 +49,22 @@ function LoginForm(): JSX.Element {
     }
     if (mode === 'register') {
       // 서버(RegisterDto)와 같은 규칙을 먼저 확인해, 어떤 칸을 고쳐야 하는지 바로 보여줍니다.
-      const validationError =
-        validateName(name) ??
-        validatePassword(password) ??
-        (agreedToTerms ? null : '이용약관 및 개인정보처리방침에 동의해주세요.');
+      const nameError = validateName(name);
+      const passwordError = validatePassword(password);
+      const validationError = nameError
+        ? { field: 'name' as const, message: nameError }
+        : passwordError
+          ? { field: 'password' as const, message: passwordError }
+          : agreedToTerms
+            ? null
+            : { field: 'terms' as const, message: '이용약관 및 개인정보처리방침에 동의해주세요.' };
       if (validationError) {
-        setError(validationError);
+        setError(null);
+        setFieldError(validationError);
         return;
       }
     }
+    setFieldError(null);
     setError(null);
     setIsSubmitting(true);
     try {
@@ -80,7 +93,12 @@ function LoginForm(): JSX.Element {
           로그인이 필요합니다. 계속하려면 다시 로그인해주세요.
         </p>
       )}
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+      {/* 입력을 고치기 시작하면 이전 칸별 안내 문구는 지웁니다. */}
+      <form
+        onSubmit={handleSubmit}
+        onChange={() => setFieldError(null)}
+        className="flex flex-col gap-3"
+      >
         {mode === 'register' && (
           <input
             type="text"
@@ -93,6 +111,7 @@ function LoginForm(): JSX.Element {
             required
           />
         )}
+        <FieldErrorText message={fieldError?.field === 'name' ? fieldError.message : null} />
         <input
           type="email"
           placeholder="이메일"
@@ -113,6 +132,7 @@ function LoginForm(): JSX.Element {
           // 로그인에는 길이 규칙을 걸지 않습니다(정책 도입 전 가입자도 로그인할 수 있어야 함).
           maxLength={mode === 'register' ? PASSWORD_MAX_LENGTH : undefined}
         />
+        <FieldErrorText message={fieldError?.field === 'password' ? fieldError.message : null} />
         {mode === 'register' && (
           <p className="-mt-2 text-xs text-gray-500">비밀번호: {PASSWORD_RULE_TEXT}</p>
         )}
@@ -137,6 +157,7 @@ function LoginForm(): JSX.Element {
             </span>
           </label>
         )}
+        <FieldErrorText message={fieldError?.field === 'terms' ? fieldError.message : null} />
         {error && <p className="text-sm text-red-500">{error}</p>}
         <button
           type="submit"
@@ -152,6 +173,7 @@ function LoginForm(): JSX.Element {
           onClick={() => {
             setMode(mode === 'login' ? 'register' : 'login');
             setError(null);
+            setFieldError(null);
           }}
           disabled={isSubmitting}
           className="text-gray-500 underline"

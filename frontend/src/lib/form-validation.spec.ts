@@ -51,24 +51,26 @@ describe('validateOrderForm', () => {
   });
 
   it('주소 검색을 하지 않아 우편번호/기본주소가 비어 있으면 막는다', () => {
-    expect(validateOrderForm({ ...valid, zonecode: '', baseAddress: '' })).toContain('주소 검색');
+    const result = validateOrderForm({ ...valid, zonecode: '', baseAddress: '' });
+    expect(result?.field).toBe('address');
+    expect(result?.message).toContain('주소 검색');
   });
 
   it('받는 분 이름이 공백뿐이면 막는다', () => {
-    expect(validateOrderForm({ ...valid, recipientName: '   ' })).toContain('받는 분 이름');
+    expect(validateOrderForm({ ...valid, recipientName: '   ' })?.message).toContain('받는 분 이름');
   });
 
   it('무통장입금인데 입금자명이 공백뿐이면 막고, 카드 결제면 입금자명 없이도 통과한다', () => {
-    expect(validateOrderForm({ ...valid, depositorName: '  ' })).toContain('입금자명');
+    expect(validateOrderForm({ ...valid, depositorName: '  ' })?.message).toContain('입금자명');
     expect(validateOrderForm({ ...valid, depositorName: '', paymentMethod: 'CARD' })).toBeNull();
   });
 
   it('환불정책에 동의하지 않으면 막는다', () => {
-    expect(validateOrderForm({ ...valid, agreedToPolicy: false })).toContain('환불정책');
+    expect(validateOrderForm({ ...valid, agreedToPolicy: false })?.message).toContain('환불정책');
   });
 
   it('장바구니가 비어 있으면 막는다', () => {
-    expect(validateOrderForm({ ...valid, itemCount: 0 })).toContain('장바구니');
+    expect(validateOrderForm({ ...valid, itemCount: 0 })?.message).toContain('장바구니');
   });
 
   it('배송지는 서버 검증 형식("[우편번호] 기본주소 상세주소")으로 합친다', () => {

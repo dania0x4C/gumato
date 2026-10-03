@@ -31,6 +31,7 @@ interface AdminOrder {
   shippedAt: string | null;
   deliveredAt: string | null;
   createdAt: string;
+  paymentDueAt: string | null;
   items: AdminOrderItem[];
 }
 
@@ -100,8 +101,8 @@ type StatusFilter = (typeof STATUS_FILTER_OPTIONS)[number];
 type SortBy = 'paymentConfirmed' | 'newest' | 'oldest' | 'amountDesc' | 'amountAsc';
 
 const SORT_LABELS: Record<SortBy, string> = {
-  paymentConfirmed: '입금 확인 순 (기본)',
-  newest: '주문 최신순',
+  newest: '주문 최신순 (기본)',
+  paymentConfirmed: '입금 확인 순',
   oldest: '주문 오래된순',
   amountDesc: '금액 높은순',
   amountAsc: '금액 낮은순',
@@ -139,7 +140,7 @@ export default function AdminOrdersPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState<SortBy>('paymentConfirmed');
+  const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [page, setPage] = useState(1);
   const [isExporting, setIsExporting] = useState(false);
   const [reasonModal, setReasonModal] = useState<ReasonModalState | null>(null);
@@ -237,13 +238,21 @@ export default function AdminOrdersPage(): JSX.Element {
     }
   };
 
-  // 무통장입금이면서 아직 입금대기 상태인 결제만 일괄확인 대상입니다. 카드 등 다른
-  // 결제수단은 관리자가 육안으로 확인하는 방식이 아니라 이 화면에서 다룰 수 없습니다.
+  // 무통장입금이면서 아직 입금대기 상태이고 입금기한이 남은 결제만 입금확인 대상입니다.
+  // 카드 등 다른 결제수단은 관리자가 육안으로 확인하는 방식이 아니고, 기한이 지난 주문은
+  // 서버가 확인을 거절하므로(자동취소 스케줄러가 돌기 전이라도) 버튼 자체를 보여주지 않습니다.
+  const isPaymentExpired = (order: AdminOrder): boolean =>
+    !!order.paymentDueAt && new Date(order.paymentDueAt).getTime() < Date.now();
+  const isConfirmable = (order: AdminOrder, payment: AdminPayment | undefined): payment is AdminPayment =>
+    !!payment &&
+    payment.status === 'PENDING' &&
+    payment.method === 'BANK_TRANSFER' &&
+    !isPaymentExpired(order);
+
   const bulkConfirmablePaymentIds = orders
-    .map((order) => findPayment(order.id))
-    .filter((payment): payment is AdminPayment => !!payment)
-    .filter((payment) => payment.status === 'PENDING' && payment.method === 'BANK_TRANSFER')
-    .map((payment) => payment.id);
+    .map((order) => ({ order, payment: findPayment(order.id) }))
+    .filter(({ order, payment }) => isConfirmable(order, payment))
+    .map(({ payment }) => (payment as AdminPayment).id);
 
   const toggleSelectAll = (): void => {
     setSelectedPaymentIds((current) =>
@@ -583,8 +592,7 @@ export default function AdminOrdersPage(): JSX.Element {
                 order.courier && order.trackingNumber
                   ? getTrackingUrl(order.courier, order.trackingNumber)
                   : null;
-              const isBulkConfirmable =
-                !!payment && payment.status === 'PENDING' && payment.method === 'BANK_TRANSFER';
+              const isBulkConfirmable = isConfirmable(order, payment);
               return (
                 <tr key={order.id} className="border-b border-gray-100">
                   <td className="py-2">
@@ -651,7 +659,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     )}
                   </td>
                   <td>
-                    {payment && payment.status === 'PENDING' && (
+                    {isBulkConfirmable && (
                       <button
                         type="button"
                         onClick={() => handleConfirmPayment(payment.id)}
@@ -659,6 +667,9 @@ export default function AdminOrdersPage(): JSX.Element {
                       >
                         입금 확인 ({payment.depositorName})
                       </button>
+                    )}
+                    {payment?.status === 'PENDING' && isPaymentExpired(order) && (
+                      <span className="text-xs text-gray-400">입금기한 만료</span>
                     )}
                     {payment && payment.status === 'CONFIRMED' && (
                       <div className="flex flex-col items-start gap-1">
