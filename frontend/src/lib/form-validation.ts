@@ -11,6 +11,8 @@ export const NAME_MAX_LENGTH = 30;
 export const ADDRESS_MAX_LENGTH = 255;
 // 상세주소 입력칸 길이 상한입니다. 우편번호·기본주소와 합쳐도 서버 상한(255자)을 넘지 않게 둡니다.
 export const DETAIL_ADDRESS_MAX_LENGTH = 100;
+// 배송 메시지(선택) 길이 상한입니다. 서버 CreateOrderDto와 같습니다.
+export const DELIVERY_MESSAGE_MAX_LENGTH = 100;
 export const KOREAN_PHONE_PATTERN = /^0\d{1,2}-?\d{3,4}-?\d{4}$/;
 const ZONECODE_PATTERN = /^\d{5}$/;
 

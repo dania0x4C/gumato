@@ -201,6 +201,7 @@ export class OrderService {
         recipientPhone: dto.recipientPhone,
         recipientEmail: dto.recipientEmail ?? null,
         shippingAddress: dto.shippingAddress,
+        deliveryMessage: dto.deliveryMessage || null,
         paymentDueAt,
         items,
       });

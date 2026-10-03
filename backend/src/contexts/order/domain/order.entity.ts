@@ -66,6 +66,10 @@ export class Order {
   @Column()
   shippingAddress: string;
 
+  // 택배 기사님께 전달할 요청사항(선택)입니다. 송장 출력·엑셀 내보내기 때 함께 확인합니다.
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  deliveryMessage: string | null;
+
   @Column({ type: 'varchar', nullable: true })
   cancelReason: string | null;
 

@@ -137,3 +137,28 @@ describe('CreateOrderDto - 주문 필수 정보 검증', () => {
     expect(dto.recipientEmail).toBe('buyer@example.com');
   });
 });
+
+describe('CreateOrderDto - deliveryMessage(배송 메시지) 검증', () => {
+  it('생략해도 통과한다', async () => {
+    const dto = plainToInstance(CreateOrderDto, basePayload);
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('앞뒤 공백을 제거하고 100자까지 허용한다', async () => {
+    const dto = plainToInstance(CreateOrderDto, {
+      ...basePayload,
+      deliveryMessage: `  ${'가'.repeat(100)}  `,
+    });
+    expect(await validate(dto)).toHaveLength(0);
+    expect(dto.deliveryMessage).toBe('가'.repeat(100));
+  });
+
+  it('100자를 넘으면 거부한다', async () => {
+    const dto = plainToInstance(CreateOrderDto, {
+      ...basePayload,
+      deliveryMessage: '가'.repeat(101),
+    });
+    const errors = await validate(dto);
+    expect(errors.find((error) => error.property === 'deliveryMessage')).toBeDefined();
+  });
+});
