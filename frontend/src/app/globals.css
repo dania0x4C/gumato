@@ -196,16 +196,15 @@
 }
 
 @layer utilities {
-  /* 쇼핑 화면 좌우 여백입니다. 넓은 PC에서 흰 화면이 화면 절반까지 넓어져도 본문은 880px 안에
-     모이도록, 배경은 꽉 채우고 여백만 늘립니다. */
+  /* 쇼핑 화면 좌우 여백입니다. */
   .shop-px {
     padding-left: 1rem;
     padding-right: 1rem;
   }
+  /* 넓은 PC에서 흰 쇼핑 화면 전체를 640px 기준 디자인 비율 그대로 확대합니다(배율은 ShopScale). */
   @media (min-width: 1280px) {
-    .shop-px {
-      padding-left: max(1rem, calc((100% - 848px) / 2));
-      padding-right: max(1rem, calc((100% - 848px) / 2));
+    .shop-zoom {
+      zoom: var(--shop-zoom, 1);
     }
   }
   .scrollbar-none {

@@ -3,10 +3,11 @@ import { Footer } from '@/components/footer';
 import { BrandPanel } from '@/components/layout/brand-panel';
 import { FloatingActions } from '@/components/layout/floating-actions';
 import { ChatLaunchButton } from '@/components/chat-launch-button';
+import { ShopScale } from '@/components/layout/shop-scale';
 
 // 넓은 PC(1280px 이상)에서는 흰 쇼핑 화면이 화면 정중앙부터 오른쪽 끝까지(화면 절반) 차지하고,
-// 왼쪽 초록 영역에 브랜드 패널을 왼쪽 정렬로 둡니다(크기는 화면 너비에 비례). 흰 화면이 넓어져도
-// 본문은 880px 안에 모입니다(.shop-px). 태블릿·좁은 PC에서는 초록 배경 가운데에 640px 기둥만,
+// 왼쪽 초록 영역에 브랜드 패널을 왼쪽 정렬로 둡니다. 흰 화면 안의 640px 기준 디자인은 넓어진
+// 폭에 맞춰 같은 비율로 확대됩니다(ShopScale, .shop-zoom). 태블릿·좁은 PC에서는 초록 배경 가운데에 640px 기둥만,
 // 모바일에서는 기둥만 꽉 차게 보여줍니다. 모든 쇼핑 화면이 같은 폭에서 그려지므로 화면마다
 // 반응형 분기를 따로 둘 필요가 없습니다.
 export default function ShopLayout({ children }: { children: React.ReactNode }): JSX.Element {
@@ -24,7 +25,8 @@ export default function ShopLayout({ children }: { children: React.ReactNode }):
         <div className="hidden min-w-0 flex-1 justify-start pl-[clamp(56px,7vw,168px)] pr-10 xl:flex">
           <BrandPanel />
         </div>
-        <div className="relative flex min-h-screen w-full max-w-shop flex-col bg-white md:shadow-[0_0_40px_rgba(0,0,0,0.12)] xl:w-1/2 xl:max-w-none">
+        <div className="shop-zoom relative flex min-h-screen w-full max-w-shop flex-col bg-white md:shadow-[0_0_40px_rgba(0,0,0,0.12)] xl:w-1/2 xl:max-w-none">
+          <ShopScale />
           <Header />
           <main className="shop-px flex-1 pb-8 pt-5">{children}</main>
           <Footer />
