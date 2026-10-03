@@ -22,7 +22,9 @@ export function FloatingActions({ children }: { children?: React.ReactNode }): J
   }, []);
 
   return (
-    <div className="pointer-events-none sticky bottom-0 z-30 h-0">
+    // 평소엔 헤더(z-40) 아래에 두고, AI 상담창이 열렸을 때만(버튼 aria-expanded) 헤더 위로 올려
+    // 모바일 전체 화면 상담창이 헤더에 가리지 않게 합니다.
+    <div className="pointer-events-none sticky bottom-0 z-30 h-0 has-[[aria-expanded=true]]:z-[45]">
       <div className={`pointer-events-auto absolute right-4 flex flex-col items-end gap-3 ${hasBottomBar ? 'bottom-24' : 'bottom-6'}`}>
         {showTop && (
           <button
