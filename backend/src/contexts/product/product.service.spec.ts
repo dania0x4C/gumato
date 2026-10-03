@@ -7,7 +7,6 @@ import { ProductSortOption } from './dto/product-sort-option.enum';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
-import { ProductSalesStat } from './domain/product-sales-stat.entity';
 
 const buildStockMovementService = (): jest.Mocked<Pick<StockMovementService, 'record'>> => ({
   record: jest.fn().mockResolvedValue(undefined),
@@ -25,11 +24,8 @@ type ProductQueryBuilderMock = {
   orderBy: jest.Mock;
   addOrderBy: jest.Mock;
   setParameter: jest.Mock;
-  leftJoin: jest.Mock;
   skip: jest.Mock;
   take: jest.Mock;
-  offset: jest.Mock;
-  limit: jest.Mock;
   getManyAndCount: jest.Mock;
 };
 
@@ -40,9 +36,6 @@ const buildQueryBuilderMock = (result: [Product[], number] = [[], 0]): ProductQu
   qb.orderBy = jest.fn().mockReturnValue(qb);
   qb.addOrderBy = jest.fn().mockReturnValue(qb);
   qb.setParameter = jest.fn().mockReturnValue(qb);
-  qb.leftJoin = jest.fn().mockReturnValue(qb);
-  qb.offset = jest.fn().mockReturnValue(qb);
-  qb.limit = jest.fn().mockReturnValue(qb);
   qb.skip = jest.fn().mockReturnValue(qb);
   qb.take = jest.fn().mockReturnValue(qb);
   qb.getManyAndCount = jest.fn().mockResolvedValue(result);
@@ -218,7 +211,7 @@ describe('ProductService.findAllActive', () => {
     expect(queryBuilder.orderBy).toHaveBeenCalledWith('product.price', 'ASC');
   });
 
-  it('인기순을 지정하면 미리 집계된 판매 수량(product_sales_stats)을 JOIN해 정렬한다', async () => {
+  it('인기순을 지정하면 판매 수량 서브쿼리로 정렬하는 쿼리빌더를 사용한다', async () => {
     const products = [{ id: 'p1' }, { id: 'p2' }] as Product[];
     const queryBuilder = buildQueryBuilderMock([products, 2]);
     productRepository.createQueryBuilder.mockReturnValue(
@@ -233,18 +226,13 @@ describe('ProductService.findAllActive', () => {
     expect(queryBuilder.where).toHaveBeenCalledWith('product.isActive = :isActive', {
       isActive: true,
     });
-    expect(queryBuilder.leftJoin).toHaveBeenCalledWith(
-      ProductSalesStat,
-      'sales',
-      'sales.productId = product.id',
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith(
+      expect.stringContaining('SUM(item.quantity)'),
+      'DESC',
     );
-    expect(queryBuilder.orderBy).toHaveBeenCalledWith('COALESCE(sales.soldQuantity, 0)', 'DESC');
-    expect(queryBuilder.addOrderBy).toHaveBeenCalledWith('product.createdAt', 'DESC');
-    // JOIN + skip/take는 TypeORM이 표현식 정렬을 못 다루는 DISTINCT 방식으로 바꾸므로
-    // offset/limit을 써야 합니다.
-    expect(queryBuilder.offset).toHaveBeenCalledWith(10);
-    expect(queryBuilder.limit).toHaveBeenCalledWith(10);
-    expect(queryBuilder.skip).not.toHaveBeenCalled();
+    expect(queryBuilder.setParameter).toHaveBeenCalledWith('paymentStatus', 'CONFIRMED');
+    expect(queryBuilder.skip).toHaveBeenCalledWith(10);
+    expect(queryBuilder.take).toHaveBeenCalledWith(10);
     expect(result.items).toBe(products);
     expect(result.total).toBe(2);
   });

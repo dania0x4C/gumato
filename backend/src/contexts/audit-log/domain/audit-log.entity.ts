@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
 // 상품/옵션 수정, 회원 권한 변경, 리뷰 강제 삭제, 결제 환불 등
 // 주문 상태 이력(OrderStatusHistory)으로는 남지 않는 관리자 작업을 기록합니다.
@@ -27,11 +27,6 @@ export class AdminAuditLog {
   @Column({ type: 'varchar', nullable: true })
   userAgent: string | null;
 
-  // 감사 로그 목록은 항상 최신순(createdAt DESC) 페이지 조회이고 이 테이블은 지우지 않고 계속
-  // 쌓이기만 해서, 인덱스가 없으면 조회마다 전체 정렬(filesort)이 일어납니다(20만 건 기준
-  // 약 38ms → 인덱스 적용 후 1ms 미만, docs/db-tuning.md). 운영 DB(synchronize: false)에도
-  // 같은 이름으로 수동 적용하므로 이름을 고정합니다.
-  @Index('IDX_admin_audit_logs_createdAt')
   @CreateDateColumn()
   createdAt: Date;
 }

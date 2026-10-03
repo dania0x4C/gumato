@@ -4,12 +4,10 @@ import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { StockMovement } from './domain/stock-movement.entity';
 import { RestockSubscription } from './domain/restock-subscription.entity';
-import { ProductSalesStat } from './domain/product-sales-stat.entity';
 import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { ProductService } from './product.service';
 import { StockMovementService } from './stock-movement.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
-import { ProductSalesStatsService } from './product-sales-stats.service';
 import { ProductController } from './product.controller';
 import { ProductAdminController } from './product-admin.controller';
 import { StockMovementAdminController } from './stock-movement-admin.controller';
@@ -28,7 +26,6 @@ import { SettingsModule } from '../settings/settings.module';
       ProductOption,
       StockMovement,
       RestockSubscription,
-      ProductSalesStat,
       WishlistItem,
     ]),
     StorageModule,
@@ -44,12 +41,7 @@ import { SettingsModule } from '../settings/settings.module';
     StockMovementAdminController,
     RestockSubscriptionAdminController,
   ],
-  providers: [
-    ProductService,
-    StockMovementService,
-    RestockSubscriptionService,
-    ProductSalesStatsService,
-  ],
+  providers: [ProductService, StockMovementService, RestockSubscriptionService],
   exports: [ProductService, StockMovementService, RestockSubscriptionService],
 })
 export class ProductModule {}
