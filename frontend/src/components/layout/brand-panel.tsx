@@ -11,7 +11,7 @@ export function BrandPanel(): JSX.Element {
   const user = useAuthStore((state) => state.user);
 
   return (
-    <aside className="sticky top-0 hidden h-screen w-[400px] shrink-0 flex-col justify-between py-14 text-white xl:flex">
+    <aside className="sticky top-0 flex h-screen w-[400px] shrink-0 flex-col justify-between py-14 text-white">
       <div>
         <div className="flex items-center justify-between">
           <span className="text-[30px] font-black tracking-tighter">{APP_NAME}</span>

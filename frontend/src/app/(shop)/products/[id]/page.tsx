@@ -40,11 +40,11 @@ export default async function ProductDetailPage({
 
   return (
     <div>
-      <div className="-mx-4 -mt-5 bg-gray-100">
+      <div className="isolate -mx-4 -mt-5 bg-gray-100">
         <ProductImage
           src={product.imageUrl}
           alt={product.name}
-          className="aspect-square w-full object-cover"
+          className="aspect-square w-full object-cover mix-blend-multiply"
         />
       </div>
 

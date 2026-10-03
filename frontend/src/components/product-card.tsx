@@ -8,11 +8,11 @@ import type { Product } from '@/lib/products';
 export function ProductCard({ product }: { product: Product }): JSX.Element {
   return (
     <Link href={`/products/${product.id}`} className="group block">
-      <div className="relative overflow-hidden rounded-xl bg-gray-100">
+      <div className="relative isolate overflow-hidden rounded-xl bg-gray-100">
         <ProductImage
           src={product.imageUrl}
           alt={product.name}
-          className={`aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+          className={`aspect-square w-full object-cover mix-blend-multiply transition-transform duration-300 group-hover:scale-[1.03] ${
             product.inStock ? '' : 'opacity-50'
           }`}
         />
