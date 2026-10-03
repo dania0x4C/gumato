@@ -3,7 +3,7 @@ import { APP_NAME, BUSINESS_INFO } from '@/lib/constants';
 
 export function Footer(): JSX.Element {
   return (
-    <footer className="mt-12 bg-gray-50 px-5 pb-10 pt-8 text-[12px] leading-relaxed text-gray-500">
+    <footer className="shop-px mt-12 bg-gray-50 pb-10 pt-8 text-[12px] leading-relaxed text-gray-500">
       <p className="text-base font-black tracking-tighter text-gray-400">{APP_NAME}</p>
       <nav className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[13px] font-semibold text-gray-700">
         <Link href="/terms">이용약관</Link>

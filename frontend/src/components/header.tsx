@@ -109,7 +109,7 @@ export function Header(): JSX.Element {
         </span>
       </div>
 
-      <div className="flex h-14 items-center justify-between px-4">
+      <div className="shop-px flex h-14 items-center justify-between">
         {/* 로고는 브랜드 표시만 하고, 상품 목록으로 가는 길은 "상품" 탭으로 분리했습니다. */}
         <span className="text-[22px] font-black tracking-tighter text-brand-600">{APP_NAME}</span>
         <div className="flex items-center gap-1 text-brand-700">
@@ -145,7 +145,7 @@ export function Header(): JSX.Element {
       </div>
 
       {isSearchOpen && (
-        <form onSubmit={handleSearch} className="flex gap-2 px-4 pb-3">
+        <form onSubmit={handleSearch} className="shop-px flex gap-2 pb-3">
           <input
             type="search"
             value={searchText}
@@ -160,7 +160,7 @@ export function Header(): JSX.Element {
         </form>
       )}
 
-      <nav className="scrollbar-none flex gap-1 overflow-x-auto border-b border-gray-100 px-4 pb-3">
+      <nav className="scrollbar-none shop-px flex gap-1 overflow-x-auto border-b border-gray-100 pb-3">
         {mainTabs.map((tab) => (
           <Link
             key={tab.label}
