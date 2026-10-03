@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { getShippingSettings } from '@/lib/settings';
+import { ChevronDownIcon } from '@/components/icons';
 
 export const metadata: Metadata = {
   title: '자주 묻는 질문',
@@ -46,7 +47,7 @@ const buildFaqCategories = (shippingFee: number, freeShippingThreshold: number):
         answer: (
           <p>
             주문 시 안내되는 주문번호와 주문 시 입력한 연락처로{' '}
-            <Link href="/guest-order-lookup" className="text-brand-700 underline">
+            <Link href="/guest-order-lookup" className="link">
               비회원 주문조회
             </Link>{' '}
             페이지에서 확인할 수 있습니다.
@@ -103,7 +104,7 @@ const buildFaqCategories = (shippingFee: number, freeShippingThreshold: number):
           <p>
             신선농산물은 특성상 청약철회(단순 변심 환불)가 제한될 수 있습니다. 정확한 적용 범위와
             처리 절차는{' '}
-            <Link href="/refund-policy" className="text-brand-700 underline">
+            <Link href="/refund-policy" className="link">
               환불정책
             </Link>{' '}
             페이지를 참고해주세요.
@@ -147,7 +148,7 @@ const buildFaqCategories = (shippingFee: number, freeShippingThreshold: number):
         answer: (
           <p>
             네,{' '}
-            <Link href="/wishlist" className="text-brand-700 underline">
+            <Link href="/wishlist" className="link">
               찜한 상품
             </Link>{' '}
             목록에서 &lsquo;장바구니 담기&rsquo; 버튼을 누르면 바로 담을 수 있습니다. 옵션이 여러
@@ -165,23 +166,29 @@ export default async function FaqPage(): Promise<JSX.Element> {
   const FAQ_CATEGORIES = buildFaqCategories(shippingFee, freeShippingThreshold);
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <h1 className="mb-2 text-xl font-bold">자주 묻는 질문</h1>
-      <p className="mb-6 text-sm text-gray-500">
+    <div>
+      <h1 className="page-title">자주 묻는 질문</h1>
+      <p className="caption mb-7 mt-1.5">
         찾으시는 답변이 없다면 고객센터로 문의해주세요.
       </p>
       <div className="flex flex-col gap-8">
         {FAQ_CATEGORIES.map((category) => (
           <section key={category.title}>
-            <h2 className="mb-3 text-sm font-bold text-brand-700">{category.title}</h2>
+            <h2 className="eyebrow mb-3">{category.title}</h2>
             <div className="flex flex-col gap-2">
               {category.items.map((item) => (
                 <details
                   key={item.question}
-                  className="rounded border border-gray-200 p-3 text-sm"
+                  className="group rounded-xl bg-gray-50 px-4 text-[15px] open:bg-brand-50"
                 >
-                  <summary className="cursor-pointer font-medium">{item.question}</summary>
-                  <div className="mt-2 leading-relaxed text-gray-600">{item.answer}</div>
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 font-semibold [&::-webkit-details-marker]:hidden">
+                    <span>
+                      <span className="mr-1.5 font-extrabold text-brand-600">Q</span>
+                      {item.question}
+                    </span>
+                    <ChevronDownIcon className="h-5 w-5 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="pb-4 text-[14px] leading-relaxed text-gray-600">{item.answer}</div>
                 </details>
               ))}
             </div>

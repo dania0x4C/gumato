@@ -50,7 +50,7 @@ function CardPaymentSuccess(): JSX.Element {
         <p className="mb-4 text-sm text-gray-500">
           카드 결제는 정상 처리되었을 수 있으니, 주문내역에서 상태를 확인해주세요.
         </p>
-        <Link href={orderListHref} className="text-brand-700 underline">
+        <Link href={orderListHref} className="link">
           주문내역 확인하기
         </Link>
       </div>
@@ -60,7 +60,7 @@ function CardPaymentSuccess(): JSX.Element {
   return (
     <div>
       <p className="mb-4 font-medium text-brand-700">결제가 완료되었습니다.</p>
-      <Link href={orderListHref} className="text-brand-700 underline">
+      <Link href={orderListHref} className="link">
         주문내역 보러 가기
       </Link>
     </div>
@@ -70,7 +70,7 @@ function CardPaymentSuccess(): JSX.Element {
 export default function CardPaymentSuccessPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-sm">
-      <h1 className="mb-6 text-xl font-bold">카드 결제</h1>
+      <h1 className="page-title mb-6">카드 결제</h1>
       <Suspense fallback={null}>
         <CardPaymentSuccess />
       </Suspense>

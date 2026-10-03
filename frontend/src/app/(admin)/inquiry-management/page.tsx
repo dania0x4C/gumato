@@ -100,7 +100,7 @@ export default function AdminInquiriesPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold">1:1 문의 관리</h1>
+      <h1 className="page-title mb-2">1:1 문의 관리</h1>
       <p className="mb-4 text-sm text-gray-500">
         회원이 남긴 문의에 답변합니다. 답변을 등록하면 작성자에게 이메일로 안내됩니다. (전체{' '}
         {total.toLocaleString()}건)
@@ -112,7 +112,7 @@ export default function AdminInquiriesPage(): JSX.Element {
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className="rounded border border-gray-300 px-3 py-2"
+            className="field"
           >
             <option value="ALL">전체</option>
             <option value="PENDING">답변대기</option>
@@ -121,10 +121,10 @@ export default function AdminInquiriesPage(): JSX.Element {
         </label>
       </div>
 
-      {error && !answerModalInquiry && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && !answerModalInquiry && <p className="error-text mb-4">{error}</p>}
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="table-base">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
               <th className="py-2">제목</th>
@@ -180,8 +180,8 @@ export default function AdminInquiriesPage(): JSX.Element {
       />
 
       {answerModalInquiry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded bg-white p-6 shadow-lg">
+        <div className="overlay">
+          <div className="modal-panel max-w-md">
             <h2 className="mb-1 text-base font-bold">{answerModalInquiry.title}</h2>
             <p className="mb-3 text-xs text-gray-400">
               {answerModalInquiry.authorName} ({answerModalInquiry.authorEmail}) ·{' '}
@@ -200,22 +200,22 @@ export default function AdminInquiriesPage(): JSX.Element {
                   minLength={2}
                   maxLength={2000}
                   required
-                  className="rounded border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                  className="field"
                 />
               </label>
-              {error && <p className="text-sm text-red-500">{error}</p>}
+              {error && <p className="error-text">{error}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={closeAnswerModal}
-                  className="rounded px-4 py-2 text-sm text-gray-600"
+                  className="btn btn-secondary btn-md"
                 >
                   닫기
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingAnswer}
-                  className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+                  className="btn btn-primary btn-md"
                 >
                   {isSubmittingAnswer ? '등록 중...' : '답변 등록'}
                 </button>

@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { APP_NAME, SITE_URL } from '@/lib/constants';
+// 글꼴은 CSP(font-src 'self') 때문에 외부 CDN 대신 패키지에서 직접 서빙합니다. 동적 서브셋이라
+// 화면에 실제로 쓰인 글자 범위의 파일만 내려받습니다.
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './globals.css';
 
 const DESCRIPTION = '산지 농가에서 소비자에게 바로 배송하는 신선 농산물 직거래 플랫폼, ' + APP_NAME;

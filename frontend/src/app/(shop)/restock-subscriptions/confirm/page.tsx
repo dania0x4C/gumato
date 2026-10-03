@@ -31,7 +31,7 @@ function ConfirmRestockSubscription(): JSX.Element {
 
   return (
     <div className="mx-auto max-w-sm text-center">
-      <h1 className="mb-4 text-xl font-bold">재입고 알림 신청 확인</h1>
+      <h1 className="page-title mb-4">재입고 알림 신청 확인</h1>
       {status === 'confirming' && <p className="text-gray-600">확인하는 중입니다...</p>}
       {status === 'done' && (
         <p className="text-brand-700">
@@ -39,7 +39,7 @@ function ConfirmRestockSubscription(): JSX.Element {
         </p>
       )}
       {status === 'error' && <p className="text-red-500">{error}</p>}
-      <Link href="/" className="mt-6 inline-block text-sm text-brand-700 underline">
+      <Link href="/" className="link mt-6 inline-block text-sm">
         홈으로 이동
       </Link>
     </div>

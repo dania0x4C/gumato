@@ -54,7 +54,7 @@ function ResetPasswordForm(): JSX.Element {
         <p className="mb-4 text-gray-600">
           잘못된 접근입니다. 비밀번호 찾기를 통해 받은 링크로 다시 접속해주세요.
         </p>
-        <Link href="/forgot-password" className="text-brand-700 underline">
+        <Link href="/forgot-password" className="link">
           비밀번호 찾기로 이동
         </Link>
       </div>
@@ -63,7 +63,7 @@ function ResetPasswordForm(): JSX.Element {
 
   return (
     <div className="mx-auto max-w-sm">
-      <h1 className="mb-6 text-xl font-bold">비밀번호 재설정</h1>
+      <h1 className="page-title mb-6">비밀번호 재설정</h1>
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <input
           type="password"
@@ -71,7 +71,7 @@ function ResetPasswordForm(): JSX.Element {
           value={newPassword}
           onChange={(event) => setNewPassword(event.target.value)}
           autoComplete="new-password"
-          className="rounded border border-gray-300 px-3 py-2"
+          className="field"
           minLength={PASSWORD_MIN_LENGTH}
           maxLength={PASSWORD_MAX_LENGTH}
           required
@@ -80,12 +80,12 @@ function ResetPasswordForm(): JSX.Element {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
+          className="btn btn-primary"
         >
           {isSubmitting ? '처리 중...' : '비밀번호 재설정'}
         </button>
         {message && <p className="text-sm text-gray-600">{message} 로그인 화면으로 이동합니다...</p>}
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="error-text">{error}</p>}
       </form>
     </div>
   );

@@ -65,14 +65,14 @@ export default function AdminReviewsPage(): JSX.Element {
 
   return (
     <div>
-      <h1 className="mb-2 text-xl font-bold">리뷰 관리</h1>
+      <h1 className="page-title mb-2">리뷰 관리</h1>
       <p className="mb-6 text-sm text-gray-500">
         최신 작성순으로 전체 리뷰를 보여줍니다. 허위/악성 리뷰는 강제로 삭제할 수 있습니다. (전체{' '}
         {total}건)
       </p>
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
+      {error && <p className="error-text mb-4">{error}</p>}
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="table-base">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
               <th className="py-2">상품</th>

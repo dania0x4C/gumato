@@ -24,6 +24,7 @@ import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments'
 import { DepositInfo } from '@/components/deposit-info';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 import { FieldErrorText } from '@/components/field-error-text';
+import { MinusIcon, PlusIcon } from '@/components/icons';
 import { AvailableCoupons } from '@/components/available-coupons';
 
 type PaymentMethod = 'BANK_TRANSFER' | 'CARD';
@@ -294,14 +295,15 @@ export default function MyPage(): JSX.Element {
 
   if (!user) {
     return (
-      <div>
-        <p className="mb-4 text-gray-600">로그인 후 이용할 수 있는 페이지입니다.</p>
-        <div className="flex gap-3">
-          <Link href="/login" className="text-brand-700 underline">
-            로그인 하러 가기
+      <div className="py-20 text-center">
+        <p className="text-lg font-bold">로그인이 필요해요</p>
+        <p className="caption mt-1">로그인하면 장바구니와 주문내역을 볼 수 있어요.</p>
+        <div className="mt-6 flex justify-center gap-2">
+          <Link href="/login" className="btn btn-primary">
+            로그인
           </Link>
-          <Link href="/login?mode=register" className="text-gray-500 underline">
-            회원가입 하러 가기
+          <Link href="/login?mode=register" className="btn btn-secondary">
+            회원가입
           </Link>
         </div>
       </div>
@@ -309,326 +311,376 @@ export default function MyPage(): JSX.Element {
   }
 
   return (
-    <div className="grid gap-10 md:grid-cols-2">
-      <section>
-        <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-xl font-bold">장바구니</h1>
+    <div>
+      <section className="rounded-2xl bg-brand-600 p-5 text-white">
+        <p className="text-sm font-semibold text-brand-100">마이페이지</p>
+        <p className="mt-1 text-[22px] font-extrabold tracking-tight">{user.name}님, 반가워요</p>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <Link href="/order-history" className="btn btn-md bg-white/15 text-white hover:bg-white/25">
+            주문내역
+          </Link>
+          <Link href="/wishlist" className="btn btn-md bg-white/15 text-white hover:bg-white/25">
+            찜한 상품
+          </Link>
+        </div>
+      </section>
+
+      <section className="mt-8">
+        <div className="mb-3 flex items-center justify-between">
+          <h1 className="section-title">
+            장바구니 <span className="text-brand-600">{items.length}</span>
+          </h1>
           {items.length > 0 && (
-            <button type="button" onClick={handleClearCart} className="text-xs text-gray-400 underline">
-              장바구니 비우기
+            <button type="button" onClick={handleClearCart} className="btn-ghost">
+              전체 삭제
             </button>
           )}
         </div>
-        {items.length === 0 && <p className="text-sm text-gray-500">장바구니가 비어있습니다.</p>}
-        <ul className="flex flex-col gap-2">
-          {items.map((item) => (
-            <li
-              key={`${item.productId}:${item.productOptionId ?? ''}`}
-              className="flex items-center justify-between rounded border border-gray-200 px-3 py-2"
-            >
-              <span>
-                {item.name}
-                {item.optionName && (
-                  <span className="ml-1 text-xs text-gray-500">({item.optionName})</span>
-                )}
-              </span>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center rounded border border-gray-300">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateQuantity(
-                        item.productId,
-                        Math.max(1, item.quantity - 1),
-                        item.productOptionId,
-                      )
-                    }
-                    className="px-2 text-gray-500"
-                    aria-label="수량 감소"
-                  >
-                    −
-                  </button>
-                  <span className="w-8 text-center text-sm">{item.quantity}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateQuantity(
-                        item.productId,
-                        Math.min(MAX_CART_QUANTITY, item.quantity + 1),
-                        item.productOptionId,
-                      )
-                    }
-                    disabled={item.quantity >= MAX_CART_QUANTITY}
-                    className="px-2 text-gray-500 disabled:text-gray-300"
-                    aria-label="수량 증가"
-                  >
-                    +
-                  </button>
-                </div>
-                <span>{(item.price * item.quantity).toLocaleString()}원</span>
-                <button
-                  type="button"
-                  onClick={() => removeItem(item.productId, item.productOptionId)}
-                  className="text-xs text-gray-400"
-                >
-                  삭제
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-        {items.length > 0 && (
-          <div className="mt-4 border-t border-gray-200 pt-4">
-            <div className="mb-1 flex justify-between text-sm text-gray-500">
-              <span>상품 금액</span>
-              <span>{itemsTotal.toLocaleString()}원</span>
-            </div>
-            <div className="mb-1 flex justify-between text-sm text-gray-500">
-              <span>배송비</span>
-              <span>{estimatedShippingFee === 0 ? '무료' : `${estimatedShippingFee.toLocaleString()}원`}</span>
-            </div>
-            {remainingForFreeShipping > 0 && (
-              <p className="mb-2 text-right text-xs text-brand-700">
-                {remainingForFreeShipping.toLocaleString()}원 더 담으면 무료배송이에요!
-              </p>
-            )}
-            <div className="mb-3 flex gap-2">
-              {appliedCoupon ? (
-                <div className="flex flex-1 items-center justify-between rounded border border-brand-200 bg-brand-50 px-3 py-2 text-sm">
-                  <span className="font-medium text-brand-700">
-                    {appliedCoupon.code} 적용됨 (-{appliedCoupon.discountAmount.toLocaleString()}원)
+        {items.length === 0 ? (
+          <div className="rounded-xl bg-gray-50 py-12 text-center">
+            <p className="font-bold">장바구니가 비어 있어요</p>
+            <Link href="/" className="btn btn-md btn-primary mt-4">
+              상품 보러 가기
+            </Link>
+          </div>
+        ) : (
+          <ul className="flex flex-col divide-y divide-gray-100 rounded-xl bg-gray-50 px-4">
+            {items.map((item) => (
+              <li
+                key={`${item.productId}:${item.productOptionId ?? ''}`}
+                className="flex flex-col gap-3 py-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-semibold">{item.name}</span>
+                    {item.optionName && <span className="caption">{item.optionName}</span>}
                   </span>
                   <button
                     type="button"
-                    onClick={handleRemoveCoupon}
-                    className="text-xs text-gray-500 underline"
+                    onClick={() => removeItem(item.productId, item.productOptionId)}
+                    className="btn-ghost shrink-0"
                   >
+                    삭제
+                  </button>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex h-9 items-center rounded-full border-[1.5px] border-gray-200 bg-white">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateQuantity(
+                          item.productId,
+                          Math.max(1, item.quantity - 1),
+                          item.productOptionId,
+                        )
+                      }
+                      disabled={item.quantity <= 1}
+                      className="flex h-full w-9 items-center justify-center text-gray-500 disabled:text-gray-300"
+                      aria-label="수량 감소"
+                    >
+                      <MinusIcon className="h-4 w-4" />
+                    </button>
+                    <span className="tabular w-7 text-center font-extrabold">{item.quantity}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateQuantity(
+                          item.productId,
+                          Math.min(MAX_CART_QUANTITY, item.quantity + 1),
+                          item.productOptionId,
+                        )
+                      }
+                      disabled={item.quantity >= MAX_CART_QUANTITY}
+                      className="flex h-full w-9 items-center justify-center text-gray-500 disabled:text-gray-300"
+                      aria-label="수량 증가"
+                    >
+                      <PlusIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <span className="price tabular">{(item.price * item.quantity).toLocaleString()}원</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {items.length > 0 && remainingForFreeShipping > 0 && (
+          <p className="mt-2 text-[13px] font-semibold text-brand-600">
+            {remainingForFreeShipping.toLocaleString()}원 더 담으면 무료배송이에요
+          </p>
+        )}
+      </section>
+
+      {items.length > 0 && (
+        <>
+          <section className="mt-8">
+            <h2 className="section-title mb-3">쿠폰</h2>
+            <div className="flex gap-2">
+              {appliedCoupon ? (
+                <div className="flex h-12 flex-1 items-center justify-between rounded bg-brand-50 px-4 text-sm">
+                  <span className="font-semibold text-brand-700">
+                    {appliedCoupon.code} 적용 · -{appliedCoupon.discountAmount.toLocaleString()}원
+                  </span>
+                  <button type="button" onClick={handleRemoveCoupon} className="btn-ghost">
                     취소
                   </button>
                 </div>
               ) : (
                 <>
                   <input
-                    placeholder="쿠폰 코드"
+                    placeholder="쿠폰 코드 입력"
                     value={couponCode}
                     onChange={(event) => setCouponCode(event.target.value)}
-                    className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+                    className="field flex-1"
                   />
                   <button
                     type="button"
                     onClick={() => void handleApplyCoupon()}
                     disabled={isApplyingCoupon}
-                    className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm disabled:text-gray-300"
+                    className="btn btn-secondary"
                   >
-                    {isApplyingCoupon ? '확인 중...' : '쿠폰 적용'}
+                    {isApplyingCoupon ? '확인 중...' : '적용'}
                   </button>
                 </>
               )}
             </div>
-            {couponError && <p className="mb-2 text-xs text-red-500">{couponError}</p>}
+            {couponError && <p className="error-text mt-2">{couponError}</p>}
             {!appliedCoupon && (
-              <div className="mb-3">
+              <div className="mt-3">
                 <AvailableCoupons onSelect={(code) => void handleApplyCoupon(code)} />
               </div>
             )}
-            {discountAmount > 0 && (
-              <div className="mb-1 flex justify-between text-sm text-brand-700">
-                <span>쿠폰 할인</span>
-                <span>-{discountAmount.toLocaleString()}원</span>
+          </section>
+
+          {/* 입력을 고치기 시작하면 이전 칸별 안내 문구는 지웁니다. */}
+          <form onSubmit={handleCheckout} onChange={() => setFieldError(null)} className="mt-8">
+            <h2 className="section-title mb-3">배송 정보</h2>
+            <div className="flex flex-col gap-2.5">
+              <div>
+                <input
+                  placeholder="받는 분 이름"
+                  value={recipientName}
+                  onChange={(event) => setRecipientName(event.target.value)}
+                  autoComplete="name"
+                  className="field"
+                  maxLength={NAME_MAX_LENGTH}
+                  required
+                />
+                <FieldErrorText message={fieldError?.field === 'recipientName' ? fieldError.message : null} />
               </div>
-            )}
-            <p className="mb-3 text-right font-bold">합계 {total.toLocaleString()}원</p>
-            {/* 입력을 고치기 시작하면 이전 칸별 안내 문구는 지웁니다. */}
-            <form
-              onSubmit={handleCheckout}
-              onChange={() => setFieldError(null)}
-              className="flex flex-col gap-2"
-            >
-              <input
-                placeholder="받는 분 이름"
-                value={recipientName}
-                onChange={(event) => setRecipientName(event.target.value)}
-                autoComplete="name"
-                className="rounded border border-gray-300 px-3 py-2"
-                maxLength={NAME_MAX_LENGTH}
-                required
-              />
-              <FieldErrorText message={fieldError?.field === 'recipientName' ? fieldError.message : null} />
-              <input
-                type="tel"
-                inputMode="tel"
-                placeholder="연락처 (예: 010-1234-5678)"
-                value={recipientPhone}
-                onChange={(event) => setRecipientPhone(event.target.value)}
-                pattern="0\d{1,2}-?\d{3,4}-?\d{4}"
-                title="올바른 전화번호 형식으로 입력해주세요. (예: 010-1234-5678)"
-                autoComplete="tel"
-                className="rounded border border-gray-300 px-3 py-2"
-                required
-              />
-              <FieldErrorText message={fieldError?.field === 'recipientPhone' ? fieldError.message : null} />
+              <div>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  placeholder="연락처 (예: 010-1234-5678)"
+                  value={recipientPhone}
+                  onChange={(event) => setRecipientPhone(event.target.value)}
+                  pattern="0\d{1,2}-?\d{3,4}-?\d{4}"
+                  title="올바른 전화번호 형식으로 입력해주세요. (예: 010-1234-5678)"
+                  autoComplete="tel"
+                  className="field"
+                  required
+                />
+                <FieldErrorText message={fieldError?.field === 'recipientPhone' ? fieldError.message : null} />
+              </div>
               <div className="flex gap-2">
                 <input
                   placeholder="우편번호"
                   value={zonecode}
                   readOnly
-                  className="w-24 rounded border border-gray-300 bg-gray-50 px-3 py-2"
+                  className="field w-28"
                   required
                 />
-                <button
-                  type="button"
-                  onClick={handleAddressSearch}
-                  className="whitespace-nowrap rounded border border-gray-300 px-3 py-2 text-sm"
-                >
+                <button type="button" onClick={handleAddressSearch} className="btn btn-outline">
                   주소 검색
                 </button>
               </div>
-              <input
-                placeholder="기본주소"
-                value={baseAddress}
-                readOnly
-                className="rounded border border-gray-300 bg-gray-50 px-3 py-2"
-                required
-              />
-              <FieldErrorText message={fieldError?.field === 'address' ? fieldError.message : null} />
+              <div>
+                <input
+                  placeholder="기본주소"
+                  value={baseAddress}
+                  readOnly
+                  className="field"
+                  required
+                />
+                <FieldErrorText message={fieldError?.field === 'address' ? fieldError.message : null} />
+              </div>
               <input
                 placeholder="상세주소 (동/호수 등)"
                 value={detailAddress}
                 onChange={(event) => setDetailAddress(event.target.value)}
                 autoComplete="address-line2"
-                className="rounded border border-gray-300 px-3 py-2"
+                className="field"
                 maxLength={DETAIL_ADDRESS_MAX_LENGTH}
               />
-              <input
-                placeholder="배송 메시지 (선택) 예: 문 앞에 놓아주세요"
-                value={deliveryMessage}
-                onChange={(event) => setDeliveryMessage(event.target.value)}
-                autoComplete="off"
-                className="rounded border border-gray-300 px-3 py-2"
-                maxLength={DELIVERY_MESSAGE_MAX_LENGTH}
-              />
-              <p className="-mt-1 text-xs text-gray-400">기사님께 전달할 메시지예요. 배송시간·배송일 지정은 어려워요.</p>
-              {isCardPaymentAvailable() && (
-                <div className="flex gap-2 text-sm">
-                  <label className="flex flex-1 items-center gap-2 rounded border border-gray-300 px-3 py-2">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={paymentMethod === 'BANK_TRANSFER'}
-                      onChange={() => setPaymentMethod('BANK_TRANSFER')}
-                    />
-                    무통장입금
-                  </label>
-                  <label className="flex flex-1 items-center gap-2 rounded border border-gray-300 px-3 py-2">
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={paymentMethod === 'CARD'}
-                      onChange={() => setPaymentMethod('CARD')}
-                    />
-                    카드 결제
-                  </label>
-                </div>
-              )}
-              {paymentMethod === 'BANK_TRANSFER' && (
+              <div>
                 <input
-                  placeholder="무통장 입금자명"
+                  placeholder="배송 메시지 (선택) 예: 문 앞에 놓아주세요"
+                  value={deliveryMessage}
+                  onChange={(event) => setDeliveryMessage(event.target.value)}
+                  autoComplete="off"
+                  className="field"
+                  maxLength={DELIVERY_MESSAGE_MAX_LENGTH}
+                />
+                <p className="caption mt-1.5">기사님께 전달돼요. 배송시간·배송일 지정은 어려워요.</p>
+              </div>
+            </div>
+
+            <h2 className="section-title mb-3 mt-8">결제 수단</h2>
+            {isCardPaymentAvailable() && (
+              <div className="mb-2.5 grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ['BANK_TRANSFER', '무통장입금'],
+                    ['CARD', '카드 결제'],
+                  ] as const
+                ).map(([method, label]) => (
+                  <label
+                    key={method}
+                    className={`flex h-12 cursor-pointer items-center justify-center rounded text-[15px] font-semibold transition-colors ${
+                      paymentMethod === method
+                        ? 'bg-brand-600 text-white'
+                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === method}
+                      onChange={() => setPaymentMethod(method)}
+                      className="sr-only"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            )}
+            {paymentMethod === 'BANK_TRANSFER' && (
+              <div>
+                <input
+                  placeholder="입금자명"
                   value={depositorName}
                   onChange={(event) => setDepositorName(event.target.value)}
                   autoComplete="off"
-                  className="rounded border border-gray-300 px-3 py-2"
+                  className="field"
                   maxLength={NAME_MAX_LENGTH}
                   required
                 />
+                <FieldErrorText message={fieldError?.field === 'depositorName' ? fieldError.message : null} />
+              </div>
+            )}
+
+            <h2 className="section-title mb-3 mt-8">결제 금액</h2>
+            <dl className="flex flex-col gap-2 rounded-xl bg-gray-50 p-4 text-[15px]">
+              <div className="flex justify-between">
+                <dt className="text-gray-500">상품 금액</dt>
+                <dd className="tabular font-semibold">{itemsTotal.toLocaleString()}원</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-gray-500">배송비</dt>
+                <dd className="tabular font-semibold">
+                  {estimatedShippingFee === 0 ? '무료' : `${estimatedShippingFee.toLocaleString()}원`}
+                </dd>
+              </div>
+              {discountAmount > 0 && (
+                <div className="flex justify-between text-brand-700">
+                  <dt>쿠폰 할인</dt>
+                  <dd className="tabular font-semibold">-{discountAmount.toLocaleString()}원</dd>
+                </div>
               )}
-              <FieldErrorText message={fieldError?.field === 'depositorName' ? fieldError.message : null} />
-              <label className="flex items-start gap-2 text-xs text-gray-600">
+              <div className="mt-1 flex items-center justify-between border-t border-gray-200 pt-3">
+                <dt className="font-bold">총 결제 금액</dt>
+                <dd className="price tabular text-[22px] text-brand-700">{total.toLocaleString()}원</dd>
+              </div>
+            </dl>
+
+            <div className="mt-6 flex flex-col gap-3">
+              <label className="flex cursor-pointer items-start gap-2.5 text-[13px] leading-relaxed text-gray-700">
                 <input
                   type="checkbox"
                   checked={agreedToPolicy}
                   onChange={(event) => setAgreedToPolicy(event.target.checked)}
                   required
-                  className="mt-0.5"
+                  className="check mt-0.5"
                 />
                 <span>
                   신선식품 특성상 단순 변심에 의한 청약철회가 제한될 수 있음을 확인했으며,{' '}
-                  <Link href="/refund-policy" target="_blank" className="underline">
+                  <Link href="/refund-policy" target="_blank" className="font-semibold underline">
                     환불정책
                   </Link>
-                  에 동의합니다.
+                  에 동의합니다. (필수)
                 </span>
               </label>
               <FieldErrorText message={fieldError?.field === 'agreedToPolicy' ? fieldError.message : null} />
               <PurchaseProtectionNotice />
-              <button
-                type="submit"
-                disabled={isCheckingOut}
-                className="rounded bg-brand-600 px-4 py-2 font-medium text-white disabled:bg-gray-300"
-              >
-                {isCheckingOut
-                  ? '처리 중...'
-                  : paymentMethod === 'CARD'
-                    ? '카드로 결제하기'
-                    : '주문하기'}
-              </button>
-            </form>
-          </div>
-        )}
-        {message && <p className="mt-4 text-sm text-gray-600">{message}</p>}
-        {depositInfo && (
-          <div className="mt-4">
-            <DepositInfo bankAccount={depositInfo.bankAccount} amount={depositInfo.amount} />
-          </div>
-        )}
-      </section>
-      <section>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-bold">최근 주문</h2>
-          <Link href="/order-history" className="text-sm text-brand-700 underline">
-            전체 주문내역 보기
+            </div>
+
+            <button type="submit" disabled={isCheckingOut} className="btn btn-lg btn-primary mt-6 w-full">
+              {isCheckingOut
+                ? '처리 중...'
+                : `${total.toLocaleString()}원 ${paymentMethod === 'CARD' ? '카드로 결제하기' : '주문하기'}`}
+            </button>
+          </form>
+        </>
+      )}
+      {message && <p className="notice-warn mt-4">{message}</p>}
+      {depositInfo && (
+        <div className="mt-4">
+          <DepositInfo bankAccount={depositInfo.bankAccount} amount={depositInfo.amount} />
+        </div>
+      )}
+
+      <div className="divider -mx-4 mt-10" />
+      <section className="mt-8">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="section-title">최근 주문</h2>
+          <Link href="/order-history" className="link text-sm">
+            전체 보기
           </Link>
         </div>
-        {orderError && <p className="mb-2 text-sm text-red-500">{orderError}</p>}
+        {orderError && <p className="error-text mb-2">{orderError}</p>}
         {orders.length === 0 ? (
-          <p className="text-sm text-gray-500">주문 내역이 없습니다.</p>
+          <p className="rounded-xl bg-gray-50 py-10 text-center text-sm text-gray-500">주문 내역이 없어요.</p>
         ) : (
           (() => {
             const order = orders[0];
             return (
-              <div className="rounded border border-gray-200 px-3 py-2 text-sm">
+              <div className="rounded-xl bg-gray-50 p-4 text-sm">
                 <div className="flex items-center justify-between">
-                  <p className="font-medium">{getOrderStatusLabel(order.status)}</p>
+                  <span className="badge badge-soft">{getOrderStatusLabel(order.status)}</span>
                   {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
                     <button
                       type="button"
                       onClick={() => handleCancelOrder(order.id)}
-                      className="text-xs text-red-500"
+                      className="btn btn-sm btn-danger"
                     >
                       주문 취소
                     </button>
                   )}
                 </div>
-                <ul className="mt-1 flex flex-col gap-0.5 text-xs text-gray-500">
+                <ul className="mt-3 flex flex-col gap-1 text-[14px] text-gray-700">
                   {order.items.map((item) => (
-                    <li key={`${item.productId}:${item.optionName ?? ''}`}>
-                      {item.productName}
-                      {item.optionName && ` (${item.optionName})`} x {item.quantity} -{' '}
-                      {(item.unitPrice * item.quantity).toLocaleString()}원
+                    <li key={`${item.productId}:${item.optionName ?? ''}`} className="flex justify-between gap-2">
+                      <span className="truncate">
+                        {item.productName}
+                        {item.optionName && ` (${item.optionName})`} × {item.quantity}
+                      </span>
+                      <span className="tabular shrink-0">
+                        {(item.unitPrice * item.quantity).toLocaleString()}원
+                      </span>
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1 text-xs text-gray-400">
-                  상품 금액 {order.itemsAmount.toLocaleString()}원 + 배송비{' '}
-                  {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
-                </p>
-                <p className="font-medium text-gray-700">
-                  합계 {order.totalAmount.toLocaleString()}원
-                </p>
+                <div className="mt-3 flex items-center justify-between border-t border-gray-200 pt-3">
+                  <span className="caption">
+                    배송비 {order.shippingFee === 0 ? '무료' : `${order.shippingFee.toLocaleString()}원`}
+                  </span>
+                  <span className="price tabular text-base">{order.totalAmount.toLocaleString()}원</span>
+                </div>
                 {order.status === 'CANCELED' && order.cancelReason && (
-                  <p className="text-xs text-gray-400">취소 사유: {order.cancelReason}</p>
+                  <p className="caption mt-2">취소 사유: {order.cancelReason}</p>
                 )}
                 {order.trackingNumber && (
-                  <p className="text-xs text-gray-400">
+                  <p className="caption mt-2">
                     배송: {order.courier} {order.trackingNumber}
                     {order.courier &&
                       (() => {
@@ -640,7 +692,7 @@ export default function MyPage(): JSX.Element {
                               href={trackingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-brand-700 underline"
+                              className="link"
                             >
                               배송조회
                             </a>
@@ -650,17 +702,9 @@ export default function MyPage(): JSX.Element {
                   </p>
                 )}
                 {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (
-                  <p className="text-xs text-amber-600">
-                    입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 (기한이
-                    지나면 자동 취소됩니다)
-                  </p>
-                )}
-                {orders.length > 1 && (
-                  <p className="mt-2 text-xs text-gray-400">
-                    이전 주문 {orders.length - 1}건 더 있음 —{' '}
-                    <Link href="/order-history" className="underline">
-                      전체 보기
-                    </Link>
+                  <p className="mt-2 text-[13px] font-semibold text-accent-600">
+                    {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 입금해주세요 (기한이
+                    지나면 자동 취소돼요)
                   </p>
                 )}
               </div>

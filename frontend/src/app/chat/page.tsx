@@ -86,22 +86,29 @@ export default function ChatPage(): JSX.Element {
   };
 
   return (
-    <div className="mx-auto flex h-screen max-w-md flex-col p-4">
-      <h1 className="mb-3 text-lg font-bold">{APP_NAME} 상담 챗봇</h1>
-      <p className="mb-4 text-xs text-gray-500">
-        상품과 자주 묻는 질문에 대해 답변해드려요. 그 외 문의는 1:1 문의를 이용해주세요.
-      </p>
+    <div className="mx-auto flex h-screen max-w-md flex-col bg-white">
+      <header className="bg-brand-600 px-5 pb-5 pt-6 text-white">
+        <p className="text-sm font-semibold text-brand-100">{APP_NAME} 상담</p>
+        <h1 className="mt-0.5 text-xl font-extrabold tracking-tight text-white">무엇을 도와드릴까요?</h1>
+        <p className="mt-1 text-[13px] text-white/75">
+          상품과 자주 묻는 질문에 답변해드려요. 그 외 문의는 1:1 문의를 이용해주세요.
+        </p>
+      </header>
 
-      <div className="mb-4 flex-1 overflow-y-auto rounded border border-gray-200 p-3">
+      <div className="flex-1 overflow-y-auto px-4 py-5">
         {messages.length === 0 ? (
-          <p className="text-sm text-gray-400">궁금한 상품에 대해 물어보세요.</p>
+          <p className="mx-auto mt-10 w-fit rounded-full bg-gray-100 px-4 py-2 text-sm text-gray-500">
+            궁금한 상품에 대해 물어보세요
+          </p>
         ) : (
           <ul className="flex flex-col gap-3">
             {messages.map((message, index) => (
               <li key={index} className={message.role === 'user' ? 'ml-auto max-w-[85%]' : 'max-w-[85%]'}>
                 <div
-                  className={`rounded px-3 py-2 text-sm ${
-                    message.role === 'user' ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-800'
+                  className={`whitespace-pre-wrap px-4 py-2.5 text-[15px] leading-relaxed ${
+                    message.role === 'user'
+                      ? 'rounded-2xl rounded-br-md bg-brand-600 text-white'
+                      : 'rounded-2xl rounded-bl-md bg-gray-100 text-gray-800'
                   }`}
                 >
                   {message.text || (isSending && index === messages.length - 1 ? '···' : '')}
@@ -134,20 +141,20 @@ export default function ChatPage(): JSX.Element {
         )}
       </div>
 
-      {error && <p className="mb-2 text-xs text-red-500">{error}</p>}
+      {error && <p className="error-text px-4 pb-2">{error}</p>}
 
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      <form onSubmit={handleSubmit} className="flex gap-2 border-t border-gray-100 px-4 py-3">
         <input
           value={input}
           onChange={(event) => setInput(event.target.value)}
           placeholder="메시지를 입력하세요"
           maxLength={300}
-          className="flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+          className="field flex-1"
         />
         <button
           type="submit"
           disabled={isSending}
-          className="rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+          className="btn btn-primary"
         >
           전송
         </button>

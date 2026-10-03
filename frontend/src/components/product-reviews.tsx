@@ -111,20 +111,25 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
   };
 
   return (
-    <section className="mt-12 border-t border-gray-200 pt-8">
-      <h2 className="mb-4 text-lg font-bold">
-        리뷰{data ? ` (${data.totalCount})` : ''}
+    <section id="reviews" className="scroll-mt-[200px] py-8">
+      <div className="mb-5 flex items-end justify-between">
+        <h2 className="section-title">
+          리뷰 <span className="text-brand-600">{data ? data.totalCount.toLocaleString() : ''}</span>
+        </h2>
         {data && data.totalCount > 0 && (
-          <span className="ml-2 text-brand-700">★ {data.averageRating}</span>
+          <p className="flex items-center gap-1 text-lg font-extrabold">
+            <span className="text-accent-500">★</span>
+            {data.averageRating}
+          </p>
         )}
-      </h2>
+      </div>
 
       {user ? (
-        <form onSubmit={handleSubmit} className="mb-6 flex flex-col gap-2 rounded border border-gray-200 p-4">
+        <form onSubmit={handleSubmit} className="card mb-6 flex flex-col gap-3">
           <select
             value={rating}
             onChange={(event) => setRating(Number(event.target.value))}
-            className="w-32 rounded border border-gray-300 px-3 py-2 text-sm"
+            className="field field-sm w-40 bg-white"
           >
             {[5, 4, 3, 2, 1].map((value) => (
               <option key={value} value={value}>
@@ -136,7 +141,7 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
             value={content}
             onChange={(event) => setContent(event.target.value)}
             placeholder="상품은 어떠셨나요? (배송완료된 구매 건만 작성 가능합니다)"
-            className="rounded border border-gray-300 px-3 py-2 text-sm"
+            className="field bg-white"
             rows={3}
             maxLength={1000}
             required
@@ -144,10 +149,10 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
           <div className="flex flex-wrap items-center gap-2">
             {imageUrls.map((url) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={url} src={url} alt="첨부한 리뷰 사진" className="h-16 w-16 rounded object-cover" />
+              <img key={url} src={url} alt="첨부한 리뷰 사진" className="h-16 w-16 rounded-xl object-cover" />
             ))}
             {imageUrls.length < MAX_REVIEW_IMAGES && (
-              <label className="flex h-16 w-16 cursor-pointer items-center justify-center rounded border border-dashed border-gray-300 text-xs text-gray-400">
+              <label className="flex h-16 w-16 cursor-pointer items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white text-xs font-semibold text-gray-400">
                 {isUploadingImage ? '업로드중' : '사진 추가'}
                 <input
                   type="file"
@@ -162,24 +167,27 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
           <button
             type="submit"
             disabled={isSubmitting}
-            className="self-start rounded bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+            className="btn btn-primary self-start"
           >
             {isSubmitting ? '등록 중...' : '리뷰 등록'}
           </button>
-          {error && <p className="text-sm text-red-500">{error}</p>}
+          {error && <p className="error-text">{error}</p>}
         </form>
       ) : (
-        <p className="mb-6 text-sm text-gray-500">로그인 후 구매하신 상품에 리뷰를 남길 수 있어요.</p>
+        <p className="notice mb-6">로그인하면 구매한 상품에 리뷰를 남길 수 있어요.</p>
       )}
 
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col divide-y divide-gray-100">
         {data?.reviews.map((review) => (
-          <li key={review.id} className="rounded border border-gray-200 p-3 text-sm">
+          <li key={review.id} className="py-5 text-[15px]">
             <div className="flex items-center justify-between">
-              <span className="font-medium">{review.reviewerName}</span>
-              <span className="text-brand-700">{'★'.repeat(review.rating)}</span>
+              <span className="font-bold">{review.reviewerName}</span>
+              <span className="text-sm tracking-widest text-accent-500">
+                {'★'.repeat(review.rating)}
+                <span className="text-gray-200">{'★'.repeat(5 - review.rating)}</span>
+              </span>
             </div>
-            <p className="mt-1 text-gray-700">{review.content}</p>
+            <p className="mt-2 leading-relaxed text-gray-700">{review.content}</p>
             {review.imageUrls.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {review.imageUrls.map((url) => (
@@ -188,12 +196,12 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
                     key={url}
                     src={url}
                     alt={`${review.reviewerName}님이 첨부한 사진`}
-                    className="h-20 w-20 rounded object-cover"
+                    className="h-24 w-24 rounded-xl object-cover"
                   />
                 ))}
               </div>
             )}
-            <div className="mt-1 flex items-center justify-between">
+            <div className="mt-2 flex items-center justify-between">
               <p className="text-xs text-gray-400">
                 {new Date(review.createdAt).toLocaleDateString('ko-KR')}
                 {/* 재구매 후 재작성된 리뷰는 createdAt이 최초 작성일 그대로라, 수정 여부를
@@ -215,7 +223,7 @@ export function ProductReviews({ productId }: { productId: string }): JSX.Elemen
           </li>
         ))}
         {data && data.reviews.length === 0 && (
-          <p className="text-sm text-gray-500">아직 작성된 리뷰가 없습니다.</p>
+          <p className="py-10 text-center text-sm text-gray-400">아직 작성된 리뷰가 없어요.</p>
         )}
       </ul>
     </section>

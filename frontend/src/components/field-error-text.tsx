@@ -5,7 +5,7 @@ export function FieldErrorText({ message }: { message?: string | null }): JSX.El
     return null;
   }
   return (
-    <p role="alert" className="text-xs text-red-500">
+    <p role="alert" className="error-text mt-1.5">
       {message}
     </p>
   );

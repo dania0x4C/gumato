@@ -2,7 +2,206 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  color: #1f2937;
-  background-color: #ffffff;
+/* 규마토 공통 스타일입니다. 화면 코드에서는 버튼·입력칸·카드 같은 반복 요소를 직접 꾸미지
+   않고 아래 클래스로 통일합니다(규격은 tailwind.config.ts 참고). */
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-white font-sans text-[15px] leading-relaxed text-gray-900 antialiased;
+    letter-spacing: -0.01em;
+    word-break: keep-all;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight text-gray-900;
+  }
+
+  ::placeholder {
+    @apply text-gray-400;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500/40;
+  }
+}
+
+@layer components {
+  /* ── 버튼 ─────────────────────────────────────────── */
+  .btn {
+    @apply inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded px-5 text-[15px] font-semibold transition-colors duration-150 disabled:cursor-not-allowed;
+  }
+  .btn-lg {
+    @apply h-14 text-base font-bold;
+  }
+  .btn-md {
+    @apply h-10 rounded-md px-4 text-sm;
+  }
+  .btn-sm {
+    @apply h-9 rounded-md px-3.5 text-[13px];
+  }
+  .btn-primary {
+    @apply bg-brand-600 text-white hover:bg-brand-700 disabled:bg-gray-200 disabled:text-gray-400;
+  }
+  .btn-secondary {
+    @apply bg-gray-100 text-gray-800 hover:bg-gray-200 disabled:text-gray-300;
+  }
+  .btn-outline {
+    @apply border border-brand-600 bg-white text-brand-700 hover:bg-brand-50 disabled:border-gray-200 disabled:text-gray-300;
+  }
+  .btn-danger {
+    @apply bg-red-50 text-red-600 hover:bg-red-100 disabled:text-red-300;
+  }
+  .btn-ghost {
+    @apply h-auto px-0 text-[13px] font-medium text-gray-500 underline-offset-4 hover:text-gray-800 hover:underline;
+  }
+
+  /* ── 입력칸 ───────────────────────────────────────── */
+  .field {
+    @apply block h-12 w-full rounded border border-transparent bg-gray-100 px-4 text-[15px] text-gray-900 transition-colors duration-150 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-0 disabled:text-gray-400 read-only:cursor-default read-only:text-gray-700 read-only:focus:border-transparent read-only:focus:bg-gray-100;
+  }
+  textarea.field {
+    @apply h-auto min-h-[96px] py-3 leading-relaxed;
+  }
+  select.field {
+    @apply appearance-none bg-[length:16px] bg-[right_14px_center] bg-no-repeat pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%237C7A75' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  }
+  .field-sm {
+    @apply h-10 px-3 text-sm;
+  }
+  .field-label {
+    @apply mb-1.5 block text-[13px] font-semibold text-gray-700;
+  }
+  .check {
+    @apply h-[18px] w-[18px] shrink-0 cursor-pointer rounded-[5px] border-gray-300 accent-brand-600;
+  }
+
+  /* ── 면/카드 ──────────────────────────────────────── */
+  .card {
+    @apply rounded-xl bg-gray-50 p-5;
+  }
+  /* 회색 면 위의 입력칸은 흰색으로 띄워 구분합니다. */
+  .card .field {
+    @apply bg-white;
+  }
+  .empty-state {
+    @apply rounded-xl bg-gray-50 px-4 py-14 text-center text-sm text-gray-500;
+  }
+  .card-white {
+    @apply rounded-xl border border-gray-200 bg-white p-5;
+  }
+  .panel {
+    @apply rounded-3xl border border-gray-200 bg-white p-5;
+  }
+  .divider {
+    @apply h-2 bg-gray-100;
+  }
+
+  /* ── 글자 ─────────────────────────────────────────── */
+  .page-title {
+    @apply text-[24px] font-extrabold leading-tight tracking-tighter text-gray-900;
+  }
+  .section-title {
+    @apply text-lg font-bold tracking-tight text-gray-900;
+  }
+  .eyebrow {
+    @apply text-[13px] font-bold text-brand-600;
+  }
+  .caption {
+    @apply text-[13px] leading-normal text-gray-500;
+  }
+  .price {
+    @apply font-extrabold tracking-tight text-gray-900;
+  }
+  .link {
+    @apply font-semibold text-brand-700 underline-offset-4 hover:underline;
+  }
+  .error-text {
+    @apply text-[13px] font-medium text-red-500;
+  }
+
+  /* ── 배지/칩/탭 ───────────────────────────────────── */
+  .badge {
+    @apply inline-flex h-6 items-center rounded-md px-2 text-xs font-bold;
+  }
+  .badge-brand {
+    @apply bg-brand-600 text-white;
+  }
+  .badge-soft {
+    @apply bg-brand-50 text-brand-700;
+  }
+  .badge-accent {
+    @apply bg-accent-500 text-white;
+  }
+  .badge-gray {
+    @apply bg-gray-100 text-gray-600;
+  }
+  .badge-danger {
+    @apply bg-red-50 text-red-600;
+  }
+  .chip {
+    @apply inline-flex h-9 items-center whitespace-nowrap rounded-full px-4 text-sm font-semibold transition-colors;
+  }
+  .chip-on {
+    @apply bg-brand-600 text-white;
+  }
+  .chip-off {
+    @apply bg-gray-100 text-gray-600 hover:bg-gray-200;
+  }
+
+  /* ── 표(관리자) ───────────────────────────────────── */
+  .table-base {
+    @apply w-full text-left text-sm;
+  }
+  .table-base thead tr {
+    @apply border-b border-gray-200 text-[13px] text-gray-500;
+  }
+  .table-base th {
+    @apply whitespace-nowrap py-3 pr-4 font-semibold;
+  }
+  .table-base td {
+    @apply py-3 pr-4 align-top;
+  }
+  .table-base tbody tr {
+    @apply border-b border-gray-100;
+  }
+
+  /* ── 모달/시트 ────────────────────────────────────── */
+  .overlay {
+    @apply fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4;
+  }
+  .modal-panel {
+    @apply w-full rounded-3xl bg-white p-6 shadow-float;
+  }
+
+  /* ── 알림 상자 ────────────────────────────────────── */
+  .notice {
+    @apply rounded-xl bg-gray-50 px-4 py-3 text-[13px] leading-relaxed text-gray-600;
+  }
+  .notice-brand {
+    @apply rounded-xl bg-brand-50 px-4 py-3 text-[13px] leading-relaxed text-brand-800;
+  }
+  /* 주의가 필요한 안내도 노란 경고색 대신 중성 톤 + 진한 글자로 구분합니다. */
+  .notice-warn {
+    @apply rounded-xl bg-gray-100 px-4 py-3 text-[13px] font-medium leading-relaxed text-gray-800;
+  }
+}
+
+@layer utilities {
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
 }

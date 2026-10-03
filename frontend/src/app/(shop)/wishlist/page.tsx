@@ -8,6 +8,7 @@ import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { ProductImage } from '@/components/product-image';
 import type { Product, ProductOption } from '@/lib/products';
+import { LoginRequired } from '@/components/login-required';
 
 interface WishlistItem {
   id: string;
@@ -112,55 +113,45 @@ export default function WishlistPage(): JSX.Element {
 
   if (!user) {
     return (
-      <div>
-        <p className="mb-4 text-gray-600">로그인 후 이용할 수 있는 페이지입니다.</p>
-        <div className="flex gap-3">
-          <Link href="/login" className="text-brand-700 underline">
-            로그인 하러 가기
-          </Link>
-          <Link href="/login?mode=register" className="text-gray-500 underline">
-            회원가입 하러 가기
-          </Link>
-        </div>
-      </div>
+      <LoginRequired description="로그인하면 찜한 상품을 모아볼 수 있어요." />
     );
   }
 
   return (
     <div>
-      <h1 className="mb-6 text-xl font-bold">찜한 상품</h1>
-      {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
-      {addToCartNotice && <p className="mb-4 text-sm text-amber-600">{addToCartNotice}</p>}
+      <h1 className="page-title mb-6">찜한 상품</h1>
+      {error && <p className="error-text mb-4">{error}</p>}
+      {addToCartNotice && <p className="mb-4 text-sm font-semibold text-accent-600">{addToCartNotice}</p>}
       {isLoading ? (
-        <p className="text-sm text-gray-500">불러오는 중...</p>
+        <p className="empty-state">불러오는 중...</p>
       ) : items.length === 0 ? (
-        <div>
-          <p className="mb-4 text-sm text-gray-500">아직 찜한 상품이 없습니다.</p>
-          <Link href="/" className="text-brand-700 underline">
+        <div className="empty-state">
+          <p>아직 찜한 상품이 없어요.</p>
+          <Link href="/" className="btn btn-md btn-primary mt-4">
             상품 보러 가기
           </Link>
         </div>
       ) : (
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-x-3 gap-y-8">
           {items.map((item) => (
-            <li key={item.id} className="rounded border border-gray-200 p-2">
+            <li key={item.id}>
               <Link href={`/products/${item.productId}`} className="block">
                 <ProductImage
                   src={item.imageUrl}
                   alt={item.productName}
-                  className="mb-2 aspect-square w-full rounded object-cover"
+                  className="mb-3 aspect-square w-full rounded-xl bg-gray-100 object-cover"
                 />
-                <p className="truncate text-sm font-medium">
+                <p className="truncate text-base font-semibold">
                   {item.productName}
                   {!item.isActive && <span className="ml-1 text-xs text-gray-400">(판매중지)</span>}
                 </p>
-                <p className="text-sm text-brand-700">{item.price.toLocaleString()}원</p>
+                <p className="price tabular mt-0.5 text-lg">{item.price.toLocaleString()}원</p>
               </Link>
               <button
                 type="button"
                 onClick={() => void handleAddToCart(item)}
                 disabled={!canQuickAdd(item) || addingId === item.id}
-                className="mt-2 w-full rounded bg-brand-600 py-1.5 text-xs font-medium text-white disabled:bg-gray-300"
+                className="btn btn-md btn-outline mt-3 w-full"
               >
                 {!canQuickAdd(item)
                   ? '품절'
@@ -173,7 +164,7 @@ export default function WishlistPage(): JSX.Element {
               <button
                 type="button"
                 onClick={() => handleRemove(item.productId)}
-                className="mt-2 text-xs text-gray-400 underline"
+                className="btn-ghost mt-2"
               >
                 찜 해제
               </button>

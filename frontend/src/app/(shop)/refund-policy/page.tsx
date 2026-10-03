@@ -3,7 +3,7 @@ import { BUSINESS_INFO } from '@/lib/constants';
 export default function RefundPolicyPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="mb-6 text-xl font-bold">환불정책</h1>
+      <h1 className="page-title mb-6">환불정책</h1>
       <div className="flex flex-col gap-6 text-sm leading-relaxed text-gray-700">
         <section>
           <h2 className="mb-2 font-bold">0. 배송 방법</h2>
@@ -12,7 +12,7 @@ export default function RefundPolicyPage(): JSX.Element {
             있으며, 지연 시 안내드립니다.
           </p>
         </section>
-        <section className="rounded border border-gray-200 bg-gray-50 p-4">
+        <section className="card bg-gray-50">
           <h2 className="mb-2 font-bold">신선식품 청약철회 제한 안내</h2>
           <p>
             전자상거래법상 소비자는 원칙적으로 구매 후 7일 이내 단순 변심에 의한 청약철회(환불)가

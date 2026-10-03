@@ -4,7 +4,7 @@ import { PurchaseProtectionNotice } from '@/components/purchase-protection-notic
 export default function TermsPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="mb-6 text-xl font-bold">이용약관</h1>
+      <h1 className="page-title mb-6">이용약관</h1>
       <div className="flex flex-col gap-6 text-sm leading-relaxed text-gray-700">
         <section>
           <h2 className="mb-2 font-bold">제1조 (목적)</h2>
@@ -40,7 +40,7 @@ export default function TermsPage(): JSX.Element {
           <h2 className="mb-2 font-bold">제4조 (청약철회 및 환불)</h2>
           <p>
             자세한 내용은{' '}
-            <a href="/refund-policy" className="text-brand-700 underline">
+            <a href="/refund-policy" className="link">
               환불정책
             </a>
             을 따릅니다.

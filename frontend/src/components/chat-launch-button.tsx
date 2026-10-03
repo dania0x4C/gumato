@@ -1,7 +1,9 @@
 'use client';
 
-// 홈 화면에 대한 유일한 최소 변경점입니다 — 기존 (shop) 레이아웃/헤더는 건드리지 않고,
-// 이 버튼 하나만 별도 창(팝업)으로 챗봇 페이지(/chat)를 엽니다.
+import { ChatIcon } from '@/components/icons';
+
+// 챗봇은 쇼핑몰 화면과 분리된 별도 창(/chat)으로 엽니다 — 챗봇 쪽에 문제가 생겨도 쇼핑
+// 화면에는 영향을 주지 않습니다.
 export function ChatLaunchButton(): JSX.Element {
   const openChat = (): void => {
     window.open('/chat', 'gumato-chat', 'width=420,height=640');
@@ -11,9 +13,10 @@ export function ChatLaunchButton(): JSX.Element {
     <button
       type="button"
       onClick={openChat}
-      className="fixed bottom-6 right-6 z-40 rounded-full bg-brand-600 px-4 py-3 text-sm font-medium text-white shadow-lg"
+      className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-float hover:bg-brand-700"
+      aria-label="상담 챗봇 열기"
     >
-      상담 챗봇
+      <ChatIcon className="h-7 w-7" />
     </button>
   );
 }
