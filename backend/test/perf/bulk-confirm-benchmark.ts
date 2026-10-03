@@ -208,6 +208,7 @@ async function main(): Promise<void> {
       email: adminEmail,
       password: adminPassword,
       name: '벤치마크 관리자',
+      agreedToTerms: true,
     });
     if (registerResponse.status !== 201) {
       throw new Error(
@@ -248,6 +249,7 @@ async function main(): Promise<void> {
             recipientPhone: '010-0000-0000',
             recipientEmail: null,
             shippingAddress: '서울시 강남구',
+            agreedToRefundPolicy: true,
             paymentDueAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
           }),
         );

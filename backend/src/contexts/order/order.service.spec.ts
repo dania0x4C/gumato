@@ -294,6 +294,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
       const after = Date.now();
 
@@ -325,6 +326,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(order.user).toBeNull();
@@ -369,6 +371,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(option.stock).toBe(3);
@@ -409,6 +412,7 @@ describe('OrderService', () => {
           recipientName: '홍길동',
           recipientPhone: '010-1234-5678',
           shippingAddress: '서울',
+          agreedToRefundPolicy: true,
         }),
       ).rejects.toThrow(BadRequestException);
     });
@@ -432,6 +436,7 @@ describe('OrderService', () => {
           recipientName: '홍길동',
           recipientPhone: '010-1234-5678',
           shippingAddress: '서울',
+          agreedToRefundPolicy: true,
         }),
       ).rejects.toThrow(NotFoundException);
     });
@@ -472,6 +477,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(emailService.send).toHaveBeenCalledWith(
@@ -493,6 +499,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       // 주문 접수 알림(고객, SMS)만 발송되고, 재고부족 알림(관리자, 이메일)은 발송되지 않아야 합니다.
@@ -510,6 +517,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(notificationService.send).toHaveBeenCalledTimes(1);
@@ -552,6 +560,7 @@ describe('OrderService', () => {
         recipientPhone: '010-1234-5678',
         recipientEmail: 'guest@example.com',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(emailService.send).toHaveBeenCalledWith(
@@ -571,6 +580,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(emailService.send).not.toHaveBeenCalled();
@@ -612,6 +622,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(restockSubscriptionService.autoSubscribeWishlistedUsers).toHaveBeenCalledWith(
@@ -629,6 +640,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(restockSubscriptionService.autoSubscribeWishlistedUsers).not.toHaveBeenCalled();
@@ -727,6 +739,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(Number(order.itemsAmount)).toBe(10000);
@@ -744,6 +757,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(Number(order.itemsAmount)).toBe(30000);
@@ -790,6 +804,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
         couponCode: 'welcome3000',
       });
 
@@ -815,6 +830,7 @@ describe('OrderService', () => {
         recipientName: '홍길동',
         recipientPhone: '010-1234-5678',
         shippingAddress: '서울',
+        agreedToRefundPolicy: true,
       });
 
       expect(couponService.applyCoupon).not.toHaveBeenCalled();

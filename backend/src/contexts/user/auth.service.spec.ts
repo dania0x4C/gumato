@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
 import { AuthService } from './auth.service';
+import { toPasswordVersion } from './password-version.util';
 import { UserService } from './user.service';
 import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
@@ -85,6 +86,7 @@ describe('AuthService', () => {
       } as User);
 
       await service.register({
+        agreedToTerms: true,
         email: 'customer@example.com',
         password: 'password123',
         name: '홍길동',
@@ -108,6 +110,7 @@ describe('AuthService', () => {
       } as User);
 
       await service.register({
+        agreedToTerms: true,
         email: 'admin@example.com',
         password: 'password123',
         name: '공격자',
@@ -131,6 +134,7 @@ describe('AuthService', () => {
       } as User);
 
       await service.register({
+        agreedToTerms: true,
         email: 'admin@example.com',
         password: 'password123',
         name: '관리자',
@@ -155,6 +159,7 @@ describe('AuthService', () => {
       } as User);
 
       await service.register({
+        agreedToTerms: true,
         email: 'Admin@Example.com',
         password: 'password123',
         name: '관리자',
@@ -178,6 +183,7 @@ describe('AuthService', () => {
       } as User);
 
       await service.register({
+        agreedToTerms: true,
         email: 'customer@example.com',
         password: 'plain-password',
         name: '홍길동',
@@ -186,6 +192,27 @@ describe('AuthService', () => {
       const [, passwordHash] = userService.create.mock.calls[0];
       expect(passwordHash).not.toBe('plain-password');
       expect(await bcrypt.compare('plain-password', passwordHash)).toBe(true);
+    });
+
+    it('발급하는 토큰에 비밀번호 버전(pwv)을 담아, 비밀번호가 바뀌면 기존 토큰이 무효화되게 한다', async () => {
+      userService.create.mockResolvedValue({
+        id: 'user-1',
+        email: 'new@example.com',
+        name: '홍길동',
+        role: UserRole.CUSTOMER,
+      } as User);
+
+      await service.register({
+        agreedToTerms: true,
+        email: 'new@example.com',
+        password: 'abcd1234',
+        name: '홍길동',
+      });
+
+      const hashedPassword = (userService.create as jest.Mock).mock.calls[0][1] as string;
+      expect(jwtService.sign).toHaveBeenCalledWith(
+        expect.objectContaining({ pwv: toPasswordVersion(hashedPassword) }),
+      );
     });
 
     it('가입 성공 시 JWT와 사용자 정보를 반환한다', async () => {
@@ -197,6 +224,7 @@ describe('AuthService', () => {
       } as User);
 
       const result = await service.register({
+        agreedToTerms: true,
         email: 'customer@example.com',
         password: 'password123',
         name: '홍길동',

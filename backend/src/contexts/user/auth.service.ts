@@ -12,8 +12,9 @@ import { TokenResponseDto } from './dto/token-response.dto';
 import { toUserResponseDto } from './dto/user-response.dto';
 import { User } from './domain/user.entity';
 import { UserRole } from './domain/user-role.enum';
-import { AuthenticatedUser } from '../../core/guards/authenticated-user.interface';
+import { JwtPayload } from '../../core/guards/authenticated-user.interface';
 import { EMAIL_SERVICE, EmailService } from '../../core/email/email.interface';
+import { toPasswordVersion } from './password-version.util';
 import * as Sentry from '@sentry/nestjs';
 
 const PASSWORD_SALT_ROUNDS = 10;
@@ -52,7 +53,7 @@ export class AuthService {
         ? UserRole.ADMIN
         : UserRole.CUSTOMER;
     const user = await this.userService.create(dto.email, passwordHash, dto.name, role);
-    return this.issueToken(user);
+    return this.issueToken(user, passwordHash);
   }
 
   async login(dto: LoginDto): Promise<TokenResponseDto> {
@@ -67,7 +68,7 @@ export class AuthService {
       throw new UnauthorizedException('이메일 또는 비밀번호가 올바르지 않습니다.');
     }
 
-    return this.issueToken(user);
+    return this.issueToken(user, user.passwordHash);
   }
 
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
@@ -109,8 +110,15 @@ export class AuthService {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private issueToken(user: User): TokenResponseDto {
-    const payload: AuthenticatedUser = { userId: user.id, email: user.email, role: user.role };
+  // passwordHash를 따로 받는 이유: User.passwordHash는 select: false라 조회 경로에 따라
+  // 엔티티에 없을 수 있어서, 호출하는 쪽이 확실히 알고 있는 현재 해시를 넘기게 합니다.
+  private issueToken(user: User, passwordHash: string): TokenResponseDto {
+    const payload: JwtPayload = {
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      pwv: toPasswordVersion(passwordHash),
+    };
     const accessToken = this.jwtService.sign(payload);
 
     // 쿠키 만료(maxAge)를 JWT_EXPIRES_IN과 별도로 관리하면 둘이 어긋날 수 있어(설정을

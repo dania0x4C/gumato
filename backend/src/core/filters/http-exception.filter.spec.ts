@@ -1,5 +1,6 @@
 import { ArgumentsHost, BadRequestException, NotFoundException } from '@nestjs/common';
 import * as Sentry from '@sentry/nestjs';
+import { QueryFailedError } from 'typeorm';
 import { HttpExceptionFilter } from './http-exception.filter';
 
 jest.mock('@sentry/nestjs', () => ({ captureException: jest.fn() }));
@@ -80,6 +81,40 @@ describe('HttpExceptionFilter', () => {
     filter.catch(new NotFoundException('상품을 찾을 수 없습니다.'), host);
 
     expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('DB 유니크 제약 위반(동시 요청 경쟁 등)은 500이 아닌 409로, 내부 정보 없이 응답하고 Sentry로 보내지 않는다', () => {
+    const host = buildHost('/api/auth/register');
+    const duplicateError = new QueryFailedError(
+      'INSERT INTO `users` ...',
+      [],
+      Object.assign(new Error("Duplicate entry 'a@b.com' for key 'IDX_users_email'"), {
+        code: 'ER_DUP_ENTRY',
+        errno: 1062,
+      }),
+    );
+
+    filter.catch(duplicateError, host);
+
+    expect(statusMock).toHaveBeenCalledWith(409);
+    const body = jsonMock.mock.calls[0][0];
+    expect(body.message).not.toContain('Duplicate entry');
+    expect(body.message).not.toContain('IDX_');
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('유니크 위반이 아닌 DB 오류는 그대로 500으로 처리한다', () => {
+    const host = buildHost();
+    const otherDbError = new QueryFailedError(
+      'SELECT ...',
+      [],
+      Object.assign(new Error('Lock wait timeout exceeded'), { code: 'ER_LOCK_WAIT_TIMEOUT' }),
+    );
+
+    filter.catch(otherDbError, host);
+
+    expect(statusMock).toHaveBeenCalledWith(500);
+    expect(Sentry.captureException).toHaveBeenCalled();
   });
 
   it('응답 본문에 요청 경로와 타임스탬프를 포함한다', () => {

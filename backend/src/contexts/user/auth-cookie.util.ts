@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { CookieOptions } from 'express';
+import { isPublicDeployment } from '../../core/config/deployment.util';
 
 export const ACCESS_TOKEN_COOKIE_NAME = 'access_token';
 
@@ -14,7 +15,7 @@ export const buildAccessTokenCookieOptions = (
   maxAgeMs: number,
 ): CookieOptions => ({
   httpOnly: true,
-  secure: configService.get<string>('app.nodeEnv') === 'production',
+  secure: isPublicDeployment(configService),
   sameSite: 'lax',
   maxAge: maxAgeMs,
   path: '/',
@@ -29,7 +30,7 @@ export const buildClearAccessTokenCookieOptions = (
   configService: ConfigService,
 ): CookieOptions => ({
   httpOnly: true,
-  secure: configService.get<string>('app.nodeEnv') === 'production',
+  secure: isPublicDeployment(configService),
   sameSite: 'lax',
   path: '/',
 });
