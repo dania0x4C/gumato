@@ -25,6 +25,12 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    # PR 이벤트에서 paths-filter는 checkout된 git이 아니라 GitHub API로 PR 변경 파일
+    # 목록을 조회합니다. 저장소 기본 GITHUB_TOKEN 권한이 읽기 제한이면 이 조회가
+    # "Resource not accessible by integration"으로 실패하므로 필요한 권한을 명시합니다.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
