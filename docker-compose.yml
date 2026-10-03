@@ -22,10 +22,14 @@ services:
       MYSQL_DATABASE: gumato
       MYSQL_USER: ${MYSQL_USER:-gumato}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-gumato}
+      # AI 챗봇 전용 읽기전용 DB 계정(mysql-init/01-ai-readonly.sh) 생성에 사용됩니다.
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-gumato_ai_ro_local}
     ports:
       - '127.0.0.1:3306:3306'
     volumes:
       - mysql_data:/var/lib/mysql
+      # 컨테이너 최초 생성(빈 볼륨) 시에만 자동 실행됩니다 — 기존 볼륨엔 적용 안 됨.
+      - ./backend/docker/mysql-init:/docker-entrypoint-initdb.d
     healthcheck:
       test:
         [

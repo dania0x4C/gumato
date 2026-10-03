@@ -136,8 +136,6 @@
 ## 로컬 실행
 
 ```bash
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
 docker compose up -d --build
 ```
 

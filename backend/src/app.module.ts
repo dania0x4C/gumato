@@ -18,6 +18,9 @@ import { notificationConfig } from './core/config/notification.config';
 import { emailConfig } from './core/config/email.config';
 import { paymentConfig } from './core/config/payment.config';
 import { redisConfig } from './core/config/redis.config';
+import { aiConfig } from './core/config/ai.config';
+import { aiDatabaseConfig } from './core/config/ai-database.config';
+import { ProductChatView } from './contexts/ai-chat/domain/product-chat-view.entity';
 import { UserModule } from './contexts/user/user.module';
 import { ProductModule } from './contexts/product/product.module';
 import { OrderModule } from './contexts/order/order.module';
@@ -29,6 +32,7 @@ import { CouponModule } from './contexts/coupon/coupon.module';
 import { WishlistModule } from './contexts/wishlist/wishlist.module';
 import { SettingsModule } from './contexts/settings/settings.module';
 import { InquiryModule } from './contexts/inquiry/inquiry.module';
+import { AiChatModule } from './contexts/ai-chat/ai-chat.module';
 import { HealthController } from './core/health/health.controller';
 import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-throttler.guard';
 import { LoggingInterceptor } from './core/logging/logging.interceptor';
@@ -51,6 +55,8 @@ import { LoggingInterceptor } from './core/logging/logging.interceptor';
         emailConfig,
         paymentConfig,
         redisConfig,
+        aiConfig,
+        aiDatabaseConfig,
       ],
     }),
     ScheduleModule.forRoot(),
@@ -92,6 +98,31 @@ import { LoggingInterceptor } from './core/logging/logging.interceptor';
         timezone: '+09:00',
       }),
     }),
+    // AI 챗봇 전용 읽기전용 커넥션입니다. entities에 ProductChatView만 등록되어 있어
+    // User/Order/Payment 엔티티는 이 커넥션으로 애초에 조회할 방법이 없습니다(코드 레벨
+    // 방어선). DB 계정 자체도 이 VIEW에 대한 SELECT 권한만 가지고 있어 이중으로 막혀있습니다.
+    TypeOrmModule.forRootAsync({
+      name: 'aiReadOnly',
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        // 바깥의 name과 별개로 여기에도 지정해야 합니다. @nestjs/typeorm은 종료 시점에 이
+        // 팩토리가 반환한 옵션의 name으로 커넥션을 찾는데, 없으면 기본 커넥션 토큰으로 찾다가
+        // "Nest could not find DataSource element" 오류로 app.close()가 실패합니다.
+        name: 'aiReadOnly',
+        type: 'mysql',
+        host: configService.get<string>('aiDatabase.host'),
+        port: configService.get<number>('aiDatabase.port'),
+        username: configService.get<string>('aiDatabase.user'),
+        password: configService.get<string>('aiDatabase.password'),
+        database: configService.get<string>('aiDatabase.name'),
+        entities: [ProductChatView],
+        synchronize: false,
+        // 기동 시 연결하지 않습니다 — 이 계정이 없는 DB에서 앱 전체가 기동에 실패하지 않도록
+        // 챗봇 첫 요청 때 AiReadOnlyConnection이 연결합니다(실패하면 챗봇만 503).
+        manualInitialization: true,
+      }),
+    }),
     UserModule,
     ProductModule,
     OrderModule,
@@ -103,6 +134,7 @@ import { LoggingInterceptor } from './core/logging/logging.interceptor';
     WishlistModule,
     SettingsModule,
     InquiryModule,
+    AiChatModule,
   ],
   controllers: [HealthController],
   providers: [

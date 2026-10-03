@@ -4,6 +4,11 @@ dist
 coverage
 *.log
 *.tsbuildinfo
+# ts-node로 직접 실행하는 스크립트라 컴파일 산출물이 필요 없는데, 로컬에서 실수로
+# 컴파일된 적이 있으면 소스 옆에 .js/.d.ts가 남아 그게 다시 커밋되는 일이 있었습니다.
+backend/scripts/*.js
+backend/scripts/*.js.map
+backend/scripts/*.d.ts
 .env
 .env.*
 !.env.example

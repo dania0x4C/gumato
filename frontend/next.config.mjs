@@ -33,8 +33,10 @@ const contentSecurityPolicy = [
   `connect-src 'self' ${apiBaseUrl} ${storageOrigin} https://api.tosspayments.com https://*.tosspayments.com https://*.sentry.io https://*.ingest.sentry.io https://*.daumcdn.net`,
   // 다음 우편번호 서비스의 실제 팝업 주소가 postcode.map.daum.net이 아니라
   // postcode.map.kakao.com으로 이전되어 있어(카카오로 도메인 통합), *.daum.net과
-  // *.kakao.com 둘 다 허용해야 합니다.
-  "frame-src https://js.tosspayments.com https://*.tosspayments.com https://*.daum.net https://*.kakao.com",
+  // *.kakao.com 둘 다 허용해야 합니다. 다음 우편번호 스크립트는 팝업 URL을 페이지
+  // 프로토콜에 맞춰 만드는데, 로컬 개발은 http://localhost라 http://로 여는 시도가
+  // 생깁니다(운영은 https라 문제 없음) — 개발 모드에서만 http:// 도메인도 허용합니다.
+  `frame-src https://js.tosspayments.com https://*.tosspayments.com https://*.daum.net https://*.kakao.com${isDev ? ' http://*.daum.net http://*.kakao.com' : ''}`,
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'self'",
