@@ -303,6 +303,41 @@ describe('OrderService', () => {
       expect(dueAt).toBeLessThanOrEqual(after + 24 * 60 * 60 * 1000 + 1000);
     });
 
+    it('배송 메시지를 저장하고, 비어 있으면 null로 저장한다', async () => {
+      const productRepoManager = {
+        createQueryBuilder: jest.fn().mockReturnValue({
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: 'product-1', isActive: true, stock: 10, name: '사과', price: 10000 },
+            ]),
+        }),
+        save: jest.fn().mockImplementation((_entity, value) => Promise.resolve(value)),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      };
+      dataSource.transaction.mockImplementation((cb) =>
+        cb(productRepoManager as unknown as EntityManager),
+      );
+      const baseDto = {
+        items: [{ productId: 'product-1', quantity: 1 }],
+        recipientName: '홍길동',
+        recipientPhone: '010-1234-5678',
+        shippingAddress: '서울',
+        agreedToRefundPolicy: true as const,
+      };
+
+      const withMessage = await service.createOrder('user-1', {
+        ...baseDto,
+        deliveryMessage: '문 앞에 놓아주세요',
+      });
+      const withEmpty = await service.createOrder('user-1', { ...baseDto, deliveryMessage: '' });
+
+      expect(withMessage.deliveryMessage).toBe('문 앞에 놓아주세요');
+      expect(withEmpty.deliveryMessage).toBeNull();
+    });
+
     it('userId가 null이면(비회원 주문) user 없이 주문번호를 발급해 생성한다', async () => {
       const productRepoManager = {
         createQueryBuilder: jest.fn().mockReturnValue({

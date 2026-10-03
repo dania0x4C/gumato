@@ -24,6 +24,7 @@ interface AdminOrder {
   recipientName: string;
   recipientPhone: string;
   shippingAddress: string;
+  deliveryMessage: string | null;
   cancelReason: string | null;
   cancelReasonCategory: string | null;
   courier: string | null;
@@ -460,6 +461,7 @@ export default function AdminOrdersPage(): JSX.Element {
           받는분: escapeForExcel(order.recipientName),
           연락처: escapeForExcel(order.recipientPhone),
           배송지: escapeForExcel(order.shippingAddress),
+          배송메시지: escapeForExcel(order.deliveryMessage ?? ''),
           상품내역: escapeForExcel(itemsText),
           금액: order.totalAmount,
           상태: STATUS_LABELS[order.status] ?? order.status,
@@ -607,7 +609,12 @@ export default function AdminOrdersPage(): JSX.Element {
                   </td>
                   <td className="py-2">{order.recipientName}</td>
                   <td>{order.recipientPhone}</td>
-                  <td>{order.shippingAddress}</td>
+                  <td>
+                    <p>{order.shippingAddress}</p>
+                    {order.deliveryMessage && (
+                      <p className="text-xs text-brand-700">배송 메시지: {order.deliveryMessage}</p>
+                    )}
+                  </td>
                   <td>{order.totalAmount.toLocaleString()}원</td>
                   <td>
                     <p>{STATUS_LABELS[order.status] ?? order.status}</p>

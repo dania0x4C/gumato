@@ -23,6 +23,7 @@ export interface OrderResponseDto {
   recipientPhone: string;
   recipientEmail: string | null;
   shippingAddress: string;
+  deliveryMessage: string | null;
   items: OrderItemResponseDto[];
   cancelReason: string | null;
   cancelReasonCategory: CancellationReasonCategory | null;
@@ -48,6 +49,7 @@ export const toOrderResponseDto = (order: Order): OrderResponseDto => ({
   recipientPhone: order.recipientPhone,
   recipientEmail: order.recipientEmail,
   shippingAddress: order.shippingAddress,
+  deliveryMessage: order.deliveryMessage,
   items: order.items.map((item) => ({
     productId: item.product.id,
     productName: item.productName,

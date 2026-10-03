@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import {
   DETAIL_ADDRESS_MAX_LENGTH,
+  DELIVERY_MESSAGE_MAX_LENGTH,
   NAME_MAX_LENGTH,
   buildShippingAddress,
   normalizeEmail,
@@ -35,6 +36,7 @@ export default function GuestOrderPage(): JSX.Element {
   const [zonecode, setZonecode] = useState('');
   const [baseAddress, setBaseAddress] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
+  const [deliveryMessage, setDeliveryMessage] = useState('');
   const [depositorName, setDepositorName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
@@ -161,6 +163,7 @@ export default function GuestOrderPage(): JSX.Element {
         recipientPhone: recipientPhone.trim(),
         recipientEmail: recipientEmail.trim() ? normalizeEmail(recipientEmail) : undefined,
         shippingAddress,
+        deliveryMessage: deliveryMessage.trim() || undefined,
         couponCode: appliedCoupon?.code,
         agreedToRefundPolicy: agreedToPolicy,
       });
@@ -441,6 +444,15 @@ export default function GuestOrderPage(): JSX.Element {
           className="rounded border border-gray-300 px-3 py-2"
           maxLength={DETAIL_ADDRESS_MAX_LENGTH}
         />
+        <input
+          placeholder="배송 메시지 (선택) 예: 문 앞에 놓아주세요"
+          value={deliveryMessage}
+          onChange={(event) => setDeliveryMessage(event.target.value)}
+          autoComplete="off"
+          className="rounded border border-gray-300 px-3 py-2"
+          maxLength={DELIVERY_MESSAGE_MAX_LENGTH}
+        />
+        <p className="-mt-1 text-xs text-gray-400">기사님께 전달할 메시지예요. 배송시간·배송일 지정은 어려워요.</p>
         {isCardPaymentAvailable() && (
           <div className="flex gap-2 text-sm">
             <label className="flex flex-1 items-center gap-2 rounded border border-gray-300 px-3 py-2">

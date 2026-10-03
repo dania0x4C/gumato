@@ -13,6 +13,7 @@ interface GuestOrder {
   totalAmount: number;
   recipientName: string;
   shippingAddress: string;
+  deliveryMessage: string | null;
   cancelReason: string | null;
   courier: string | null;
   trackingNumber: string | null;
@@ -146,6 +147,9 @@ export default function GuestOrderLookupPage(): JSX.Element {
           <p className="text-gray-500">{order.totalAmount.toLocaleString()}원</p>
           <p className="text-gray-500">받는 분: {order.recipientName}</p>
           <p className="text-gray-500">배송지: {order.shippingAddress}</p>
+          {order.deliveryMessage && (
+            <p className="text-gray-500">배송 메시지: {order.deliveryMessage}</p>
+          )}
           {order.status === 'CANCELED' && order.cancelReason && (
             <p className="mt-1 text-xs text-gray-400">취소 사유: {order.cancelReason}</p>
           )}
