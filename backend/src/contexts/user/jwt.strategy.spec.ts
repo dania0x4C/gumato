@@ -5,13 +5,14 @@ import { JwtStrategy, cookieExtractor } from './jwt.strategy';
 import { UserService } from './user.service';
 import { UserRole } from './domain/user-role.enum';
 import { ACCESS_TOKEN_COOKIE_NAME } from './auth-cookie.util';
+import { toPasswordVersion } from './password-version.util';
 
 describe('JwtStrategy', () => {
-  let userService: jest.Mocked<Pick<UserService, 'findById'>>;
+  let userService: jest.Mocked<Pick<UserService, 'findByIdForAuth'>>;
   let strategy: JwtStrategy;
 
   beforeEach(() => {
-    userService = { findById: jest.fn() };
+    userService = { findByIdForAuth: jest.fn() };
     const configService = {
       get: jest.fn().mockReturnValue('test-secret'),
     } as unknown as ConfigService;
@@ -20,7 +21,7 @@ describe('JwtStrategy', () => {
 
   it('토큰이 발급된 이후 권한이 회수됐다면, 토큰에 박제된 권한이 아니라 DB의 최신 권한을 반환한다', async () => {
     // 로그인 당시에는 ADMIN이었지만, 이후 관리자 권한이 회수되어 지금은 CUSTOMER인 상황
-    userService.findById.mockResolvedValue({
+    userService.findByIdForAuth.mockResolvedValue({
       id: 'user-1',
       email: 'user@example.com',
       role: UserRole.CUSTOMER,
@@ -35,8 +36,57 @@ describe('JwtStrategy', () => {
     expect(result.role).toBe(UserRole.CUSTOMER);
   });
 
+  it('비밀번호가 바뀐 뒤에는 그 전에 발급된 토큰(이전 비밀번호 버전)을 거부한다', async () => {
+    userService.findByIdForAuth.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.com',
+      role: UserRole.CUSTOMER,
+      passwordHash: 'hash-after-reset',
+    } as never);
+
+    await expect(
+      strategy.validate({
+        userId: 'user-1',
+        email: 'user@example.com',
+        role: UserRole.CUSTOMER,
+        pwv: toPasswordVersion('hash-before-reset'),
+      }),
+    ).rejects.toThrow('비밀번호가 변경되어 다시 로그인해주세요.');
+  });
+
+  it('비밀번호가 그대로면 같은 비밀번호 버전의 토큰을 허용한다', async () => {
+    userService.findByIdForAuth.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.com',
+      role: UserRole.CUSTOMER,
+      passwordHash: 'current-hash',
+    } as never);
+
+    await expect(
+      strategy.validate({
+        userId: 'user-1',
+        email: 'user@example.com',
+        role: UserRole.CUSTOMER,
+        pwv: toPasswordVersion('current-hash'),
+      }),
+    ).resolves.toMatchObject({ userId: 'user-1' });
+  });
+
+  it('비밀번호 버전이 없는 토큰(기능 도입 전 발급)은 배포 직후 일괄 로그아웃을 막기 위해 허용한다', async () => {
+    userService.findByIdForAuth.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.com',
+      role: UserRole.CUSTOMER,
+      passwordHash: 'current-hash',
+    } as never);
+
+    await expect(
+      strategy.validate({ userId: 'user-1', email: 'user@example.com', role: UserRole.CUSTOMER }),
+    ).resolves.toMatchObject({ userId: 'user-1' });
+  });
+
   it('탈퇴 등으로 더 이상 존재하지 않는 계정의 토큰은 거부한다', async () => {
-    userService.findById.mockResolvedValue(null);
+    userService.findByIdForAuth.mockResolvedValue(null);
 
     await expect(
       strategy.validate({ userId: 'ghost', email: 'ghost@example.com', role: UserRole.CUSTOMER }),

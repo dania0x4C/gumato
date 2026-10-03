@@ -6,6 +6,12 @@ import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import {
+  DETAIL_ADDRESS_MAX_LENGTH,
+  NAME_MAX_LENGTH,
+  buildShippingAddress,
+  validateOrderForm,
+} from '@/lib/form-validation';
 import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode';
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
@@ -153,31 +159,46 @@ export default function MyPage(): JSX.Element {
     if (isCheckingOut) {
       return;
     }
-    if (!agreedToPolicy) {
-      setMessage('환불정책(청약철회 제한 안내)에 동의해주세요.');
+    // 서버(CreateOrderDto)와 같은 규칙으로 먼저 확인합니다. 특히 우편번호·기본주소는 읽기
+    // 전용 입력이라 브라우저 required 검사가 적용되지 않아, 여기서 막지 않으면 주소 검색 없이
+    // 주문이 넘어갔습니다.
+    const validationError = validateOrderForm({
+      itemCount: items.length,
+      recipientName,
+      recipientPhone,
+      zonecode,
+      baseAddress,
+      detailAddress,
+      paymentMethod,
+      depositorName,
+      agreedToPolicy,
+    });
+    if (validationError) {
+      setMessage(validationError);
       return;
     }
     setMessage(null);
     setDepositInfo(null);
     setIsCheckingOut(true);
     try {
-      const shippingAddress = `[${zonecode}] ${baseAddress} ${detailAddress}`.trim();
+      const shippingAddress = buildShippingAddress(zonecode, baseAddress, detailAddress);
       const { data: order } = await apiClient.post('/api/orders', {
         items: items.map((item) => ({
           productId: item.productId,
           productOptionId: item.productOptionId,
           quantity: item.quantity,
         })),
-        recipientName,
-        recipientPhone,
+        recipientName: recipientName.trim(),
+        recipientPhone: recipientPhone.trim(),
         shippingAddress,
         couponCode: appliedCoupon?.code,
+        agreedToRefundPolicy: agreedToPolicy,
       });
       const { data: payment } = await apiClient.post(
         '/api/payments',
         paymentMethod === 'CARD'
           ? { orderId: order.id, method: 'CARD' }
-          : { orderId: order.id, depositorName },
+          : { orderId: order.id, depositorName: depositorName.trim() },
       );
       clearCart();
       setAgreedToPolicy(false);
@@ -410,6 +431,7 @@ export default function MyPage(): JSX.Element {
                 onChange={(event) => setRecipientName(event.target.value)}
                 autoComplete="name"
                 className="rounded border border-gray-300 px-3 py-2"
+                maxLength={NAME_MAX_LENGTH}
                 required
               />
               <input
@@ -453,6 +475,7 @@ export default function MyPage(): JSX.Element {
                 onChange={(event) => setDetailAddress(event.target.value)}
                 autoComplete="address-line2"
                 className="rounded border border-gray-300 px-3 py-2"
+                maxLength={DETAIL_ADDRESS_MAX_LENGTH}
               />
               {isCardPaymentAvailable() && (
                 <div className="flex gap-2 text-sm">
@@ -483,6 +506,7 @@ export default function MyPage(): JSX.Element {
                   onChange={(event) => setDepositorName(event.target.value)}
                   autoComplete="off"
                   className="rounded border border-gray-300 px-3 py-2"
+                  maxLength={NAME_MAX_LENGTH}
                   required
                 />
               )}

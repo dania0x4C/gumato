@@ -5,6 +5,13 @@ import Link from 'next/link';
 import { useCartStore } from '@/store/cart-store';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import {
+  DETAIL_ADDRESS_MAX_LENGTH,
+  NAME_MAX_LENGTH,
+  buildShippingAddress,
+  normalizeEmail,
+  validateOrderForm,
+} from '@/lib/form-validation';
 import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode';
 import { SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import type { BankAccount } from '@/lib/bank-account';
@@ -111,31 +118,50 @@ export default function GuestOrderPage(): JSX.Element {
     if (isSubmitting) {
       return;
     }
-    if (!agreedToPolicy) {
-      setError('환불정책(청약철회 제한 안내)에 동의해주세요.');
+    // 서버(CreateOrderDto)와 같은 규칙으로 먼저 확인합니다. 특히 우편번호·기본주소는 읽기
+    // 전용 입력이라 브라우저 required 검사가 적용되지 않아, 여기서 막지 않으면 주소 검색 없이
+    // 주문이 넘어갔습니다.
+    const validationError = validateOrderForm({
+      itemCount: items.length,
+      recipientName,
+      recipientPhone,
+      zonecode,
+      baseAddress,
+      detailAddress,
+      paymentMethod,
+      depositorName,
+      agreedToPolicy,
+    });
+    if (validationError) {
+      setError(validationError);
       return;
     }
     setError(null);
     setIsSubmitting(true);
     try {
-      const shippingAddress = `[${zonecode}] ${baseAddress} ${detailAddress}`.trim();
+      const shippingAddress = buildShippingAddress(zonecode, baseAddress, detailAddress);
       const { data: order } = await apiClient.post('/api/orders/guest', {
         items: items.map((item) => ({
           productId: item.productId,
           productOptionId: item.productOptionId,
           quantity: item.quantity,
         })),
-        recipientName,
-        recipientPhone,
-        recipientEmail: recipientEmail || undefined,
+        recipientName: recipientName.trim(),
+        recipientPhone: recipientPhone.trim(),
+        recipientEmail: recipientEmail.trim() ? normalizeEmail(recipientEmail) : undefined,
         shippingAddress,
         couponCode: appliedCoupon?.code,
+        agreedToRefundPolicy: agreedToPolicy,
       });
       const { data: payment } = await apiClient.post(
         '/api/payments/guest',
         paymentMethod === 'CARD'
-          ? { orderNumber: order.orderNumber, recipientPhone, method: 'CARD' }
-          : { orderNumber: order.orderNumber, recipientPhone, depositorName },
+          ? { orderNumber: order.orderNumber, recipientPhone: recipientPhone.trim(), method: 'CARD' }
+          : {
+              orderNumber: order.orderNumber,
+              recipientPhone: recipientPhone.trim(),
+              depositorName: depositorName.trim(),
+            },
       );
       clearCart();
       setAppliedCoupon(null);
@@ -342,6 +368,7 @@ export default function GuestOrderPage(): JSX.Element {
           onChange={(event) => setRecipientName(event.target.value)}
           autoComplete="name"
           className="rounded border border-gray-300 px-3 py-2"
+          maxLength={NAME_MAX_LENGTH}
           required
         />
         <input
@@ -393,6 +420,7 @@ export default function GuestOrderPage(): JSX.Element {
           onChange={(event) => setDetailAddress(event.target.value)}
           autoComplete="address-line2"
           className="rounded border border-gray-300 px-3 py-2"
+          maxLength={DETAIL_ADDRESS_MAX_LENGTH}
         />
         {isCardPaymentAvailable() && (
           <div className="flex gap-2 text-sm">
@@ -423,6 +451,7 @@ export default function GuestOrderPage(): JSX.Element {
             onChange={(event) => setDepositorName(event.target.value)}
             autoComplete="off"
             className="rounded border border-gray-300 px-3 py-2"
+            maxLength={NAME_MAX_LENGTH}
             required
           />
         )}

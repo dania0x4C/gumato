@@ -7,6 +7,7 @@ const basePayload = {
   items: [{ productId: 'product-1', quantity: 1 }],
   recipientName: '홍길동',
   shippingAddress: '서울시 어딘가',
+  agreedToRefundPolicy: true,
   recipientPhone: '010-1234-5678',
 };
 
@@ -73,5 +74,66 @@ describe('CreateOrderDto - recipientEmail (선택 입력)', () => {
     const errors = await validate(dto);
     const emailError = errors.find((error) => error.property === 'recipientEmail');
     expect(emailError).toBeDefined();
+  });
+});
+
+describe('CreateOrderDto - 주문 필수 정보 검증', () => {
+  const validateOrder = async (overrides: Record<string, unknown>) => {
+    const dto = plainToInstance(CreateOrderDto, { ...basePayload, ...overrides });
+    return { dto, errors: await validate(dto) };
+  };
+  const hasError = (errors: { property: string }[], property: string): boolean =>
+    errors.some((error) => error.property === property);
+
+  it('받는 분 이름이 공백뿐이면 거부한다(앞뒤 공백 제거 후 빈 값)', async () => {
+    const { errors } = await validateOrder({ recipientName: '   ' });
+    expect(hasError(errors, 'recipientName')).toBe(true);
+  });
+
+  it('받는 분 이름과 연락처의 앞뒤 공백은 제거해서 저장한다', async () => {
+    const { dto, errors } = await validateOrder({
+      recipientName: '  홍길동 ',
+      recipientPhone: ' 010-1234-5678 ',
+    });
+    expect(errors).toHaveLength(0);
+    expect(dto.recipientName).toBe('홍길동');
+    expect(dto.recipientPhone).toBe('010-1234-5678');
+  });
+
+  it('주소 검색 없이 넘어온 빈 주소("[]")는 거부한다', async () => {
+    const { errors } = await validateOrder({ shippingAddress: '[]' });
+    expect(hasError(errors, 'shippingAddress')).toBe(true);
+  });
+
+  it('우편번호 없이 상세주소만 있는 주소("[] 101동 202호")도 거부한다', async () => {
+    const { errors } = await validateOrder({ shippingAddress: '[] 101동 202호' });
+    expect(hasError(errors, 'shippingAddress')).toBe(true);
+  });
+
+  it('주소 검색으로 채운 "[우편번호] 기본주소 상세주소" 형식은 통과한다', async () => {
+    const { errors } = await validateOrder({
+      shippingAddress: '[06236] 서울 강남구 테헤란로 152 101동 202호',
+    });
+    expect(errors).toHaveLength(0);
+  });
+
+  it('DB 컬럼 길이(255자)를 넘는 주소는 500 대신 검증 오류로 거부한다', async () => {
+    const { errors } = await validateOrder({
+      shippingAddress: `[06236] 서울 강남구 ${'가'.repeat(260)}`,
+    });
+    expect(hasError(errors, 'shippingAddress')).toBe(true);
+  });
+
+  it('환불정책 동의가 없거나 false면 주문을 거부한다(화면 체크박스를 우회한 API 직접 호출 차단)', async () => {
+    const { errors: missing } = await validateOrder({ agreedToRefundPolicy: undefined });
+    const { errors: notAgreed } = await validateOrder({ agreedToRefundPolicy: false });
+    expect(hasError(missing, 'agreedToRefundPolicy')).toBe(true);
+    expect(hasError(notAgreed, 'agreedToRefundPolicy')).toBe(true);
+  });
+
+  it('주문 확인용 이메일은 앞뒤 공백 제거 + 소문자로 정규화한다', async () => {
+    const { dto, errors } = await validateOrder({ recipientEmail: ' Buyer@Example.COM ' });
+    expect(errors).toHaveLength(0);
+    expect(dto.recipientEmail).toBe('buyer@example.com');
   });
 });

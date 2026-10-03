@@ -1,4 +1,5 @@
 import { IsNotEmpty, IsString, Matches } from 'class-validator';
+import { Trim } from '../../../core/validators/string-normalizers';
 import { KOREAN_PHONE_PATTERN } from '../../../core/validators/korean-phone.pattern';
 
 export class GuestOrderLookupDto {
@@ -6,6 +7,7 @@ export class GuestOrderLookupDto {
   @IsNotEmpty({ message: '주문번호를 입력해주세요.' })
   orderNumber: string;
 
+  @Trim()
   @IsString()
   @IsNotEmpty({ message: '연락처를 입력해주세요.' })
   @Matches(KOREAN_PHONE_PATTERN, {

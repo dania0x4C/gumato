@@ -90,6 +90,7 @@ describe('Gumato API (e2e)', () => {
         email: testEmail,
         password: testPassword,
         name: 'E2E 테스터',
+        agreedToTerms: true,
       });
 
       expect(response.status).toBe(201);
@@ -104,6 +105,7 @@ describe('Gumato API (e2e)', () => {
         email: testEmail,
         password: testPassword,
         name: 'E2E 테스터',
+        agreedToTerms: true,
       });
 
       expect(response.status).toBe(409);
@@ -193,6 +195,7 @@ describe('Gumato API (e2e)', () => {
           recipientName: '홍길동',
           recipientPhone,
           shippingAddress: '서울시 강남구',
+          agreedToRefundPolicy: true,
         });
 
       expect(response.status).toBe(201);

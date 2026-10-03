@@ -5,6 +5,14 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import {
+  NAME_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_RULE_TEXT,
+  normalizeEmail,
+  validateName,
+  validatePassword,
+} from '@/lib/form-validation';
 import { useAuthStore } from '@/store/auth-store';
 
 interface AuthResponse {
@@ -33,15 +41,26 @@ function LoginForm(): JSX.Element {
     if (isSubmitting) {
       return;
     }
-    if (mode === 'register' && !agreedToTerms) {
-      setError('이용약관 및 개인정보처리방침에 동의해주세요.');
-      return;
+    if (mode === 'register') {
+      // 서버(RegisterDto)와 같은 규칙을 먼저 확인해, 어떤 칸을 고쳐야 하는지 바로 보여줍니다.
+      const validationError =
+        validateName(name) ??
+        validatePassword(password) ??
+        (agreedToTerms ? null : '이용약관 및 개인정보처리방침에 동의해주세요.');
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
     }
     setError(null);
     setIsSubmitting(true);
     try {
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-      const payload = mode === 'login' ? { email, password } : { email, password, name };
+      const normalizedEmail = normalizeEmail(email);
+      const payload =
+        mode === 'login'
+          ? { email: normalizedEmail, password }
+          : { email: normalizedEmail, password, name: name.trim(), agreedToTerms };
       const { data } = await apiClient.post<AuthResponse>(path, payload);
       setAuth(data.user);
       // 세션 만료 등으로 로그인 페이지에 강제로 넘어온 경우, 원래 있던 페이지로 되돌려보냅니다.
@@ -70,6 +89,7 @@ function LoginForm(): JSX.Element {
             onChange={(event) => setName(event.target.value)}
             autoComplete="name"
             className="rounded border border-gray-300 px-3 py-2"
+            maxLength={NAME_MAX_LENGTH}
             required
           />
         )}
@@ -90,8 +110,12 @@ function LoginForm(): JSX.Element {
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           className="rounded border border-gray-300 px-3 py-2"
           required
-          minLength={8}
+          // 로그인에는 길이 규칙을 걸지 않습니다(정책 도입 전 가입자도 로그인할 수 있어야 함).
+          maxLength={mode === 'register' ? PASSWORD_MAX_LENGTH : undefined}
         />
+        {mode === 'register' && (
+          <p className="-mt-2 text-xs text-gray-500">비밀번호: {PASSWORD_RULE_TEXT}</p>
+        )}
         {mode === 'register' && (
           <label className="flex items-start gap-2 text-xs text-gray-600">
             <input

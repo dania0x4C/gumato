@@ -37,6 +37,15 @@ export class UserService {
     return this.userRepository.findOne({ where: { id } });
   }
 
+  // JWT 검증 전용 조회입니다. 비밀번호 변경 후 기존 토큰을 막으려면 현재 비밀번호 해시가
+  // 필요한데, passwordHash는 select: false라 이 경로에서만 명시적으로 함께 가져옵니다.
+  async findByIdForAuth(id: string): Promise<User | null> {
+    return this.userRepository.findOne({
+      where: { id },
+      select: { id: true, email: true, name: true, role: true, passwordHash: true },
+    });
+  }
+
   async create(email: string, passwordHash: string, name: string, role: UserRole): Promise<User> {
     const existing = await this.findByEmail(email);
     if (existing) {
