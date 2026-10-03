@@ -47,7 +47,9 @@ describe('OrderService', () => {
   let restockSubscriptionService: jest.Mocked<
     Pick<RestockSubscriptionService, 'autoSubscribeWishlistedUsers'>
   >;
-  let couponService: jest.Mocked<Pick<CouponService, 'applyCoupon'>>;
+  let couponService: jest.Mocked<
+    Pick<CouponService, 'applyCoupon' | 'linkUsageToOrder' | 'releaseUsageForOrder'>
+  >;
   let appSettingsService: jest.Mocked<Pick<AppSettingsService, 'get'>>;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let service: OrderService;
@@ -102,7 +104,11 @@ describe('OrderService', () => {
     restockSubscriptionService = {
       autoSubscribeWishlistedUsers: jest.fn().mockResolvedValue(undefined),
     };
-    couponService = { applyCoupon: jest.fn() };
+    couponService = {
+      applyCoupon: jest.fn(),
+      linkUsageToOrder: jest.fn().mockResolvedValue(undefined),
+      releaseUsageForOrder: jest.fn().mockResolvedValue(undefined),
+    };
     appSettingsService = {
       get: jest.fn().mockResolvedValue({
         id: 'settings-1',
@@ -725,6 +731,11 @@ describe('OrderService', () => {
       );
 
       expect(option.stock).toBe(5);
+      // 취소된 주문에서 쓴 쿠폰 사용도 같은 트랜잭션에서 되돌린다
+      expect(couponService.releaseUsageForOrder).toHaveBeenCalledWith(
+        'order-1',
+        productOptionManager,
+      );
       expect(stockMovementService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           productId: 'product-1',
@@ -832,6 +843,7 @@ describe('OrderService', () => {
       couponService.applyCoupon.mockResolvedValue({
         coupon: { code: 'WELCOME3000' } as never,
         discountAmount: 3000,
+        usage: { id: 'usage-1' } as never,
       });
 
       const order = await service.createOrder('user-1', {
@@ -850,6 +862,12 @@ describe('OrderService', () => {
         '010-1234-5678',
       );
       expect(order.couponCode).toBe('WELCOME3000');
+      // 취소 시 되돌릴 수 있도록, 저장된 주문과 쿠폰 사용 기록을 같은 트랜잭션에서 연결한다
+      expect(couponService.linkUsageToOrder).toHaveBeenCalledWith(
+        { id: 'usage-1' },
+        order.id,
+        manager,
+      );
       expect(Number(order.discountAmount)).toBe(3000);
       // 상품금액 10000 + 배송비 3000(무료배송 기준 미달) - 할인 3000
       expect(Number(order.totalAmount)).toBe(10000);

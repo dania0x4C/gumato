@@ -8,9 +8,14 @@ import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
 
-export interface AppliedDiscount {
+export interface DiscountPreview {
   coupon: Coupon;
   discountAmount: number;
+}
+
+export interface AppliedDiscount extends DiscountPreview {
+  // 주문이 저장된 뒤 linkUsageToOrder()로 주문과 연결할 사용 기록입니다.
+  usage: CouponUsage;
 }
 
 @Injectable()
@@ -100,7 +105,7 @@ export class CouponService {
     code: string,
     itemsAmount: number,
     identifier?: string,
-  ): Promise<AppliedDiscount> {
+  ): Promise<DiscountPreview> {
     const coupon = await this.couponRepository.findOne({ where: { code: code.toUpperCase() } });
     if (!coupon) {
       throw new BadRequestException('존재하지 않는 쿠폰입니다.');
@@ -144,9 +149,45 @@ export class CouponService {
     const discountAmount = this.computeDiscount(coupon, itemsAmount);
     coupon.usedCount += 1;
     await manager.save(Coupon, coupon);
-    await manager.save(CouponUsage, manager.create(CouponUsage, { coupon, identifier }));
+    const usage = await manager.save(
+      CouponUsage,
+      manager.create(CouponUsage, { coupon, identifier, order: null }),
+    );
 
-    return { coupon, discountAmount };
+    return { coupon, discountAmount, usage };
+  }
+
+  // applyCoupon은 주문 저장 전에 호출돼(할인 금액이 주문 금액 계산에 필요) 그 시점엔 주문 ID가
+  // 없습니다. 같은 트랜잭션에서 주문을 저장한 직후 사용 기록에 주문을 연결합니다.
+  async linkUsageToOrder(
+    usage: CouponUsage,
+    orderId: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    await manager.update(CouponUsage, { id: usage.id }, { order: { id: orderId } });
+  }
+
+  // 주문이 취소되면 그 주문에서 쓴 쿠폰 사용을 되돌립니다(사용 기록 삭제 + 사용 횟수 감소).
+  // 주문 취소 트랜잭션 안에서 호출되며, applyCoupon과 같은 쿠폰 행 잠금으로 동시 사용과
+  // 순서를 맞춥니다. 연결된 사용 기록이 없으면(쿠폰 미사용 주문, 연결 컬럼 도입 전 주문) 아무것도 하지 않습니다.
+  async releaseUsageForOrder(orderId: string, manager: EntityManager): Promise<void> {
+    const usage = await manager.findOne(CouponUsage, {
+      where: { order: { id: orderId } },
+      relations: { coupon: true },
+    });
+    if (!usage) {
+      return;
+    }
+    const coupon = await manager
+      .createQueryBuilder(Coupon, 'coupon')
+      .setLock('pessimistic_write')
+      .where('coupon.id = :id', { id: usage.coupon.id })
+      .getOne();
+    await manager.delete(CouponUsage, { id: usage.id });
+    if (coupon && coupon.usedCount > 0) {
+      coupon.usedCount -= 1;
+      await manager.save(Coupon, coupon);
+    }
   }
 
   private assertUsable(coupon: Coupon, itemsAmount: number): void {
