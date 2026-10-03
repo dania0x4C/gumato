@@ -4,14 +4,17 @@ import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { StockMovement } from './domain/stock-movement.entity';
 import { RestockSubscription } from './domain/restock-subscription.entity';
+import { ProductPriceHistory } from './domain/product-price-history.entity';
 import { WishlistItem } from '../wishlist/domain/wishlist-item.entity';
 import { ProductService } from './product.service';
 import { StockMovementService } from './stock-movement.service';
 import { RestockSubscriptionService } from './restock-subscription.service';
+import { ProductPriceHistoryService } from './product-price-history.service';
 import { ProductController } from './product.controller';
 import { ProductAdminController } from './product-admin.controller';
 import { StockMovementAdminController } from './stock-movement-admin.controller';
 import { RestockSubscriptionAdminController } from './restock-subscription-admin.controller';
+import { ProductPriceHistoryAdminController } from './product-price-history-admin.controller';
 import { StorageModule } from '../../core/storage/storage.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { EmailModule } from '../../core/email/email.module';
@@ -26,6 +29,7 @@ import { SettingsModule } from '../settings/settings.module';
       ProductOption,
       StockMovement,
       RestockSubscription,
+      ProductPriceHistory,
       WishlistItem,
     ]),
     StorageModule,
@@ -40,8 +44,19 @@ import { SettingsModule } from '../settings/settings.module';
     ProductAdminController,
     StockMovementAdminController,
     RestockSubscriptionAdminController,
+    ProductPriceHistoryAdminController,
   ],
-  providers: [ProductService, StockMovementService, RestockSubscriptionService],
-  exports: [ProductService, StockMovementService, RestockSubscriptionService],
+  providers: [
+    ProductService,
+    StockMovementService,
+    RestockSubscriptionService,
+    ProductPriceHistoryService,
+  ],
+  exports: [
+    ProductService,
+    StockMovementService,
+    RestockSubscriptionService,
+    ProductPriceHistoryService,
+  ],
 })
 export class ProductModule {}

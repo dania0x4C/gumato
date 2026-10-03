@@ -66,6 +66,19 @@ export class Payment {
   @Column({ type: 'varchar', nullable: true })
   providerPaymentKey: string | null;
 
+  // 고객이 직접 환불을 "요청"한 시각입니다(관리자 승인 전 대기 상태). 발송 후에는
+  // 하자/오배송 사유에 한해서만 요청할 수 있고, 관리자가 확인 후 기존 refund()로
+  // 승인하거나 rejectRefundRequest()로 반려합니다. 세 필드 모두 null이면 대기 중인
+  // 요청이 없는 상태입니다.
+  @Column({ type: 'timestamp', nullable: true })
+  refundRequestedAt: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  refundRequestReason: string | null;
+
+  @Column({ type: 'enum', enum: CancellationReasonCategory, nullable: true })
+  refundRequestReasonCategory: CancellationReasonCategory | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

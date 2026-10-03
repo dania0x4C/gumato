@@ -43,6 +43,9 @@ interface AdminPayment {
   confirmedAt: string | null;
   refundedAt: string | null;
   refundAccount: string | null;
+  refundRequestedAt: string | null;
+  refundRequestReason: string | null;
+  refundRequestReasonCategory: string | null;
 }
 
 interface PaginatedAdminOrders {
@@ -220,6 +223,17 @@ export default function AdminOrdersPage(): JSX.Element {
       loadOrders();
     } catch (err) {
       setError(getErrorMessage(err, '입금 확인 처리에 실패했습니다.'));
+    }
+  };
+
+  const handleRejectRefundRequest = async (paymentId: string): Promise<void> => {
+    const adminNote = window.prompt('반려 사유를 입력해주세요 (선택, 고객에게는 별도 안내되지 않습니다).') ?? undefined;
+    setError(null);
+    try {
+      await apiClient.patch(`/api/admin/payments/${paymentId}/reject-refund-request`, { adminNote });
+      loadOrders();
+    } catch (err) {
+      setError(getErrorMessage(err, '환불 요청 반려에 실패했습니다.'));
     }
   };
 
@@ -627,6 +641,14 @@ export default function AdminOrdersPage(): JSX.Element {
                         {payment.refundAccount && ` (${payment.refundAccount})`}
                       </p>
                     )}
+                    {payment?.refundRequestedAt && (
+                      <p className="text-xs font-medium text-red-500">
+                        고객 환불 요청 (
+                        {REASON_CATEGORY_LABELS[payment.refundRequestReasonCategory ?? ''] ??
+                          payment.refundRequestReasonCategory}
+                        ) — {payment.refundRequestReason}
+                      </p>
+                    )}
                   </td>
                   <td>
                     {payment && payment.status === 'PENDING' && (
@@ -639,13 +661,24 @@ export default function AdminOrdersPage(): JSX.Element {
                       </button>
                     )}
                     {payment && payment.status === 'CONFIRMED' && (
-                      <button
-                        type="button"
-                        onClick={() => openReasonModal({ kind: 'refund', payment })}
-                        className="rounded border border-red-300 px-3 py-1 text-xs text-red-500"
-                      >
-                        환불 처리
-                      </button>
+                      <div className="flex flex-col items-start gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openReasonModal({ kind: 'refund', payment })}
+                          className="rounded border border-red-300 px-3 py-1 text-xs text-red-500"
+                        >
+                          환불 처리
+                        </button>
+                        {payment.refundRequestedAt && (
+                          <button
+                            type="button"
+                            onClick={() => handleRejectRefundRequest(payment.id)}
+                            className="text-xs text-gray-500 underline"
+                          >
+                            환불 요청 반려
+                          </button>
+                        )}
+                      </div>
                     )}
                     {payment && (payment.status === 'REFUNDED' || payment.status === 'CANCELED') && (
                       <span className="text-xs text-gray-400">{payment.status}</span>

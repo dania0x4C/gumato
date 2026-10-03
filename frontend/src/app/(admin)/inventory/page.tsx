@@ -48,6 +48,17 @@ interface StockMovement {
   createdAt: string;
 }
 
+interface ProductPriceHistoryEntry {
+  id: string;
+  productName: string;
+  oldPrice: number;
+  newPrice: number;
+  oldCostPrice: number;
+  newCostPrice: number;
+  actorEmail: string;
+  createdAt: string;
+}
+
 const STOCK_MOVEMENT_REASON_LABELS: Record<string, string> = {
   ORDER_SALE: '주문 판매',
   ORDER_CANCELED_RESTORE: '주문 취소 복구',
@@ -84,6 +95,7 @@ const EMPTY_EDIT_FORM = {
 
 const PAGE_SIZE = 50;
 const MOVEMENTS_PAGE_SIZE = 50;
+const PRICE_HISTORY_PAGE_SIZE = 50;
 
 export default function InventoryPage(): JSX.Element {
   const [products, setProducts] = useState<AdminProduct[]>([]);
@@ -105,7 +117,13 @@ export default function InventoryPage(): JSX.Element {
   const [movementsHasMore, setMovementsHasMore] = useState(false);
   const [movementsLimit, setMovementsLimit] = useState(MOVEMENTS_PAGE_SIZE);
   const [isLoadingMovements, setIsLoadingMovements] = useState(false);
-  const [activePanel, setActivePanel] = useState<'options' | 'history'>('options');
+  const [priceHistory, setPriceHistory] = useState<ProductPriceHistoryEntry[]>([]);
+  const [priceHistoryHasMore, setPriceHistoryHasMore] = useState(false);
+  const [priceHistoryLimit, setPriceHistoryLimit] = useState(PRICE_HISTORY_PAGE_SIZE);
+  const [isLoadingPriceHistory, setIsLoadingPriceHistory] = useState(false);
+  const [activePanel, setActivePanel] = useState<'options' | 'history' | 'priceHistory'>(
+    'options',
+  );
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
@@ -190,6 +208,31 @@ export default function InventoryPage(): JSX.Element {
     loadMovements(expandedProductId, movementsLimit + MOVEMENTS_PAGE_SIZE);
   };
 
+  const loadPriceHistory = (
+    productId: string,
+    limit: number = PRICE_HISTORY_PAGE_SIZE,
+  ): void => {
+    setIsLoadingPriceHistory(true);
+    apiClient
+      .get<{ items: ProductPriceHistoryEntry[]; hasMore: boolean }>(
+        `/api/admin/products/${productId}/price-history`,
+        { params: { limit } },
+      )
+      .then((response) => {
+        setPriceHistory(response.data.items);
+        setPriceHistoryHasMore(response.data.hasMore);
+        setPriceHistoryLimit(limit);
+      })
+      .finally(() => setIsLoadingPriceHistory(false));
+  };
+
+  const handleLoadMorePriceHistory = (): void => {
+    if (!expandedProductId) {
+      return;
+    }
+    loadPriceHistory(expandedProductId, priceHistoryLimit + PRICE_HISTORY_PAGE_SIZE);
+  };
+
   const handleToggleOptions = (productId: string): void => {
     if (expandedProductId === productId) {
       setExpandedProductId(null);
@@ -197,6 +240,9 @@ export default function InventoryPage(): JSX.Element {
       setMovements([]);
       setMovementsHasMore(false);
       setMovementsLimit(MOVEMENTS_PAGE_SIZE);
+      setPriceHistory([]);
+      setPriceHistoryHasMore(false);
+      setPriceHistoryLimit(PRICE_HISTORY_PAGE_SIZE);
       return;
     }
     setExpandedProductId(productId);
@@ -205,6 +251,7 @@ export default function InventoryPage(): JSX.Element {
     setOptionError(null);
     loadOptions(productId);
     loadMovements(productId, MOVEMENTS_PAGE_SIZE);
+    loadPriceHistory(productId, PRICE_HISTORY_PAGE_SIZE);
   };
 
   const handleCreateOption = async (event: React.FormEvent): Promise<void> => {
@@ -659,6 +706,13 @@ export default function InventoryPage(): JSX.Element {
                       >
                         재고 입출고 이력
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivePanel('priceHistory')}
+                        className={`text-sm font-bold ${activePanel === 'priceHistory' ? 'text-brand-700' : 'text-gray-400'}`}
+                      >
+                        가격 변동 이력
+                      </button>
                     </div>
 
                     {activePanel === 'options' && (
@@ -807,6 +861,72 @@ export default function InventoryPage(): JSX.Element {
                             className="mt-2 text-xs text-brand-700 disabled:text-gray-300"
                           >
                             {isLoadingMovements ? '불러오는 중...' : '더 보기'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {activePanel === 'priceHistory' && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-gray-200 text-gray-500">
+                              <th className="py-1">일시</th>
+                              <th>판매가</th>
+                              <th>원가</th>
+                              <th>처리자</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {priceHistory.map((entry) => (
+                              <tr key={entry.id} className="border-b border-gray-100">
+                                <td className="py-1 text-xs text-gray-500">
+                                  {new Date(entry.createdAt).toLocaleString('ko-KR')}
+                                </td>
+                                <td>
+                                  {entry.oldPrice !== entry.newPrice ? (
+                                    <>
+                                      {entry.oldPrice.toLocaleString()}원 →{' '}
+                                      <span className="font-medium text-gray-900">
+                                        {entry.newPrice.toLocaleString()}원
+                                      </span>
+                                    </>
+                                  ) : (
+                                    `${entry.newPrice.toLocaleString()}원`
+                                  )}
+                                </td>
+                                <td>
+                                  {entry.oldCostPrice !== entry.newCostPrice ? (
+                                    <>
+                                      {entry.oldCostPrice.toLocaleString()}원 →{' '}
+                                      <span className="font-medium text-gray-900">
+                                        {entry.newCostPrice.toLocaleString()}원
+                                      </span>
+                                    </>
+                                  ) : (
+                                    `${entry.newCostPrice.toLocaleString()}원`
+                                  )}
+                                </td>
+                                <td className="text-xs text-gray-500">{entry.actorEmail}</td>
+                              </tr>
+                            ))}
+                            {!isLoadingPriceHistory && priceHistory.length === 0 && (
+                              <tr>
+                                <td colSpan={4} className="py-2 text-xs text-gray-400">
+                                  가격 변동 이력이 없습니다.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                        {priceHistoryHasMore && (
+                          <button
+                            type="button"
+                            onClick={handleLoadMorePriceHistory}
+                            disabled={isLoadingPriceHistory}
+                            className="mt-2 text-xs text-brand-700 disabled:text-gray-300"
+                          >
+                            {isLoadingPriceHistory ? '불러오는 중...' : '더 보기'}
                           </button>
                         )}
                       </div>

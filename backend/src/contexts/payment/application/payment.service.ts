@@ -7,6 +7,7 @@ import { PaymentStatus } from '../domain/payment-status.enum';
 import { Order } from '../../order/domain/order.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
+import { GuestRequestRefundDto } from '../dto/guest-request-refund.dto';
 import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 // 이 상태들은 아직 발송 전이라, 환불되면 자동으로 주문을 취소하고 재고를 복구해도 안전합니다.
@@ -16,6 +17,19 @@ const CANCELABLE_ON_REFUND: OrderStatus[] = [
   OrderStatus.PAID,
   OrderStatus.PREPARING,
 ];
+
+// 발송 전(PENDING_PAYMENT/PAID/PREPARING)에는 고객이 사유 제한 없이 주문취소를 쓸 수
+// 있으므로, 이 "환불 요청"은 발송 이후에만 씁니다. 신선식품 특성상 단순변심 청약철회는
+// 체크아웃 동의로 이미 제한해뒀지만, 하자·오배송은 전자상거래법상 그 제한의 예외라
+// 발송 후에도 이 두 사유에 한해 소비자가 환불을 요청할 수 있어야 합니다.
+const REFUNDABLE_AFTER_SHIPMENT: OrderStatus[] = [OrderStatus.SHIPPED, OrderStatus.DELIVERED];
+const REFUND_REQUEST_ALLOWED_REASONS: CancellationReasonCategory[] = [
+  CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
+  CancellationReasonCategory.WRONG_ITEM_SHIPPED,
+];
+// 전자상거래법(하자 등에 의한 청약철회, 재화를 공급받은 날부터 3개월/그 사실을 안 날부터
+// 30일 중 먼저 도래하는 기간)보다 보수적으로, 발송일 기준 30일로 운영합니다.
+const REFUND_REQUEST_WINDOW_DAYS = 30;
 import { PAYMENT_STRATEGIES, PaymentStrategy } from '../domain/payment-strategy.interface';
 import { InitiatePaymentDto } from '../dto/initiate-payment.dto';
 import { GuestInitiatePaymentDto } from '../dto/guest-initiate-payment.dto';
@@ -194,6 +208,94 @@ export class PaymentService {
     }
 
     return refunded;
+  }
+
+  async requestRefundForUser(
+    userId: string,
+    orderId: string,
+    reason: string,
+    reasonCategory: CancellationReasonCategory,
+  ): Promise<Payment> {
+    const order = await this.orderService.findByIdForUser(userId, orderId);
+    return this.requestRefund(order, reason, reasonCategory);
+  }
+
+  async requestRefundForGuest(dto: GuestRequestRefundDto): Promise<Payment> {
+    const order = await this.orderService.findByOrderNumberForGuest({
+      orderNumber: dto.orderNumber,
+      recipientPhone: dto.recipientPhone,
+    });
+    return this.requestRefund(order, dto.reason, dto.reasonCategory);
+  }
+
+  // 고객이 직접 접수하는 환불 요청입니다. 관리자가 사유/증빙을 확인한 뒤 기존
+  // refund()로 승인하거나 rejectRefundRequest()로 반려합니다(자동 환불되지 않음 —
+  // 무통장입금은 PG가 없어 계좌이체를 사람이 직접 해야 하고, 카드도 오남용 방지를
+  // 위해 관리자 확인을 거칩니다).
+  private async requestRefund(
+    order: Order,
+    reason: string,
+    reasonCategory: CancellationReasonCategory,
+  ): Promise<Payment> {
+    const payment = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
+    if (!payment) {
+      throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
+    }
+    if (payment.status !== PaymentStatus.CONFIRMED) {
+      throw new BadRequestException('결제가 확인된 주문만 환불을 요청할 수 있습니다.');
+    }
+    if (payment.refundRequestedAt) {
+      throw new BadRequestException('이미 접수되어 검토 중인 환불 요청이 있습니다.');
+    }
+
+    if (!REFUNDABLE_AFTER_SHIPMENT.includes(order.status)) {
+      throw new BadRequestException('발송 전 주문은 환불 요청 대신 주문취소를 이용해주세요.');
+    }
+    if (!REFUND_REQUEST_ALLOWED_REASONS.includes(reasonCategory)) {
+      throw new BadRequestException(
+        '발송 후에는 파손/불량 또는 오배송으로 받은 경우에만 환불을 요청할 수 있습니다.',
+      );
+    }
+    if (!order.shippedAt) {
+      throw new BadRequestException(
+        '발송 정보가 없어 환불 요청 가능 기간을 확인할 수 없습니다. 고객센터로 문의해주세요.',
+      );
+    }
+    const deadline = new Date(order.shippedAt);
+    deadline.setDate(deadline.getDate() + REFUND_REQUEST_WINDOW_DAYS);
+    if (Date.now() > deadline.getTime()) {
+      throw new BadRequestException(
+        `환불 요청 가능 기간(발송 후 ${REFUND_REQUEST_WINDOW_DAYS}일)이 지났습니다. 고객센터로 문의해주세요.`,
+      );
+    }
+
+    payment.refundRequestedAt = new Date();
+    payment.refundRequestReason = reason;
+    payment.refundRequestReasonCategory = reasonCategory;
+    return this.paymentRepository.save(payment);
+  }
+
+  // 관리자가 고객의 환불 요청을 반려합니다. 승인은 기존 refund()를 그대로 재사용합니다
+  // (반려와 승인의 절차가 다를 이유가 없고, refund()가 이미 감사로그·주문취소까지 처리함).
+  async rejectRefundRequest(
+    paymentId: string,
+    actorEmail: string,
+    adminNote?: string,
+  ): Promise<Payment> {
+    const payment = await this.findByIdOrFail(paymentId);
+    if (!payment.refundRequestedAt) {
+      throw new BadRequestException('대기 중인 환불 요청이 없습니다.');
+    }
+
+    payment.refundRequestedAt = null;
+    payment.refundRequestReason = null;
+    payment.refundRequestReasonCategory = null;
+    const saved = await this.paymentRepository.save(payment);
+
+    await this.auditLogService.record('payment.refund_request_reject', actorEmail, paymentId, {
+      adminNote: adminNote ?? null,
+    });
+    return saved;
   }
 
   private async findByIdOrFail(paymentId: string): Promise<Payment> {

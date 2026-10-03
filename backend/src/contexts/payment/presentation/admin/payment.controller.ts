@@ -5,6 +5,7 @@ import { RefundPaymentDto } from '../../dto/refund-payment.dto';
 import { AdminPaymentQueryDto } from '../../dto/admin-payment-query.dto';
 import { BulkConfirmPaymentsDto } from '../../dto/bulk-confirm-payments.dto';
 import { BulkConfirmPaymentsResponseDto } from '../../dto/bulk-confirm-payments-response.dto';
+import { RejectRefundRequestDto } from '../../dto/reject-refund-request.dto';
 import { JwtAuthGuard } from '../../../../core/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../../core/guards/roles.guard';
 import { Roles } from '../../../../core/decorators/roles.decorator';
@@ -46,6 +47,20 @@ export class PaymentAdminController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ): Promise<PaymentResponseDto> {
     const payment = await this.paymentService.confirm(id, currentUser.email);
+    return toPaymentResponseDto(payment);
+  }
+
+  @Patch(':id/reject-refund-request')
+  async rejectRefundRequest(
+    @Param('id') id: string,
+    @Body() dto: RejectRefundRequestDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<PaymentResponseDto> {
+    const payment = await this.paymentService.rejectRefundRequest(
+      id,
+      currentUser.email,
+      dto.adminNote,
+    );
     return toPaymentResponseDto(payment);
   }
 
