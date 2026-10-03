@@ -24,17 +24,16 @@ export const SERVER_API_BASE_URL = process.env.API_BASE_URL ?? API_BASE_URL;
 
 // 전자상거래법상 표시 의무가 있는 사업자 정보입니다. 실제 값은 환경변수로 채워주세요
 // (README "남은 것" 참고).
+// .env에 빈 값(NEXT_PUBLIC_COMPANY_NAME=)으로 남아 있어도 기본값이 쓰이도록 ??가 아니라 ||로 둡니다.
 export const BUSINESS_INFO = {
-  companyName: process.env.NEXT_PUBLIC_COMPANY_NAME ?? '(상호명)',
-  representativeName: process.env.NEXT_PUBLIC_REPRESENTATIVE_NAME ?? '(대표자명)',
-  businessRegistrationNumber: process.env.NEXT_PUBLIC_BUSINESS_REG_NO ?? '(사업자등록번호)',
+  companyName: process.env.NEXT_PUBLIC_COMPANY_NAME || '규마토',
+  representativeName: process.env.NEXT_PUBLIC_REPRESENTATIVE_NAME || '장규웅',
+  businessRegistrationNumber: process.env.NEXT_PUBLIC_BUSINESS_REG_NO || '(사업자등록번호)',
   mailOrderRegistrationNumber:
-    process.env.NEXT_PUBLIC_MAIL_ORDER_REG_NO ?? '(통신판매업신고번호)',
-  address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS ?? '(사업장 주소)',
-  phone: process.env.NEXT_PUBLIC_COMPANY_PHONE ?? '(전화번호)',
-  email: process.env.NEXT_PUBLIC_COMPANY_EMAIL ?? '(이메일)',
-  // 전자상거래법상 필수 고지사항인 "재화의 공급방법 및 공급시기"에 해당합니다.
-  deliveryLeadTime: process.env.NEXT_PUBLIC_DELIVERY_LEAD_TIME ?? '(발송 소요기간)',
+    process.env.NEXT_PUBLIC_MAIL_ORDER_REG_NO || '(통신판매업신고번호)',
+  address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS || '(사업장 주소)',
+  phone: process.env.NEXT_PUBLIC_COMPANY_PHONE || '(전화번호)',
+  email: process.env.NEXT_PUBLIC_COMPANY_EMAIL || '(이메일)',
 };
 
 // 전자상거래법 제24조(소비자피해보상보험계약 등의 체결): 선지급식 결제(무통장입금)를

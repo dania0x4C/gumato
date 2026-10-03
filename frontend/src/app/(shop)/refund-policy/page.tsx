@@ -6,10 +6,10 @@ export default function RefundPolicyPage(): JSX.Element {
       <h1 className="mb-6 text-xl font-bold">환불정책</h1>
       <div className="flex flex-col gap-6 text-sm leading-relaxed text-gray-700">
         <section>
-          <h2 className="mb-2 font-bold">0. 배송 방법 및 소요기간</h2>
+          <h2 className="mb-2 font-bold">0. 배송 방법</h2>
           <p>
-            택배를 통해 배송되며, {BUSINESS_INFO.deliveryLeadTime}됩니다. 신선식품 특성상 기상
-            여건이나 산지 사정에 따라 발송이 지연될 수 있으며, 지연 시 안내드립니다.
+            택배를 통해 배송됩니다. 신선식품 특성상 기상 여건이나 산지 사정에 따라 발송이 지연될 수
+            있으며, 지연 시 안내드립니다.
           </p>
         </section>
         <section className="rounded border border-gray-200 bg-gray-50 p-4">
