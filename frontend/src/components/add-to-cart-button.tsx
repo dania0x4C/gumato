@@ -187,7 +187,7 @@ export function AddToCartButton({ product }: { product: Product }): JSX.Element 
             onClick={() => setIsSheetOpen(false)}
             aria-label="닫기"
           />
-          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] w-full max-w-shop flex-col rounded-t-3xl bg-white shadow-sheet xl:mr-0">
+          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] w-full max-w-shop flex-col rounded-t-3xl bg-white shadow-sheet xl:mr-0 xl:w-1/2 xl:max-w-none">
             <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-gray-200" />
             <div className="flex items-center justify-between border-b border-gray-100 px-5 pb-3 pt-2">
               <p className="text-lg font-bold">상품 옵션 선택</p>
