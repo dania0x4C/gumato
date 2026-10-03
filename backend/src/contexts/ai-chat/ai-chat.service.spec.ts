@@ -7,6 +7,7 @@ import { ProductChatView } from './domain/product-chat-view.entity';
 import { ProductEmbedding } from './domain/product-embedding.entity';
 import { AiClient } from '../../core/ai/ai.interface';
 import { EmbeddingClient } from '../../core/ai/embeddings/embedding-client.interface';
+import { AiReadOnlyConnection } from './ai-read-only-connection';
 
 describe('AiChatService', () => {
   let chatLogRepository: jest.Mocked<Pick<Repository<ChatLog>, 'create' | 'save' | 'update'>>;
@@ -24,6 +25,7 @@ describe('AiChatService', () => {
   let embeddingClient: jest.Mocked<EmbeddingClient>;
   let redis: { incr: jest.Mock; expire: jest.Mock };
   let configService: jest.Mocked<Pick<ConfigService, 'get'>>;
+  let aiReadOnlyConnection: { ensureConnected: jest.Mock };
   let service: AiChatService;
 
   beforeEach(() => {
@@ -62,6 +64,7 @@ describe('AiChatService', () => {
       expire: jest.fn().mockResolvedValue(undefined),
     };
     configService = { get: jest.fn().mockReturnValue(300) };
+    aiReadOnlyConnection = { ensureConnected: jest.fn().mockResolvedValue(undefined) };
 
     service = new AiChatService(
       chatLogRepository as unknown as Repository<ChatLog>,
@@ -71,10 +74,23 @@ describe('AiChatService', () => {
       embeddingClient,
       redis as never,
       configService as unknown as ConfigService,
+      aiReadOnlyConnection as unknown as AiReadOnlyConnection,
     );
   });
 
   describe('ask', () => {
+    it('읽기전용 DB에 연결할 수 없으면 일일 한도를 소모하거나 AI를 호출하지 않고 503으로 거절한다', async () => {
+      aiReadOnlyConnection.ensureConnected.mockRejectedValue(
+        new ServiceUnavailableException('AI 상담을 준비 중입니다.'),
+      );
+
+      await expect(service.ask('사과 얼마예요?')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(redis.incr).not.toHaveBeenCalled();
+      expect(aiClient.complete).not.toHaveBeenCalled();
+    });
+
     it('관련 상품을 검색해서 프롬프트에 포함하고 AI 응답을 반환한다', async () => {
       queryBuilderMock.getMany.mockResolvedValue([
         {

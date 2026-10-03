@@ -23,6 +23,7 @@ import { ProductChatView } from './domain/product-chat-view.entity';
 import { ProductEmbedding } from './domain/product-embedding.entity';
 import { ChatResponseDto } from './dto/chat-response.dto';
 import { AI_CHAT_REDIS } from './ai-chat.constants';
+import { AiReadOnlyConnection } from './ai-read-only-connection';
 
 interface ScoredProduct {
   product: ProductChatView;
@@ -71,9 +72,12 @@ export class AiChatService {
     @Inject(AI_CHAT_REDIS)
     private readonly redis: Redis,
     private readonly configService: ConfigService,
+    private readonly aiReadOnlyConnection: AiReadOnlyConnection,
   ) {}
 
   async ask(message: string, history: AiMessage[] = []): Promise<ChatResponseDto> {
+    // 읽기전용 DB에 연결할 수 없으면 일일 한도를 소모하기 전에 바로 503으로 거절합니다.
+    await this.aiReadOnlyConnection.ensureConnected();
     await this.enforceDailyLimit();
     const { systemPrompt, messages } = await this.buildPromptContext(message, history);
 
@@ -105,6 +109,8 @@ export class AiChatService {
     message: string,
     history: AiMessage[] = [],
   ): AsyncGenerator<string, ChatResponseDto, void> {
+    // 읽기전용 DB에 연결할 수 없으면 일일 한도를 소모하기 전에 바로 503으로 거절합니다.
+    await this.aiReadOnlyConnection.ensureConnected();
     await this.enforceDailyLimit();
     const { systemPrompt, messages } = await this.buildPromptContext(message, history);
 

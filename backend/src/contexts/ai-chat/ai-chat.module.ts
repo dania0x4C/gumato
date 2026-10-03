@@ -11,6 +11,7 @@ import { ProductEmbeddingIndexService } from './product-embedding-index.service'
 import { AiModule } from '../../core/ai/ai.module';
 import { EmbeddingModule } from '../../core/ai/embeddings/embedding.module';
 import { AI_CHAT_REDIS } from './ai-chat.constants';
+import { AiReadOnlyConnection } from './ai-read-only-connection';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { AI_CHAT_REDIS } from './ai-chat.constants';
   providers: [
     AiChatService,
     ProductEmbeddingIndexService,
+    AiReadOnlyConnection,
     {
       provide: AI_CHAT_REDIS,
       inject: [ConfigService],

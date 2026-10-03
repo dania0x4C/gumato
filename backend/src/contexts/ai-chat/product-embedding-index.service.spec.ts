@@ -3,6 +3,7 @@ import { ProductEmbeddingIndexService } from './product-embedding-index.service'
 import { ProductChatView } from './domain/product-chat-view.entity';
 import { ProductEmbedding } from './domain/product-embedding.entity';
 import { EmbeddingClient } from '../../core/ai/embeddings/embedding-client.interface';
+import { AiReadOnlyConnection } from './ai-read-only-connection';
 
 describe('ProductEmbeddingIndexService', () => {
   let productChatViewRepository: jest.Mocked<Pick<Repository<ProductChatView>, 'find'>>;
@@ -35,6 +36,9 @@ describe('ProductEmbeddingIndexService', () => {
       productChatViewRepository as unknown as Repository<ProductChatView>,
       productEmbeddingRepository as unknown as Repository<ProductEmbedding>,
       embeddingClient,
+      {
+        ensureConnected: jest.fn().mockResolvedValue(undefined),
+      } as unknown as AiReadOnlyConnection,
     );
   });
 

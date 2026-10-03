@@ -7,6 +7,7 @@ import {
 } from '../../core/ai/embeddings/embedding-client.interface';
 import { ProductChatView } from './domain/product-chat-view.entity';
 import { ProductEmbedding } from './domain/product-embedding.entity';
+import { AiReadOnlyConnection } from './ai-read-only-connection';
 
 // product_chat_view의 상품 텍스트로 임베딩을 계산해 chat_product_embeddings에 저장합니다.
 // 상품이 자주 바뀌지 않는 소규모 카탈로그라 실시간 반영 대신, 상품 변경 후 수동으로
@@ -23,9 +24,11 @@ export class ProductEmbeddingIndexService {
     private readonly productEmbeddingRepository: Repository<ProductEmbedding>,
     @Inject(EMBEDDING_CLIENT)
     private readonly embeddingClient: EmbeddingClient,
+    private readonly aiReadOnlyConnection: AiReadOnlyConnection,
   ) {}
 
   async reindexAll(): Promise<{ total: number }> {
+    await this.aiReadOnlyConnection.ensureConnected();
     const products = await this.productChatViewRepository.find();
 
     for (const product of products) {

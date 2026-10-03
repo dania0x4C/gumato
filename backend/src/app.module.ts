@@ -105,6 +105,10 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
+        // 바깥의 name과 별개로 여기에도 지정해야 합니다. @nestjs/typeorm은 종료 시점에 이
+        // 팩토리가 반환한 옵션의 name으로 커넥션을 찾는데, 없으면 기본 커넥션 토큰으로 찾다가
+        // "Nest could not find DataSource element" 오류로 app.close()가 실패합니다.
+        name: 'aiReadOnly',
         type: 'mysql',
         host: configService.get<string>('aiDatabase.host'),
         port: configService.get<number>('aiDatabase.port'),
@@ -113,6 +117,9 @@ import { RedisResilientThrottlerGuard } from './core/guards/redis-resilient-thro
         database: configService.get<string>('aiDatabase.name'),
         entities: [ProductChatView],
         synchronize: false,
+        // 기동 시 연결하지 않습니다 — 이 계정이 없는 DB에서 앱 전체가 기동에 실패하지 않도록
+        // 챗봇 첫 요청 때 AiReadOnlyConnection이 연결합니다(실패하면 챗봇만 503).
+        manualInitialization: true,
       }),
     }),
     UserModule,
