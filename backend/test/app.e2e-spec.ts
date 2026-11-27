@@ -7,9 +7,11 @@ import { AppModule } from '../src/app.module';
 import { HttpExceptionFilter } from '../src/core/filters/http-exception.filter';
 import { Product } from '../src/contexts/product/domain/product.entity';
 
-// 실제 PG(카드/토스/카카오페이), SMS/카카오톡 알림, S3는 실제 자격증명이 없는 로컬/CI
+// 실제 PG(나이스페이), SMS/카카오톡 알림, S3는 실제 자격증명이 없는 로컬/CI
 // 환경에서는 동작할 수 없으므로, 이 테스트는 그 부분에 의존하지 않는 흐름만 검증합니다.
-// - 결제는 무통장입금(BankTransferStrategy)만 사용합니다. 실제 PG 연동 없이도 완결됩니다.
+// - 온라인 결제(가상계좌/카드)는 결제 키가 없으면 503으로 막히는 것을 검증합니다.
+// - 결제 생성 자체는 수동 무통장입금(BANK_TRANSFER_ENABLED=true)으로 검증합니다. 신규 주문에는
+//   기본적으로 꺼져 있지만, 실제 PG 연동 없이 결제 흐름을 끝까지 확인할 수 있는 유일한 수단입니다.
 // - 알림은 콘솔 로그 스텁이라 호출은 되지만 외부 전송에 의존하지 않습니다.
 // - S3 업로드는 자격증명 미설정 시 503을 반환하는 것 자체가 정상 동작이므로, 그 응답을 검증합니다.
 describe('Gumato API (e2e)', () => {
@@ -22,6 +24,11 @@ describe('Gumato API (e2e)', () => {
   const testPassword = 'password123';
 
   beforeAll(async () => {
+    // 설정은 모듈을 만들 때 읽으므로 그 전에 지정합니다. 결제 키는 CI 환경에 없지만, 로컬
+    // backend/.env에 샌드박스 키가 있어도 이 테스트가 실제 결제사를 부르지 않게 비웁니다.
+    process.env.BANK_TRANSFER_ENABLED = 'true';
+    process.env.NICEPAY_CLIENT_ID = '';
+    process.env.NICEPAY_SECRET_KEY = '';
     const moduleRef: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -205,10 +212,21 @@ describe('Gumato API (e2e)', () => {
       orderNumber = response.body.orderNumber;
     });
 
+    it('결제 키가 없으면 온라인 결제(기본값 가상계좌)는 503으로 막고 주문은 그대로 둔다', async () => {
+      const response = await request(app.getHttpServer()).post('/api/payments/guest').send({
+        orderNumber,
+        recipientPhone,
+      });
+
+      expect(response.status).toBe(503);
+      expect(response.body.message).toBe('온라인 결제가 아직 설정되지 않았습니다.');
+    });
+
     it('무통장입금 결제를 시작하면 PENDING 상태의 결제가 생성된다', async () => {
       const response = await request(app.getHttpServer()).post('/api/payments/guest').send({
         orderNumber,
         recipientPhone,
+        method: 'BANK_TRANSFER',
         depositorName: '홍길동',
       });
 
