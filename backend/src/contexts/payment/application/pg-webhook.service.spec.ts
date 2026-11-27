@@ -1,4 +1,3 @@
-import { UnauthorizedException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { PgWebhookService } from './pg-webhook.service';
 import { PaymentReconcileService } from './payment-reconcile.service';
@@ -54,13 +53,10 @@ describe('PgWebhookService', () => {
   it('서명된 결제완료 알림인데 주문을 못 찾으면 관리자에게 알린다(돈은 들어왔는데 미반영)', async () => {
     paymentRepository.findOne.mockResolvedValue(null);
 
-    await service.handle({
-      tid: 'tid-1',
-      orderId: 'unknown',
-      status: 'paid',
-      amount: 18000,
-      signature: 'sig',
-    });
+    await service.handle(
+      { tid: 'tid-1', orderId: 'unknown', status: 'paid', amount: 18000, signature: 'sig' },
+      true,
+    );
 
     expect(alertService.notifyAdmins).toHaveBeenCalledWith(
       '주문을 찾을 수 없는 결제',
@@ -75,13 +71,30 @@ describe('PgWebhookService', () => {
     expect(paymentRepository.findOne).not.toHaveBeenCalled();
   });
 
-  it('서명이 틀리면 거절하고, 서명이 없으면(조회로만 반영하므로) 통과시킨다', () => {
+  it('서명이 틀려도 거절하지 않고(등록용 샘플·형식 차이 대비) 거래 조회로만 반영한다', async () => {
     pgClient.verifyTransactionSignature.mockReturnValue(false);
-    expect(() =>
-      service.verifySignature({ tid: 'tid-1', amount: 10000, ediDate: 'd', signature: 'bad' }),
-    ).toThrow(UnauthorizedException);
 
-    expect(() => service.verifySignature({ tid: 'tid-1' })).not.toThrow();
+    expect(
+      service.hasValidSignature({ tid: 'tid-1', amount: 1, ediDate: 'd', signature: 'bad' }),
+    ).toBe(false);
+    expect(service.hasValidSignature({ tid: 'tid-1' })).toBe(false);
+    await service.handleWithinBudget({ tid: 'tid-1', orderId: 'order-1', signature: 'bad' });
+    expect(pgClient.getPayment).toHaveBeenCalledWith('tid-1');
+  });
+
+  it('서명이 틀린 "주문 없는 결제완료"는 관리자에게 알리지 않는다(위조로 알림 폭탄 방지)', async () => {
+    paymentRepository.findOne.mockResolvedValue(null);
+    pgClient.verifyTransactionSignature.mockReturnValue(false);
+
+    await service.handleWithinBudget({
+      tid: 'tid-1',
+      orderId: 'unknown',
+      status: 'paid',
+      amount: 18000,
+      signature: 'forged',
+    });
+
+    expect(alertService.notifyAdmins).not.toHaveBeenCalled();
   });
 
   it('처리가 응답 시간을 넘기면 먼저 응답하고 처리는 이어간다', async () => {
