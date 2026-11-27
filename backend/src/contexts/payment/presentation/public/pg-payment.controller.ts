@@ -15,7 +15,7 @@ import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { PaymentService } from '../../application/payment.service';
 import { PgWebhookBody, PgWebhookService } from '../../application/pg-webhook.service';
 import { NicepayAuthResult } from '../../infrastructure/nicepay/nicepay.types';
-import { PaymentResponseDto, toPaymentResponseDto } from '../../dto/payment-response.dto';
+import { PaymentResultDto, toPaymentResultDto } from '../../dto/payment-response.dto';
 
 // 나이스페이 결제창 결과와 웹훅을 받는 엔드포인트입니다. 회원/비회원 주문 모두에서 쓰이므로
 // JWT 인증을 요구하지 않는 대신, 서명·금액을 서버 값과 대조하고 시크릿 키로 승인·조회합니다.
@@ -53,10 +53,8 @@ export class PgPaymentController {
   // 결제 결과 페이지가 승인 결과(가상계좌 정보 등)를 보여줄 때 씁니다.
   @Get('nicepay/result/:orderId')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  async result(
-    @Param('orderId', new ParseUUIDPipe()) orderId: string,
-  ): Promise<PaymentResponseDto> {
-    return toPaymentResponseDto(await this.paymentService.findResultByProviderOrderId(orderId));
+  async result(@Param('orderId', new ParseUUIDPipe()) orderId: string): Promise<PaymentResultDto> {
+    return toPaymentResultDto(await this.paymentService.findResultByProviderOrderId(orderId));
   }
 
   // 나이스페이 가맹점 관리자 > 웹훅에 이 URL(https://도메인/api/payments/nicepay/webhook)을

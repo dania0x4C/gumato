@@ -275,6 +275,15 @@ export class OrderCancellationService {
       manualRefundAccount: context.manualRefundAccount,
     });
 
+    if (refund.status === 'PENDING') {
+      // 결제사 응답을 못 받아 환불 여부를 아직 모릅니다. 여기서 주문을 취소하면 환불이 결국
+      // 실패했을 때 "주문은 취소·재고는 복구됐는데 돈은 받은" 상태가 됩니다. 그래서 주문은
+      // 그대로 두고 결제 보류를 걸어 발송만 막습니다. 크론이 환불 완료를 확인하면
+      // repairRefundedOrders가 주문을 취소하고, 실패로 결론 나면 관리자에게 알립니다.
+      await this.orderService.holdPayment(order.id, '환불 결과 확인 중(취소 요청됨)');
+      return { order: await this.orderService.findByIdOrFail(order.id), refundStatus: 'PENDING' };
+    }
+
     try {
       const canceled = await this.orderService.cancelOrder(order.id, {
         reason: context.reason,

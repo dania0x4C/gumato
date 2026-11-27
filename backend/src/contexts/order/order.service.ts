@@ -552,6 +552,15 @@ export class OrderService {
   }
 
   // 발송 이후 전액 환불된 주문을 REFUNDED로 표시합니다(재고는 복구하지 않음).
+  // 결제·환불 상태가 확정되지 않은 주문의 발송을 막습니다(이미 보류 중이면 그대로 둡니다).
+  // 보류 중에는 상품 준비·발송·배송완료로 바꿀 수 없습니다(transitionStatus).
+  async holdPayment(orderId: string, reason: string): Promise<void> {
+    await this.orderRepository.update(
+      { id: orderId, paymentHoldAt: IsNull() },
+      { paymentHoldAt: new Date(), paymentHoldReason: reason.slice(0, 255) },
+    );
+  }
+
   async markRefunded(orderId: string, changedByEmail: string, reason: string): Promise<Order> {
     const order = await this.findByIdOrFail(orderId);
     return this.transitionStatus(order, OrderStatus.REFUNDED, changedByEmail, reason);

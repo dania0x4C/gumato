@@ -11,6 +11,8 @@ import { readGuestOrderNumber } from '@/lib/guest-order-session';
 import { VirtualAccountInfo } from '@/components/virtual-account-info';
 
 type ResultState = 'loading' | 'success' | 'error';
+// 결과 조회는 로그인 없이 되므로 서버가 화면에 필요한 값만 내려줍니다.
+type PaymentResult = Pick<Payment, 'method' | 'status' | 'amount' | 'virtualAccount'>;
 
 // 나이스페이 결제창 → 백엔드(승인) → 이 페이지 순서로 옵니다. 백엔드가 승인 결과를 쿼리로
 // 넘겨주며(실패면 error), 성공이면 결제사 주문 ID(orderId)로 결과(가상계좌 정보 등)를 조회합니다.
@@ -20,7 +22,7 @@ function PaymentResult(): JSX.Element {
   const orderListHref = user ? '/order-history' : '/guest-order-lookup';
   const [state, setState] = useState<ResultState>('loading');
   const [error, setError] = useState<string | null>(null);
-  const [payment, setPayment] = useState<Payment | null>(null);
+  const [payment, setPayment] = useState<PaymentResult | null>(null);
   const [guestOrderNumber, setGuestOrderNumber] = useState<string | null>(null);
   const requested = useRef(false);
 
@@ -40,7 +42,7 @@ function PaymentResult(): JSX.Element {
     }
 
     apiClient
-      .get<Payment>(`/api/payments/nicepay/result/${encodeURIComponent(orderId)}`)
+      .get<PaymentResult>(`/api/payments/nicepay/result/${encodeURIComponent(orderId)}`)
       .then(({ data }) => {
         setPayment(data);
         setState('success');

@@ -41,7 +41,10 @@ describe('OrderCancellationService', () => {
   let payment: Payment | null;
   let paymentRepository: { findOne: jest.Mock };
   let orderService: jest.Mocked<
-    Pick<OrderService, 'findByIdForUser' | 'findByIdOrFail' | 'cancelOrder' | 'markRefunded'>
+    Pick<
+      OrderService,
+      'findByIdForUser' | 'findByIdOrFail' | 'cancelOrder' | 'markRefunded' | 'holdPayment'
+    >
   >;
   let refundService: jest.Mocked<Pick<PaymentRefundService, 'refund' | 'voidPendingPayment'>>;
   let reconcileService: jest.Mocked<Pick<PaymentReconcileService, 'syncFromPg'>>;
@@ -61,6 +64,7 @@ describe('OrderCancellationService', () => {
         .fn()
         .mockImplementation(() => Promise.resolve({ ...order, status: OrderStatus.CANCELED })),
       markRefunded: jest.fn().mockResolvedValue(undefined),
+      holdPayment: jest.fn().mockResolvedValue(undefined),
     };
     refundService = {
       refund: jest.fn().mockImplementation(() =>
@@ -114,6 +118,22 @@ describe('OrderCancellationService', () => {
       service.cancelForCustomer('user-1', 'order-1', { reason: '변심' }),
     ).rejects.toThrow('환불에 실패했습니다');
     expect(orderService.cancelOrder).not.toHaveBeenCalled();
+  });
+
+  it('환불 결과를 모르면(결제사 응답 없음) 주문을 취소하지 않고 결제 보류로 발송만 막는다', async () => {
+    refundService.refund.mockResolvedValue({
+      payment: payment as Payment,
+      status: 'PENDING',
+    });
+
+    const result = await service.cancelForCustomer('user-1', 'order-1', { reason: '변심' });
+
+    expect(result.refundStatus).toBe('PENDING');
+    expect(orderService.cancelOrder).not.toHaveBeenCalled();
+    expect(orderService.holdPayment).toHaveBeenCalledWith(
+      'order-1',
+      expect.stringContaining('환불 결과 확인 중'),
+    );
   });
 
   it('입금 완료된 가상계좌 주문은 환불계좌 없이 취소할 수 없다', async () => {

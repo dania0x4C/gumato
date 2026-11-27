@@ -92,6 +92,25 @@ export const describeRefundAccount = (
   holderName: string,
 ): string => `${bankName(bankCode)} ${maskAccountNumber(accountNumber)} (${holderName})`;
 
+// 결제 결과 페이지(로그인 없이 결제사 주문 ID만으로 조회)에 내려주는 값입니다. 주소가 브라우저
+// 기록 등으로 남을 수 있어 화면에 필요한 값만 담고, 이름·내부 ID·환불 정보는 빼둡니다.
+export interface PaymentResultDto {
+  method: PaymentMethod;
+  status: PaymentStatus;
+  amount: number;
+  virtualAccount: PaymentResponseDto['virtualAccount'];
+}
+
+export const toPaymentResultDto = (payment: Payment): PaymentResultDto => {
+  const full = toPaymentResponseDto(payment);
+  return {
+    method: full.method,
+    status: full.status,
+    amount: full.amount,
+    virtualAccount: full.virtualAccount,
+  };
+};
+
 export const toPaymentResponseDto = (
   payment: Payment,
   extras: {
