@@ -205,10 +205,10 @@ export class OrderCancellationService {
 
     let payment = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
 
-    // 결제 대기 중이라도 토스 쪽에서는 이미 승인/입금됐을 수 있습니다(웹훅 도착 전).
+    // 결제 대기 중이라도 결제사 쪽에서는 이미 승인/입금됐을 수 있습니다(웹훅 도착 전).
     // 최신 상태를 먼저 반영해야 "돈은 들어왔는데 환불 없이 취소"되는 일을 막습니다.
     if (payment && payment.status === PaymentStatus.PENDING && payment.providerPaymentKey) {
-      payment = (await this.reconcileService.syncFromToss(payment)).payment;
+      payment = (await this.reconcileService.syncFromPg(payment)).payment;
     }
 
     if (payment && CAPTURED_PAYMENT_STATUSES.includes(payment.status)) {

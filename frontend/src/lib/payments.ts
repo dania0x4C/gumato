@@ -1,5 +1,5 @@
 import type { BankAccount } from '@/lib/bank-account';
-import type { TossCheckout } from '@/lib/toss-payments';
+import type { PgCheckout } from '@/lib/nicepay';
 
 export type PaymentMethod = 'CARD' | 'VIRTUAL_ACCOUNT' | 'BANK_TRANSFER';
 export type PaymentStatus =
@@ -51,7 +51,7 @@ export interface Payment {
   providerRefundStatus: string | null;
   createdAt: string;
   bankAccount?: BankAccount;
-  checkout?: TossCheckout;
+  checkout?: PgCheckout;
   cancellations?: PaymentCancellation[];
 }
 

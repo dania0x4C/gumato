@@ -5,17 +5,15 @@ import { PaymentService } from './payment.service';
 import { PaymentReconcileService } from './payment-reconcile.service';
 import { PaymentStateService } from './payment-state.service';
 import { PaymentRefundService } from './payment-refund.service';
+import { PaymentAlertService } from './payment-alert.service';
 import { Payment } from '../domain/payment.entity';
 import { PaymentMethod } from '../domain/payment-method.enum';
 import { PaymentStatus } from '../domain/payment-status.enum';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
 import { AuditLogService } from '../../audit-log/audit-log.service';
-import {
-  TossApiError,
-  TossPaymentsClient,
-  TossUnknownResultError,
-} from '../infrastructure/toss/toss-payments.client';
+import { NicepayClient } from '../infrastructure/nicepay/nicepay.client';
+import { PgApiError, PgUnknownResultError } from '../infrastructure/pg/pg-payment.types';
 import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
 describe('PaymentService', () => {
@@ -45,7 +43,7 @@ describe('PaymentService', () => {
       status: PaymentStatus.PENDING,
       amount: 10000,
       refundedAmount: 0,
-      providerOrderId: 'toss-order-1',
+      providerOrderId: 'pg-order-1',
       providerPaymentKey: null,
       providerStatus: null,
       refundRequestedAt: null,
@@ -62,11 +60,21 @@ describe('PaymentService', () => {
   let orderService: jest.Mocked<
     Pick<OrderService, 'findByIdForUser' | 'findByOrderNumberForGuest' | 'setPaymentDueAt'>
   >;
-  let tossClient: jest.Mocked<Pick<TossPaymentsClient, 'isConfigured' | 'confirm' | 'getPayment'>>;
-  let reconcileService: jest.Mocked<
-    Pick<PaymentReconcileService, 'syncFromToss' | 'applyAndHandle'>
+  let pgClient: jest.Mocked<
+    Pick<
+      NicepayClient,
+      | 'isConfigured'
+      | 'isSandbox'
+      | 'clientId'
+      | 'verifyAuthSignature'
+      | 'approve'
+      | 'getPayment'
+      | 'cancel'
+    >
   >;
+  let reconcileService: jest.Mocked<Pick<PaymentReconcileService, 'syncFromPg' | 'applyAndHandle'>>;
   let refundService: jest.Mocked<Pick<PaymentRefundService, 'refund'>>;
+  let alertService: { notifyAdmins: jest.Mock };
   let service: PaymentService;
 
   beforeEach(() => {
@@ -87,13 +95,18 @@ describe('PaymentService', () => {
       findByOrderNumberForGuest: jest.fn().mockResolvedValue(buildOrder()),
       setPaymentDueAt: jest.fn().mockResolvedValue(undefined),
     };
-    tossClient = {
+    pgClient = {
       isConfigured: jest.fn().mockReturnValue(true),
-      confirm: jest.fn(),
+      isSandbox: jest.fn().mockReturnValue(true),
+      clientId: jest.fn().mockReturnValue('S2_client'),
+      verifyAuthSignature: jest.fn().mockReturnValue(true),
+      approve: jest.fn(),
       getPayment: jest.fn(),
+      cancel: jest.fn(),
     };
+    alertService = { notifyAdmins: jest.fn() };
     reconcileService = {
-      syncFromToss: jest
+      syncFromPg: jest
         .fn()
         .mockImplementation((p) => Promise.resolve({ payment: p, outcome: 'NOOP' })),
       applyAndHandle: jest.fn(),
@@ -112,10 +125,11 @@ describe('PaymentService', () => {
       {
         get: jest.fn().mockImplementation((key: string) => config[key]),
       } as unknown as ConfigService,
-      tossClient as unknown as TossPaymentsClient,
+      pgClient as unknown as NicepayClient,
       {} as PaymentStateService,
       reconcileService as unknown as PaymentReconcileService,
       refundService as unknown as PaymentRefundService,
+      alertService as unknown as PaymentAlertService,
     );
   });
 
@@ -133,17 +147,20 @@ describe('PaymentService', () => {
         expect.objectContaining({
           orderId: payment.providerOrderId,
           amount: 10000,
-          orderName: '사과 외 1건',
-          customerMobilePhone: '01012345678',
-          customerEmail: 'customer@example.com',
-          virtualAccountValidHours: 24,
+          goodsName: '사과 외 1건',
+          buyerTel: '01012345678',
+          buyerEmail: 'customer@example.com',
+          vbankValidHours: 24,
+          clientId: 'S2_client',
+          returnPath: '/api/payments/nicepay/return',
+          testMode: true,
         }),
       );
       // 카드 결제창을 연 동안만 재고를 붙잡습니다.
       expect(orderService.setPaymentDueAt).toHaveBeenCalledWith('order-1', expect.any(Date));
     });
 
-    it('다시 결제(재시도/결제수단 변경)하면 기존 행을 재사용하되 토스 주문 ID는 새로 발급한다', async () => {
+    it('다시 결제(재시도/결제수단 변경)하면 기존 행을 재사용하되 결제사 주문 ID는 새로 발급한다', async () => {
       paymentRepository.findOne.mockResolvedValue(buildPayment({ providerOrderId: 'old-attempt' }));
 
       const { payment } = await service.initiate(
@@ -158,9 +175,9 @@ describe('PaymentService', () => {
       expect(payment.providerOrderId).not.toBe('old-attempt');
     });
 
-    it('이전 시도가 토스에서 이미 승인돼 있으면 새 결제를 시작하지 않는다', async () => {
+    it('이전 시도가 결제사에서 이미 승인돼 있으면 새 결제를 시작하지 않는다', async () => {
       paymentRepository.findOne.mockResolvedValue(buildPayment({ providerPaymentKey: 'pk-1' }));
-      reconcileService.syncFromToss.mockResolvedValue({
+      reconcileService.syncFromPg.mockResolvedValue({
         payment: buildPayment({ status: PaymentStatus.CONFIRMED }),
         outcome: 'PAID',
       });
@@ -191,8 +208,8 @@ describe('PaymentService', () => {
       ).rejects.toThrow('무통장입금은 더 이상 지원하지 않습니다');
     });
 
-    it('토스 키가 없으면 온라인 결제를 시작하지 않는다', async () => {
-      tossClient.isConfigured.mockReturnValue(false);
+    it('결제사 키가 없으면 온라인 결제를 시작하지 않는다', async () => {
+      pgClient.isConfigured.mockReturnValue(false);
 
       await expect(
         service.initiate('user-1', 'order-1', PaymentMethod.CARD, undefined),
@@ -208,14 +225,28 @@ describe('PaymentService', () => {
     });
   });
 
-  describe('confirmTossPayment', () => {
-    const tossDone = {
-      paymentKey: 'pk-1',
-      orderId: 'toss-order-1',
+  describe('approveFromReturn(나이스페이 결제창 결과)', () => {
+    const pgDone = {
+      transactionId: 'tid-1',
+      orderId: 'pg-order-1',
       status: 'DONE',
       totalAmount: 10000,
       balanceAmount: 10000,
+      approvedAt: null,
+      virtualAccount: null,
+      cancels: [],
     };
+    const auth = (overrides: Record<string, string> = {}) => ({
+      authResultCode: '0000',
+      authResultMsg: '인증 성공',
+      tid: 'tid-1',
+      clientId: 'S2_client',
+      orderId: 'pg-order-1',
+      amount: '10000',
+      authToken: 'token',
+      signature: 'sig',
+      ...overrides,
+    });
 
     beforeEach(() => {
       paymentRepository.findOne.mockResolvedValue(buildPayment());
@@ -225,11 +256,39 @@ describe('PaymentService', () => {
       });
     });
 
-    it('금액이 주문 금액과 다르면(주소창 조작) 토스를 호출하지 않는다', async () => {
-      await expect(service.confirmTossPayment('toss-order-1', 'pk-1', 100)).rejects.toThrow(
-        '결제 금액이 일치하지 않습니다.',
+    it('고객이 결제창을 닫거나 인증에 실패하면 승인하지 않고 그 메시지를 돌려준다', async () => {
+      const result = await service.approveFromReturn(
+        auth({ authResultCode: 'U999', authResultMsg: '사용자 취소' }),
       );
-      expect(tossClient.confirm).not.toHaveBeenCalled();
+
+      expect(result).toEqual({ orderId: 'pg-order-1', ok: false, message: '사용자 취소' });
+      expect(pgClient.approve).not.toHaveBeenCalled();
+    });
+
+    it('서명이 틀리면(위변조) 승인하지 않는다', async () => {
+      pgClient.verifyAuthSignature.mockReturnValue(false);
+
+      const result = await service.approveFromReturn(auth());
+
+      expect(result.ok).toBe(false);
+      expect(result.message).toBe('결제 정보 검증에 실패했습니다.');
+      expect(pgClient.approve).not.toHaveBeenCalled();
+    });
+
+    it('다른 가맹점 키로 인증된 결과는 승인하지 않는다', async () => {
+      const result = await service.approveFromReturn(auth({ clientId: 'S2_other' }));
+
+      expect(result.ok).toBe(false);
+      expect(pgClient.approve).not.toHaveBeenCalled();
+    });
+
+    it('금액이 주문 금액과 다르면 승인하지 않는다', async () => {
+      const result = await service.approveFromReturn(auth({ amount: '100' }));
+
+      expect(result).toEqual(
+        expect.objectContaining({ ok: false, message: '결제 금액이 일치하지 않습니다.' }),
+      );
+      expect(pgClient.approve).not.toHaveBeenCalled();
     });
 
     it('결제창에 있는 사이 주문이 취소됐으면 승인하지 않는다(돈이 빠져나가기 전에 멈춤)', async () => {
@@ -237,82 +296,115 @@ describe('PaymentService', () => {
         buildPayment({ order: buildOrder(OrderStatus.CANCELED) }),
       );
 
-      await expect(service.confirmTossPayment('toss-order-1', 'pk-1', 10000)).rejects.toThrow(
-        '주문이 취소되어',
-      );
-      expect(tossClient.confirm).not.toHaveBeenCalled();
+      const result = await service.approveFromReturn(auth());
+
+      expect(result.message).toContain('주문이 취소되어');
+      expect(pgClient.approve).not.toHaveBeenCalled();
     });
 
-    it('승인 전에 paymentKey를 저장하고, 멱등키를 붙여 승인한 뒤 결과를 상태 동기화에 넘긴다', async () => {
-      tossClient.confirm.mockResolvedValue(tossDone as never);
+    it('승인 전에 거래 번호를 저장하고, 승인한 뒤 결과를 상태 동기화에 넘긴다', async () => {
+      pgClient.approve.mockResolvedValue(pgDone as never);
 
-      await service.confirmTossPayment('toss-order-1', 'pk-1', 10000);
+      const result = await service.approveFromReturn(auth());
 
+      expect(result).toEqual({ orderId: 'pg-order-1', ok: true });
       expect(paymentRepository.update).toHaveBeenCalledWith('payment-1', {
-        providerPaymentKey: 'pk-1',
+        providerPaymentKey: 'tid-1',
       });
-      expect(tossClient.confirm).toHaveBeenCalledWith(
-        'pk-1',
-        'toss-order-1',
-        10000,
-        'confirm-toss-order-1',
-      );
-      expect(reconcileService.applyAndHandle).toHaveBeenCalledWith('payment-1', tossDone);
+      expect(pgClient.approve).toHaveBeenCalledWith('tid-1', 10000);
+      expect(reconcileService.applyAndHandle).toHaveBeenCalledWith('payment-1', pgDone);
     });
 
-    it('이미 반영된 승인을 다시 요청하면(새로고침) 토스를 다시 부르지 않고 그대로 돌려준다', async () => {
+    it('이미 반영된 승인을 다시 받으면(중복 POST) 결제사를 다시 부르지 않는다', async () => {
       paymentRepository.findOne.mockResolvedValue(
-        buildPayment({ status: PaymentStatus.CONFIRMED, providerPaymentKey: 'pk-1' }),
+        buildPayment({ status: PaymentStatus.CONFIRMED, providerPaymentKey: 'tid-1' }),
       );
 
-      const result = await service.confirmTossPayment('toss-order-1', 'pk-1', 10000);
+      const result = await service.approveFromReturn(auth());
 
-      expect(result.status).toBe(PaymentStatus.CONFIRMED);
-      expect(tossClient.confirm).not.toHaveBeenCalled();
+      expect(result.ok).toBe(true);
+      expect(pgClient.approve).not.toHaveBeenCalled();
     });
 
-    it('승인 응답이 없으면 실패로 단정하지 않고 결제 조회로 확인한다', async () => {
-      tossClient.confirm.mockRejectedValue(new TossUnknownResultError('timeout'));
-      tossClient.getPayment.mockResolvedValue(tossDone as never);
+    it('승인 응답이 없으면 실패로 단정하지 않고 거래 조회로 확인한다', async () => {
+      pgClient.approve.mockRejectedValue(new PgUnknownResultError('timeout'));
+      pgClient.getPayment.mockResolvedValue(pgDone as never);
 
-      await service.confirmTossPayment('toss-order-1', 'pk-1', 10000);
+      const result = await service.approveFromReturn(auth());
 
-      expect(tossClient.getPayment).toHaveBeenCalledWith('pk-1');
-      expect(reconcileService.applyAndHandle).toHaveBeenCalled();
+      expect(pgClient.getPayment).toHaveBeenCalledWith('tid-1');
+      expect(result.ok).toBe(true);
     });
 
-    it('이미 처리된 결제(ALREADY_PROCESSED_PAYMENT)면 조회 결과로 반영한다', async () => {
-      tossClient.confirm.mockRejectedValue(
-        new TossApiError('ALREADY_PROCESSED_PAYMENT', '이미 처리', 400),
+    it('승인 응답도 조회도 안 되면 확인 중 안내를 돌려준다(대사 크론이 마무리)', async () => {
+      pgClient.approve.mockRejectedValue(new PgUnknownResultError('timeout'));
+      pgClient.getPayment.mockRejectedValue(new PgUnknownResultError('timeout'));
+
+      const result = await service.approveFromReturn(auth());
+
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain('결제 결과를 확인하고 있습니다');
+    });
+
+    it('거절됐지만 조회해 보니 이미 결제된 거래면 그 결과로 반영한다', async () => {
+      pgClient.approve.mockRejectedValue(new PgApiError('A245', '이미 승인된 거래', 200));
+      pgClient.getPayment.mockResolvedValue(pgDone as never);
+
+      const result = await service.approveFromReturn(auth());
+
+      expect(result.ok).toBe(true);
+      expect(reconcileService.applyAndHandle).toHaveBeenCalledWith('payment-1', pgDone);
+    });
+
+    it('금액이 숫자가 아니면 승인하지 않는다', async () => {
+      const result = await service.approveFromReturn(auth({ amount: '10000abc' }));
+
+      expect(result.ok).toBe(false);
+      expect(pgClient.approve).not.toHaveBeenCalled();
+    });
+
+    it('다른 주문의 인증 결과로 승인되면(주문 ID 불일치) 즉시 취소하고 관리자에게 알린다', async () => {
+      pgClient.approve.mockResolvedValue({ ...pgDone, orderId: 'someone-else' } as never);
+      pgClient.cancel.mockResolvedValue({ ...pgDone, status: 'CANCELED' } as never);
+
+      const result = await service.approveFromReturn(auth());
+
+      expect(result.ok).toBe(false);
+      expect(pgClient.cancel).toHaveBeenCalledWith(
+        'tid-1',
+        { reason: '주문 정보 불일치로 자동 취소' },
+        'mismatch-tid-1',
       );
-      tossClient.getPayment.mockResolvedValue(tossDone as never);
-
-      await service.confirmTossPayment('toss-order-1', 'pk-1', 10000);
-
-      expect(reconcileService.applyAndHandle).toHaveBeenCalledWith('payment-1', tossDone);
-    });
-
-    it('토스가 승인을 거절하면 그 메시지로 실패한다', async () => {
-      tossClient.confirm.mockRejectedValue(
-        new TossApiError('REJECT_CARD_COMPANY', '카드사 거절', 400),
-      );
-
-      await expect(service.confirmTossPayment('toss-order-1', 'pk-1', 10000)).rejects.toThrow(
-        '카드사 거절',
+      expect(paymentRepository.update).toHaveBeenLastCalledWith('payment-1', {
+        providerPaymentKey: null,
+      });
+      expect(alertService.notifyAdmins).toHaveBeenCalledWith(
+        '주문과 맞지 않는 결제 승인',
+        expect.stringContaining('자동으로 취소'),
       );
       expect(reconcileService.applyAndHandle).not.toHaveBeenCalled();
     });
 
+    it('결제사가 승인을 거절하면 그 메시지로 실패한다', async () => {
+      pgClient.approve.mockRejectedValue(new PgApiError('3011', '카드번호 오류', 200));
+      pgClient.getPayment.mockResolvedValue({ ...pgDone, status: 'FAILED' } as never);
+
+      const result = await service.approveFromReturn(auth());
+
+      expect(result).toEqual(expect.objectContaining({ ok: false, message: '카드번호 오류' }));
+      expect(reconcileService.applyAndHandle).not.toHaveBeenCalled();
+    });
+
     it('승인됐지만 그 사이 주문이 취소돼 자동 결제취소된 경우 고객에게 알린다', async () => {
-      tossClient.confirm.mockResolvedValue(tossDone as never);
+      pgClient.approve.mockResolvedValue(pgDone as never);
       reconcileService.applyAndHandle.mockResolvedValue({
         payment: buildPayment({ status: PaymentStatus.REFUNDED }),
         outcome: 'CAPTURED_AFTER_CANCEL',
       });
 
-      await expect(service.confirmTossPayment('toss-order-1', 'pk-1', 10000)).rejects.toThrow(
-        '결제를 자동으로 취소했습니다',
-      );
+      const result = await service.approveFromReturn(auth());
+
+      expect(result.message).toContain('결제를 자동으로 취소했습니다');
     });
   });
 
@@ -370,7 +462,7 @@ describe('PaymentService', () => {
     });
   });
 
-  describe('면세 금액(taxFreeAmount)', () => {
+  describe('면세 금액(taxFreeAmt)', () => {
     it('설정이 켜져 있으면 결제창 값에 결제 금액 전체를 면세 금액으로 넣는다', async () => {
       config['payment.sendTaxFreeAmount'] = true;
 
@@ -381,10 +473,10 @@ describe('PaymentService', () => {
         undefined,
       );
 
-      expect(checkout?.taxFreeAmount).toBe(10000);
+      expect(checkout?.taxFreeAmt).toBe(10000);
     });
 
-    it('기본값(면세 상점 계약)에서는 보내지 않는다', async () => {
+    it('기본값(면세 전용 계약)에서는 보내지 않는다', async () => {
       const { checkout } = await service.initiate(
         'user-1',
         'order-1',
@@ -392,7 +484,7 @@ describe('PaymentService', () => {
         undefined,
       );
 
-      expect(checkout?.taxFreeAmount).toBeUndefined();
+      expect(checkout?.taxFreeAmt).toBeUndefined();
     });
   });
 

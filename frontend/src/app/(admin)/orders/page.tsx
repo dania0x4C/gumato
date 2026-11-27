@@ -686,7 +686,7 @@ export default function AdminOrdersPage(): JSX.Element {
                     {payment?.providerRefundStatus &&
                       ['FAILED', 'PARTIAL_FAILED'].includes(payment.providerRefundStatus) && (
                         <p className="error-text font-semibold">
-                          가상계좌 환불 입금 실패 — 토스 관리자 화면에서 환불 계좌 수정 필요
+                          가상계좌 환불 입금 실패 — 나이스페이 가맹점 관리자 화면에서 확인 필요
                         </p>
                       )}
                     {order.status === 'CANCELED' && order.cancelReason && (

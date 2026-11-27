@@ -27,19 +27,28 @@ export interface PaymentCancellationResponseDto {
   createdAt: Date;
 }
 
-// 토스 결제창(requestPayment)을 열 때 프론트가 그대로 쓰는 값입니다. 금액과 주문 ID를
-// 서버가 정해서 내려주므로, 프론트에서 임의로 바꾼 값으로 결제가 시작되지 않습니다.
-export interface TossCheckoutDto {
+// 나이스페이 결제창(AUTHNICE.requestPay)을 열 때 프론트가 그대로 쓰는 값입니다. 금액과 주문
+// ID를 서버가 정해서 내려주므로, 프론트에서 임의로 바꾼 값으로 결제가 시작되지 않습니다.
+// (바꿔도 승인 단계에서 서명·금액 대조로 막힙니다.)
+export interface PgCheckoutDto {
+  // 공개해도 되는 클라이언트 키입니다(시크릿 키는 서버에만 있음).
+  clientId: string;
   orderId: string;
   amount: number;
-  orderName: string;
-  customerName: string;
-  customerEmail: string | null;
-  // 숫자만(하이픈 없이) 보냅니다. 토스 SDK 형식입니다.
-  customerMobilePhone: string;
-  virtualAccountValidHours: number;
-  // 복합 과세 상점으로 계약했지만 전 품목 면세일 때만 들어갑니다(TOSS_SEND_TAX_FREE_AMOUNT).
-  taxFreeAmount?: number;
+  goodsName: string;
+  buyerName: string;
+  buyerEmail: string | null;
+  // 숫자만(하이픈 없이)
+  buyerTel: string;
+  // 가상계좌 예금주로 표시될 이름(상호명)
+  vbankHolder: string;
+  vbankValidHours: number;
+  // 면세 금액(NICEPAY_SEND_TAX_FREE_AMOUNT=true일 때만)
+  taxFreeAmt?: number;
+  // 결제창 인증 결과를 받을 백엔드 경로입니다. 프론트가 API 주소를 앞에 붙여 returnUrl로 씁니다.
+  returnPath: string;
+  // 샌드박스(실제 돈이 오가지 않음) 여부
+  testMode: boolean;
 }
 
 export interface PaymentResponseDto {
@@ -68,7 +77,7 @@ export interface PaymentResponseDto {
   providerRefundStatus: string | null;
   createdAt: Date;
   bankAccount?: BankConfig;
-  checkout?: TossCheckoutDto;
+  checkout?: PgCheckoutDto;
   cancellations?: PaymentCancellationResponseDto[];
 }
 
@@ -87,7 +96,7 @@ export const toPaymentResponseDto = (
   payment: Payment,
   extras: {
     bankAccount?: BankConfig;
-    checkout?: TossCheckoutDto;
+    checkout?: PgCheckoutDto;
     includeCancellations?: boolean;
   } = {},
 ): PaymentResponseDto => ({

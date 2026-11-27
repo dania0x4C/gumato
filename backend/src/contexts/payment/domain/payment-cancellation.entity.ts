@@ -63,7 +63,13 @@ export class PaymentCancellation {
   // 가상계좌 환불계좌입니다. 재시도 시 같은 요청을 다시 보내야 해서 처리 중에만 원문을
   // 보관하고, 끝나면(DONE/FAILED) 지우고 마스킹된 값만 남깁니다.
   @Column({ type: 'json', nullable: true, select: false })
-  refundReceiveAccount?: { bank: string; accountNumber: string; holderName: string } | null;
+  // bank는 예전(토스 연동 시절) 형식으로 저장된 행을 위한 필드입니다.
+  refundReceiveAccount?: {
+    bankCode?: string;
+    bank?: string;
+    accountNumber: string;
+    holderName: string;
+  } | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   refundAccountMasked: string | null;

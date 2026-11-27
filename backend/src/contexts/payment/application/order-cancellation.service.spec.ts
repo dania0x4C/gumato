@@ -44,7 +44,7 @@ describe('OrderCancellationService', () => {
     Pick<OrderService, 'findByIdForUser' | 'findByIdOrFail' | 'cancelOrder' | 'markRefunded'>
   >;
   let refundService: jest.Mocked<Pick<PaymentRefundService, 'refund' | 'voidPendingPayment'>>;
-  let reconcileService: jest.Mocked<Pick<PaymentReconcileService, 'syncFromToss'>>;
+  let reconcileService: jest.Mocked<Pick<PaymentReconcileService, 'syncFromPg'>>;
   let alertService: jest.Mocked<Pick<PaymentAlertService, 'notifyAdmins'>>;
   let service: OrderCancellationService;
 
@@ -72,7 +72,7 @@ describe('OrderCancellationService', () => {
       voidPendingPayment: jest.fn().mockResolvedValue('DONE'),
     };
     reconcileService = {
-      syncFromToss: jest
+      syncFromPg: jest
         .fn()
         .mockImplementation((p) => Promise.resolve({ payment: p, outcome: 'NOOP' })),
     };
@@ -136,7 +136,7 @@ describe('OrderCancellationService', () => {
     const result = await service.cancelForCustomer('user-1', 'order-1', { reason: '변심' });
 
     expect(result.refundStatus).toBe('NONE');
-    expect(reconcileService.syncFromToss).toHaveBeenCalled();
+    expect(reconcileService.syncFromPg).toHaveBeenCalled();
     expect(refundService.voidPendingPayment).toHaveBeenCalledWith(payment, '변심');
     const options = orderService.cancelOrder.mock.calls[0][1];
     const manager = { update: jest.fn() };
@@ -151,7 +151,7 @@ describe('OrderCancellationService', () => {
   it('취소 직전 토스에 물어봤더니 입금돼 있으면 환불 흐름으로 바뀐다', async () => {
     order = buildOrder(OrderStatus.PENDING_PAYMENT);
     payment = buildPayment({ status: PaymentStatus.PENDING, providerStatus: 'IN_PROGRESS' });
-    reconcileService.syncFromToss.mockResolvedValue({
+    reconcileService.syncFromPg.mockResolvedValue({
       payment: buildPayment({ status: PaymentStatus.CONFIRMED }),
       outcome: 'PAID',
     });
@@ -188,7 +188,7 @@ describe('OrderCancellationService', () => {
       status: PaymentStatus.PENDING,
       providerStatus: 'WAITING_FOR_DEPOSIT',
     });
-    reconcileService.syncFromToss.mockResolvedValue({
+    reconcileService.syncFromPg.mockResolvedValue({
       payment: buildPayment({ status: PaymentStatus.CONFIRMED }),
       outcome: 'PAID',
     });

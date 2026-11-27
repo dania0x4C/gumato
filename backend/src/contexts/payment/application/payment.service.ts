@@ -6,26 +6,25 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as Sentry from '@sentry/nestjs';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
-import { PaymentMethod, TOSS_PAYMENT_METHODS } from '../domain/payment-method.enum';
+import { PaymentMethod, PG_PAYMENT_METHODS } from '../domain/payment-method.enum';
 import { CAPTURED_PAYMENT_STATUSES, PaymentStatus } from '../domain/payment-status.enum';
 import { Order } from '../../order/domain/order.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
 import { AuditLogService } from '../../audit-log/audit-log.service';
 import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
-import {
-  TossApiError,
-  TossPaymentsClient,
-  TossUnknownResultError,
-} from '../infrastructure/toss/toss-payments.client';
-import { TossPayment } from '../infrastructure/toss/toss-payment.types';
+import { NicepayClient } from '../infrastructure/nicepay/nicepay.client';
+import { NicepayAuthResult } from '../infrastructure/nicepay/nicepay.types';
+import { PgApiError, PgPayment, PgUnknownResultError } from '../infrastructure/pg/pg-payment.types';
 import { PaymentReconcileService } from './payment-reconcile.service';
 import { PaymentStateService } from './payment-state.service';
 import { PaymentRefundService, RefundAccountInput } from './payment-refund.service';
-import { TossCheckoutDto } from '../dto/payment-response.dto';
+import { PaymentAlertService } from './payment-alert.service';
+import { PgCheckoutDto } from '../dto/payment-response.dto';
 
 // 발송 전(PENDING_PAYMENT/PAID/PREPARING)에는 주문취소가 바로 환불까지 처리하므로, 이
 // "환불 요청"은 발송 이후에만 씁니다. 신선식품 특성상 단순변심 청약철회는 체크아웃 동의로
@@ -42,7 +41,14 @@ const REFUND_REQUEST_WINDOW_DAYS = 30;
 
 export interface InitiatedPayment {
   payment: Payment;
-  checkout?: TossCheckoutDto;
+  checkout?: PgCheckoutDto;
+}
+
+// 결제창 결과(returnUrl) 처리 결과입니다. 컨트롤러가 이 값으로 프론트 결과 페이지로 보냅니다.
+export interface PgReturnResult {
+  orderId: string | null;
+  ok: boolean;
+  message?: string;
 }
 
 @Injectable()
@@ -55,10 +61,11 @@ export class PaymentService {
     private readonly orderService: OrderService,
     private readonly auditLogService: AuditLogService,
     private readonly configService: ConfigService,
-    private readonly tossClient: TossPaymentsClient,
+    private readonly pgClient: NicepayClient,
     private readonly stateService: PaymentStateService,
     private readonly reconcileService: PaymentReconcileService,
     private readonly refundService: PaymentRefundService,
+    private readonly alertService: PaymentAlertService,
   ) {}
 
   async initiate(
@@ -81,7 +88,7 @@ export class PaymentService {
   }
 
   // 결제를 시작합니다. 같은 주문으로 다시 부르면(결제창을 닫았다가 재시도, 결제수단 변경)
-  // 기존 결제 행을 재사용하되 토스 주문 ID(providerOrderId)는 새로 발급합니다.
+  // 기존 결제 행을 재사용하되 결제사 주문 ID(providerOrderId)는 새로 발급합니다.
   private async initiateForOrder(
     order: Order,
     requestedMethod: PaymentMethod | undefined,
@@ -101,14 +108,14 @@ export class PaymentService {
       if (!depositorName) {
         throw new BadRequestException('입금자명을 입력해주세요.');
       }
-    } else if (!this.tossClient.isConfigured()) {
+    } else if (!this.pgClient.isConfigured()) {
       throw new ServiceUnavailableException('온라인 결제가 아직 설정되지 않았습니다.');
     }
 
     let existing = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
     if (existing && existing.status === PaymentStatus.PENDING && existing.providerPaymentKey) {
-      // 이전 시도가 토스에서 이미 승인/입금됐을 수 있으니 확인 후 진행합니다.
-      existing = (await this.reconcileService.syncFromToss(existing)).payment;
+      // 이전 시도가 결제사에서 이미 승인/입금됐을 수 있으니 확인 후 진행합니다.
+      existing = (await this.reconcileService.syncFromPg(existing)).payment;
     }
 
     if (existing) {
@@ -142,7 +149,7 @@ export class PaymentService {
       amount: order.totalAmount,
       depositorName: depositorName || order.recipientName,
       confirmedAt: null,
-      providerOrderId: TOSS_PAYMENT_METHODS.includes(method) ? randomUUID() : null,
+      providerOrderId: PG_PAYMENT_METHODS.includes(method) ? randomUUID() : null,
       providerPaymentKey: null,
       providerStatus: null,
       virtualAccountBankCode: null,
@@ -178,50 +185,101 @@ export class PaymentService {
     return { payment: saved, checkout: this.buildCheckout(order, saved) };
   }
 
-  private buildCheckout(order: Order, payment: Payment): TossCheckoutDto | undefined {
+  // 프론트 결제 화면이 온라인 결제 가능 여부와 테스트 모드 안내를 정할 때 씁니다.
+  getPublicConfig(): {
+    onlinePaymentEnabled: boolean;
+    testMode: boolean;
+    bankTransferEnabled: boolean;
+  } {
+    return {
+      onlinePaymentEnabled: this.pgClient.isConfigured(),
+      testMode: this.pgClient.isSandbox(),
+      bankTransferEnabled: Boolean(this.configService.get<boolean>('payment.bankTransferEnabled')),
+    };
+  }
+
+  private buildCheckout(order: Order, payment: Payment): PgCheckoutDto | undefined {
     if (!payment.providerOrderId) {
       return undefined;
     }
     const items = order.items ?? [];
-    const orderName =
+    const rawName =
       items.length > 1
         ? `${items[0].productName} 외 ${items.length - 1}건`
         : (items[0]?.productName ?? `주문 ${order.orderNumber}`);
+    // 나이스페이 상품명은 40byte까지이고 큰따옴표·파이프(|)는 쓸 수 없습니다.
+    const goodsName = rawName.replace(/["|¦]/g, '-').slice(0, 20);
     return {
+      clientId: this.pgClient.clientId(),
       orderId: payment.providerOrderId,
       amount: Number(payment.amount),
-      orderName: orderName.slice(0, 100),
-      customerName: order.recipientName,
-      customerEmail: order.recipientEmail ?? order.user?.email ?? null,
-      customerMobilePhone: order.recipientPhone.replace(/[^0-9]/g, ''),
-      virtualAccountValidHours:
-        this.configService.get<number>('payment.virtualAccountValidHours') ?? 24,
-      // 미가공 농산물은 부가세 면세입니다. "면세 상점"으로 계약하면 토스가 알아서 전액 면세로
-      // 처리하지만, 기본값인 "복합 과세 상점"이면 면세 금액을 보내지 않을 때 과세로 잡힙니다.
-      taxFreeAmount: this.configService.get<boolean>('payment.sendTaxFreeAmount')
+      goodsName,
+      buyerName: order.recipientName.slice(0, 30),
+      buyerEmail: order.recipientEmail ?? order.user?.email ?? null,
+      buyerTel: order.recipientPhone.replace(/[^0-9]/g, ''),
+      vbankHolder: (this.configService.get<string>('payment.vbankHolder') ?? 'Gumato').slice(0, 40),
+      vbankValidHours: this.configService.get<number>('payment.virtualAccountValidHours') ?? 24,
+      // 미가공 농산물은 부가세 면세입니다. 면세 전용 계약이 아니면 면세 금액을 보내야 과세로
+      // 잡히지 않습니다(NICEPAY_SEND_TAX_FREE_AMOUNT).
+      taxFreeAmt: this.configService.get<boolean>('payment.sendTaxFreeAmount')
         ? Number(payment.amount)
         : undefined,
+      returnPath: '/api/payments/nicepay/return',
+      testMode: this.pgClient.isSandbox(),
     };
   }
 
-  // 토스 결제창이 successUrl로 돌려보낸 뒤 프론트가 호출합니다. 카드는 여기서 결제가 끝나고,
-  // 가상계좌는 계좌가 발급됩니다(입금은 웹훅으로 확인). 같은 요청이 여러 번 와도(새로고침)
-  // 이미 반영된 결과를 그대로 돌려줍니다.
-  async confirmTossPayment(
-    providerOrderId: string,
-    paymentKey: string,
-    amount: number,
+  // 나이스페이 결제창이 인증을 마치고 returnUrl로 POST한 결과를 처리합니다(Server 승인 모델).
+  // 인증만으로는 돈이 빠지지 않으며, 여기서 승인 API를 불러야 결제가 확정됩니다. 카드는
+  // 여기서 결제가 끝나고, 가상계좌는 계좌가 발급됩니다(입금은 웹훅으로 확인).
+  // 브라우저가 보낸 값이라 조작될 수 있으므로 서명·금액·주문을 모두 서버 값과 대조합니다.
+  async approveFromReturn(auth: NicepayAuthResult): Promise<PgReturnResult> {
+    const orderId = typeof auth.orderId === 'string' && auth.orderId ? auth.orderId : null;
+    try {
+      await this.approveAuthorized(auth, orderId);
+      return { orderId, ok: true };
+    } catch (error) {
+      const message =
+        error instanceof Error && 'getStatus' in error
+          ? error.message
+          : '결제 처리 중 문제가 발생했습니다.';
+      if (!(error instanceof BadRequestException) && !(error instanceof NotFoundException)) {
+        // 예상 못 한 오류도 결과 페이지로 보내야 고객이 빈 화면을 보지 않습니다.
+        Sentry.captureException(error);
+      }
+      return { orderId, ok: false, message };
+    }
+  }
+
+  private async approveAuthorized(
+    auth: NicepayAuthResult,
+    providerOrderId: string | null,
   ): Promise<Payment> {
+    if (auth.authResultCode !== '0000') {
+      // 고객이 결제창을 닫았거나 카드사 인증에 실패했습니다. 돈은 움직이지 않았습니다.
+      throw new BadRequestException(auth.authResultMsg || '결제가 취소되었습니다.');
+    }
+    const { tid, amount, authToken, signature, clientId } = auth;
+    if (!providerOrderId || !tid || !amount || !authToken || !signature || !/^\d+$/.test(amount)) {
+      throw new BadRequestException('결제 정보가 올바르지 않습니다.');
+    }
+    if (clientId !== this.pgClient.clientId()) {
+      throw new BadRequestException('결제 정보가 올바르지 않습니다.');
+    }
+    if (!this.pgClient.verifyAuthSignature(authToken, amount, signature)) {
+      throw new BadRequestException('결제 정보 검증에 실패했습니다.');
+    }
+
     const payment = await this.paymentRepository.findOne({ where: { providerOrderId } });
     if (!payment) {
       throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
     }
-    // 브라우저 주소창의 금액은 조작될 수 있어, 서버에 저장된 주문 금액과 비교합니다.
-    if (Number(payment.amount) !== amount) {
+    // 브라우저가 보낸 금액이 서버에 저장된 주문 금액과 같아야 승인합니다.
+    if (Number(payment.amount) !== Number(amount)) {
       throw new BadRequestException('결제 금액이 일치하지 않습니다.');
     }
     if (
-      payment.providerPaymentKey === paymentKey &&
+      payment.providerPaymentKey === tid &&
       (CAPTURED_PAYMENT_STATUSES.includes(payment.status) ||
         payment.providerStatus === 'WAITING_FOR_DEPOSIT')
     ) {
@@ -237,62 +295,101 @@ export class PaymentService {
       );
     }
 
-    // 승인 결과를 못 받더라도 대사 크론이 이 키로 토스에 물어볼 수 있게 먼저 저장합니다.
-    await this.paymentRepository.update(payment.id, { providerPaymentKey: paymentKey });
+    // 승인 결과를 못 받더라도 대사 크론이 이 거래 번호로 결제사에 물어볼 수 있게 먼저 저장합니다.
+    await this.paymentRepository.update(payment.id, { providerPaymentKey: tid });
 
-    let toss: TossPayment;
+    let pg: PgPayment;
     try {
-      toss = await this.tossClient.confirm(
-        paymentKey,
-        providerOrderId,
-        Number(payment.amount),
-        `confirm-${providerOrderId}`,
-      );
+      pg = await this.pgClient.approve(tid, Number(payment.amount));
     } catch (error) {
-      toss = await this.recoverConfirm(error, paymentKey);
+      pg = await this.recoverApprove(error, tid);
     }
+    await this.rejectMismatchedApproval(payment, providerOrderId, pg);
 
-    const { payment: synced, outcome } = await this.reconcileService.applyAndHandle(
-      payment.id,
-      toss,
-    );
+    const { payment: synced, outcome } = await this.reconcileService.applyAndHandle(payment.id, pg);
     if (outcome === 'CAPTURED_AFTER_CANCEL') {
       throw new BadRequestException(
         '주문이 이미 취소된 상태라 결제를 자동으로 취소했습니다. 다시 주문해주세요.',
       );
     }
-    if (
-      !CAPTURED_PAYMENT_STATUSES.includes(synced.status) &&
-      toss.status !== 'WAITING_FOR_DEPOSIT'
-    ) {
+    if (!CAPTURED_PAYMENT_STATUSES.includes(synced.status) && pg.status !== 'WAITING_FOR_DEPOSIT') {
       throw new BadRequestException('결제가 완료되지 않았습니다. 다시 시도해주세요.');
     }
-    await this.auditLogService.record('payment.toss_confirm', 'customer', payment.id, {
+    await this.auditLogService.record('payment.pg_approve', 'customer', payment.id, {
       method: payment.method,
-      tossStatus: toss.status,
+      pgStatus: pg.status,
       amount: Number(payment.amount),
     });
     return synced;
   }
 
-  private async recoverConfirm(error: unknown, paymentKey: string): Promise<TossPayment> {
-    if (error instanceof TossApiError && error.code === 'ALREADY_PROCESSED_PAYMENT') {
-      return this.tossClient.getPayment(paymentKey);
+  // 인증 결과의 서명에는 주문 ID가 들어가지 않습니다. 그래서 다른 주문(같은 금액)의 인증 결과를
+  // 이 주문의 returnUrl로 바꿔 보내면, 승인은 되지만 결제사 기록상 다른 주문의 거래가 됩니다.
+  // 그대로 두면 돈은 빠졌는데 어느 주문에도 반영되지 않으므로 즉시 결제를 취소하고 알립니다.
+  private async rejectMismatchedApproval(
+    payment: Payment,
+    providerOrderId: string,
+    pg: PgPayment,
+  ): Promise<void> {
+    if (pg.orderId === providerOrderId && Number(pg.totalAmount) === Number(payment.amount)) {
+      return;
     }
-    if (error instanceof TossUnknownResultError) {
-      // 승인이 됐는지 모르므로 실패로 단정하지 않고 조회로 확인합니다.
+    await this.paymentRepository.update(payment.id, { providerPaymentKey: null });
+    let canceled = false;
+    if (['DONE', 'WAITING_FOR_DEPOSIT'].includes(pg.status)) {
       try {
-        return await this.tossClient.getPayment(paymentKey);
+        await this.pgClient.cancel(
+          pg.transactionId,
+          { reason: '주문 정보 불일치로 자동 취소' },
+          `mismatch-${pg.transactionId}`,
+        );
+        canceled = true;
+      } catch (error) {
+        Sentry.captureException(error);
+      }
+    }
+    this.alertService.notifyAdmins(
+      '주문과 맞지 않는 결제 승인',
+      `주문 ${payment.order.orderNumber}의 결제창 결과로 다른 주문의 거래가 승인되었습니다. ${
+        canceled
+          ? '해당 거래는 자동으로 취소했습니다.'
+          : '자동 취소를 확인하지 못했으니 나이스페이 가맹점 관리자 화면에서 거래를 확인해 취소해주세요.'
+      }`,
+    );
+    throw new BadRequestException('결제 정보가 주문과 일치하지 않습니다. 다시 결제해주세요.');
+  }
+
+  private async recoverApprove(error: unknown, tid: string): Promise<PgPayment> {
+    if (error instanceof PgUnknownResultError) {
+      // 승인이 됐는지 모르므로 실패로 단정하지 않고 조회로 확인합니다. 조회도 안 되면 5분
+      // 대사 크론이 저장해 둔 거래 번호로 다시 확인합니다.
+      try {
+        return await this.pgClient.getPayment(tid);
       } catch {
         throw new ServiceUnavailableException(
           '결제 결과를 확인하고 있습니다. 잠시 후 주문내역에서 결제 상태를 확인해주세요.',
         );
       }
     }
-    if (error instanceof TossApiError) {
+    if (error instanceof PgApiError) {
+      // 같은 거래를 두 번 승인하려 한 경우 등은 이미 결제됐을 수 있어 한 번 더 확인합니다.
+      const existing = await this.pgClient.getPayment(tid).catch(() => null);
+      if (existing && ['DONE', 'WAITING_FOR_DEPOSIT'].includes(existing.status)) {
+        return existing;
+      }
       throw new BadRequestException(error.message);
     }
     throw error;
+  }
+
+  // 결제 결과 페이지가 보여줄 값입니다. 결제사 주문 ID(무작위 UUID)를 아는 사람만 볼 수 있고,
+  // 결제 시도 후 하루가 지나면 조회할 수 없습니다(그 뒤로는 주문내역에서 확인).
+  async findResultByProviderOrderId(providerOrderId: string): Promise<Payment> {
+    const payment = await this.paymentRepository.findOne({ where: { providerOrderId } });
+    if (!payment || Date.now() - payment.updatedAt.getTime() > 24 * 60 * 60 * 1000) {
+      throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
+    }
+    return payment;
   }
 
   // 수동 무통장입금(BANK_TRANSFER) 확인입니다. 관리자가 통장을 보고 직접 승인합니다.

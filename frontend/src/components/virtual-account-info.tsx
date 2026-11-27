@@ -1,6 +1,6 @@
 import type { VirtualAccount } from '@/lib/payments';
 
-// 토스가 발급한 가상계좌 입금 안내입니다. 이 계좌로 입금하면 자동으로 결제가 확인됩니다.
+// 결제사(나이스페이)가 발급한 가상계좌 입금 안내입니다. 이 계좌로 입금하면 자동으로 결제가 확인됩니다.
 export function VirtualAccountInfo({
   account,
   amount,

@@ -19,11 +19,8 @@ import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
 import { getTrackingUrl } from '@/lib/courier-tracking';
-import {
-  isOnlinePaymentAvailable,
-  requestTossPayment,
-  type TossPaymentMethod,
-} from '@/lib/toss-payments';
+import { requestNicepayPayment, type OnlinePaymentMethod } from '@/lib/nicepay';
+import { loadPaymentConfig } from '@/lib/payment-config';
 import type { Payment } from '@/lib/payments';
 import { PaymentMethodSelector } from '@/components/payment-method-selector';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
@@ -66,7 +63,7 @@ export default function MyPage(): JSX.Element {
   const [baseAddress, setBaseAddress] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
   const [deliveryMessage, setDeliveryMessage] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<TossPaymentMethod>('VIRTUAL_ACCOUNT');
+  const [paymentMethod, setPaymentMethod] = useState<OnlinePaymentMethod>('VIRTUAL_ACCOUNT');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -187,7 +184,7 @@ export default function MyPage(): JSX.Element {
     setFieldError(null);
     setMessage(null);
     // 결제 키가 없으면 주문만 만들어지고 결제를 못 하게 되므로(재고만 붙잡음) 미리 막습니다.
-    if (!isOnlinePaymentAvailable()) {
+    if (!(await loadPaymentConfig()).onlinePaymentEnabled) {
       setMessage('온라인 결제가 아직 준비되지 않았어요. 고객센터로 문의해주세요.');
       return;
     }
@@ -224,8 +221,10 @@ export default function MyPage(): JSX.Element {
         if (!payment.checkout) {
           throw new Error('결제 정보를 불러오지 못했습니다.');
         }
-        // 성공 시 토스 결제창으로 이동하므로, 아래 코드는 실행되지 않습니다.
-        await requestTossPayment(paymentMethod, payment.checkout);
+        // 결제창이 열리고, 결제를 마치면 결과 페이지로 이동합니다. 결제창을 닫으면 안내만 보여줍니다.
+        await requestNicepayPayment(paymentMethod, payment.checkout, (failure) =>
+          setMessage(`${failure} 주문은 접수되었으니 주문 내역에서 다시 결제해주세요.`),
+        );
       } catch (err) {
         setMessage(
           `${getErrorMessage(err, '결제창을 여는 데 실패했습니다.')} 주문은 접수되었으니 주문 내역에서 다시 결제해주세요.`,

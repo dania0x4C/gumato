@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Not } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
@@ -10,8 +11,7 @@ import {
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { Order } from '../../order/domain/order.entity';
 import { OrderService } from '../../order/order.service';
-import { TossPayment } from '../infrastructure/toss/toss-payment.types';
-import { parseTossDate } from '../infrastructure/toss/toss-date.util';
+import { PgPayment } from '../infrastructure/pg/pg-payment.types';
 
 // 가상계좌 입금 마감 직후 들어온 입금 웹훅이 자동취소 크론과 겹치지 않도록 주문 기한을
 // 가상계좌 기한보다 조금 뒤로 잡습니다.
@@ -24,7 +24,7 @@ export type PaymentSyncOutcome =
   | 'PAID'
   // 가상계좌 발급 반영
   | 'VIRTUAL_ACCOUNT_ISSUED'
-  // 토스 쪽 취소/환불 내역을 우리 쪽에 반영
+  // 결제사 쪽 취소/환불 내역을 우리 쪽에 반영
   | 'REFUND_SYNCED'
   // 결제 전 취소(가상계좌 발급 취소 등) 반영
   | 'VOIDED'
@@ -49,9 +49,9 @@ export interface PaymentSyncResult {
   holdApplied?: boolean;
 }
 
-// 토스 결제 객체(승인 응답 / 조회 결과 / 웹훅)를 우리 DB 상태에 반영합니다. 승인, 웹훅,
+// 결제사 결제 객체(승인 응답 / 조회 결과)를 우리 DB 상태에 반영합니다. 승인, 웹훅,
 // 대사 크론이 모두 이 한 곳을 거치므로 같은 상태를 여러 번 받아도 결과가 같아야 합니다
-// (멱등). 토스는 웹훅을 최대 7번 재전송하고, 승인 응답과 웹훅이 거의 동시에 올 수도 있습니다.
+// (멱등). 결제사는 웹훅을 재전송하고, 승인 응답과 웹훅이 거의 동시에 올 수도 있습니다.
 // 알림·보상 같은 부수효과는 호출부(PaymentReconcileService)가 결과(outcome)를 보고 처리합니다.
 @Injectable()
 export class PaymentStateService {
@@ -59,35 +59,33 @@ export class PaymentStateService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly orderService: OrderService,
+    private readonly configService: ConfigService,
   ) {}
 
-  async apply(paymentId: string, toss: TossPayment): Promise<PaymentSyncResult> {
+  async apply(paymentId: string, pg: PgPayment): Promise<PaymentSyncResult> {
     return this.dataSource.transaction(async (manager) => {
       const payment = await this.lockPayment(manager, paymentId);
 
       // 다른 주문의 결제 결과가 섞여 들어오거나(orderId 위조), 금액이 다르면 절대 반영하지
-      // 않습니다. 승인 전에도 금액을 검증하지만 토스가 돌려준 값으로 한 번 더 확인합니다.
-      if (toss.orderId !== payment.providerOrderId) {
+      // 않습니다. 승인 전에도 금액을 검증하지만 결제사가 돌려준 값으로 한 번 더 확인합니다.
+      if (pg.orderId !== payment.providerOrderId) {
         throw new BadRequestException('결제 정보가 주문과 일치하지 않습니다.');
       }
-      if (Number(toss.totalAmount) !== Number(payment.amount)) {
+      if (Number(pg.totalAmount) !== Number(payment.amount)) {
         throw new BadRequestException('결제 금액이 주문 금액과 일치하지 않습니다.');
       }
 
-      payment.providerPaymentKey = toss.paymentKey;
-      payment.providerStatus = toss.status;
-      if (toss.secret) {
-        payment.providerSecret = toss.secret;
-      }
+      payment.providerPaymentKey = pg.transactionId;
+      payment.providerStatus = pg.status;
 
-      const refundStatus = toss.virtualAccount?.refundStatus ?? null;
+      const refundStatus = pg.virtualAccount?.refundStatus ?? null;
       let virtualAccountRefundFailed = false;
       if (refundStatus && refundStatus !== payment.providerRefundStatus) {
         virtualAccountRefundFailed = VIRTUAL_ACCOUNT_REFUND_FAILED.includes(refundStatus);
         payment.providerRefundStatus = refundStatus;
       }
 
-      const { outcome, holdApplied } = await this.applyStatus(manager, payment, toss);
+      const { outcome, holdApplied } = await this.applyStatus(manager, payment, pg);
       const saved = await manager.save(Payment, payment);
       return { payment: saved, outcome, virtualAccountRefundFailed, holdApplied };
     });
@@ -96,18 +94,18 @@ export class PaymentStateService {
   private async applyStatus(
     manager: EntityManager,
     payment: Payment,
-    toss: TossPayment,
+    pg: PgPayment,
   ): Promise<{ outcome: PaymentSyncOutcome; holdApplied?: boolean }> {
-    switch (toss.status) {
+    switch (pg.status) {
       case 'WAITING_FOR_DEPOSIT':
-        return this.applyWaitingForDeposit(manager, payment, toss);
+        return this.applyWaitingForDeposit(manager, payment, pg);
       case 'DONE':
         return { outcome: await this.applyDone(manager, payment) };
       case 'CANCELED':
       case 'PARTIAL_CANCELED':
-        return { outcome: await this.applyCanceled(manager, payment, toss) };
+        return { outcome: await this.applyCanceled(manager, payment, pg) };
       default:
-        // READY/IN_PROGRESS/ABORTED/EXPIRED: 아직 결제가 안 됐거나 이 시도가 실패한 것입니다.
+        // READY/FAILED/EXPIRED: 아직 결제가 안 됐거나 이 시도가 실패한 것입니다.
         // 주문은 그대로 두고, 고객이 다시 결제하면 새 시도(providerOrderId)로 진행합니다.
         return { outcome: 'NOOP' };
     }
@@ -116,7 +114,7 @@ export class PaymentStateService {
   private async applyWaitingForDeposit(
     manager: EntityManager,
     payment: Payment,
-    toss: TossPayment,
+    pg: PgPayment,
   ): Promise<{ outcome: PaymentSyncOutcome; holdApplied?: boolean }> {
     if (CAPTURED_PAYMENT_STATUSES.includes(payment.status)) {
       // 입금 확인(DONE) 이후 은행 측 입금 오류로 다시 입금대기가 된 경우입니다. 돈이 실제로는
@@ -137,15 +135,15 @@ export class PaymentStateService {
       }
       return { outcome: 'DEPOSIT_REVERSED', holdApplied };
     }
-    if (payment.status !== PaymentStatus.PENDING || !toss.virtualAccount) {
+    if (payment.status !== PaymentStatus.PENDING || !pg.virtualAccount) {
       return { outcome: 'NOOP' };
     }
 
-    const alreadyIssued = payment.virtualAccountNumber === toss.virtualAccount.accountNumber;
-    payment.virtualAccountBankCode = toss.virtualAccount.bankCode;
-    payment.virtualAccountNumber = toss.virtualAccount.accountNumber;
-    payment.virtualAccountHolder = toss.virtualAccount.customerName ?? null;
-    payment.virtualAccountDueAt = parseTossDate(toss.virtualAccount.dueDate);
+    const alreadyIssued = payment.virtualAccountNumber === pg.virtualAccount.accountNumber;
+    payment.virtualAccountBankCode = pg.virtualAccount.bankCode;
+    payment.virtualAccountNumber = pg.virtualAccount.accountNumber;
+    payment.virtualAccountHolder = pg.virtualAccount.holderName ?? null;
+    payment.virtualAccountDueAt = this.virtualAccountDueAt(payment, pg, alreadyIssued);
 
     if (payment.virtualAccountDueAt) {
       await this.orderService.setPaymentDueAt(
@@ -155,6 +153,24 @@ export class PaymentStateService {
       );
     }
     return { outcome: alreadyIssued ? 'NOOP' : 'VIRTUAL_ACCOUNT_ISSUED' };
+  }
+
+  // 입금기한은 결제사 기한과 우리 기한(발급 시점 + VIRTUAL_ACCOUNT_VALID_HOURS) 중 이른 쪽입니다.
+  // 결제사가 요청한 유효시간을 무시하고 기본값(D+7)으로 발급하는 경우가 있어(샌드박스 실측),
+  // 그대로 따르면 미입금 주문이 일주일 동안 재고를 붙잡습니다. 우리 기한이 지나면 자동취소
+  // 크론이 주문을 취소하면서 결제사 쪽 계좌도 무효로 만들어 뒤늦은 입금을 막습니다.
+  private virtualAccountDueAt(
+    payment: Payment,
+    pg: PgPayment,
+    alreadyIssued: boolean,
+  ): Date | null {
+    const validHours = this.configService.get<number>('payment.virtualAccountValidHours') ?? 24;
+    const ourLimit =
+      alreadyIssued && payment.virtualAccountDueAt
+        ? payment.virtualAccountDueAt
+        : new Date(Date.now() + validHours * 60 * 60 * 1000);
+    const pgDue = pg.virtualAccount?.dueAt ?? null;
+    return pgDue && pgDue.getTime() < ourLimit.getTime() ? pgDue : ourLimit;
   }
 
   private async applyDone(manager: EntityManager, payment: Payment): Promise<PaymentSyncOutcome> {
@@ -190,12 +206,12 @@ export class PaymentStateService {
     return 'NOOP';
   }
 
-  // 토스 쪽 취소 내역을 기준으로 맞춥니다. 우리 API로 한 환불은 이미 반영돼 있고, 토스
+  // 결제사 쪽 취소 내역을 기준으로 맞춥니다. 우리 API로 한 환불은 이미 반영돼 있고, 결제사
   // 관리자 화면에서 직접 취소한 건이나 결과를 몰랐던(타임아웃) 건이 여기서 채워집니다.
   private async applyCanceled(
     manager: EntityManager,
     payment: Payment,
-    toss: TossPayment,
+    pg: PgPayment,
   ): Promise<PaymentSyncOutcome> {
     if (payment.status === PaymentStatus.PENDING) {
       payment.status = PaymentStatus.CANCELED;
@@ -208,8 +224,8 @@ export class PaymentStateService {
       return 'NOOP';
     }
 
-    const tossRefunded = Number(toss.totalAmount) - Number(toss.balanceAmount);
-    if (tossRefunded <= Number(payment.refundedAmount)) {
+    const pgRefunded = Number(pg.totalAmount) - Number(pg.balanceAmount);
+    if (pgRefunded <= Number(payment.refundedAmount)) {
       return 'NOOP';
     }
 
@@ -224,22 +240,17 @@ export class PaymentStateService {
     );
     const pending = existing.filter((row) => row.status === PaymentCancellationStatus.REQUESTED);
 
-    for (const cancel of toss.cancels ?? []) {
-      if (cancel.cancelStatus && cancel.cancelStatus !== 'DONE') {
-        continue;
-      }
-      if (knownTransactionKeys.has(cancel.transactionKey)) {
+    for (const cancel of pg.cancels) {
+      if (knownTransactionKeys.has(cancel.transactionId)) {
         continue;
       }
       // 결과를 몰랐던 우리 요청과 금액이 같으면 그 요청의 결과로 봅니다.
-      const matchIndex = pending.findIndex(
-        (row) => Number(row.amount) === Number(cancel.cancelAmount),
-      );
+      const matchIndex = pending.findIndex((row) => Number(row.amount) === Number(cancel.amount));
       if (matchIndex >= 0) {
         const [match] = pending.splice(matchIndex, 1);
         match.status = PaymentCancellationStatus.DONE;
-        match.providerTransactionKey = cancel.transactionKey;
-        match.completedAt = parseTossDate(cancel.canceledAt) ?? new Date();
+        match.providerTransactionKey = cancel.transactionId;
+        match.completedAt = cancel.canceledAt ?? new Date();
         match.refundReceiveAccount = null;
         await manager.save(PaymentCancellation, match);
       } else {
@@ -247,29 +258,29 @@ export class PaymentStateService {
           PaymentCancellation,
           manager.create(PaymentCancellation, {
             payment: { id: payment.id } as Payment,
-            amount: Number(cancel.cancelAmount),
-            reason: cancel.cancelReason || '토스페이먼츠에서 직접 취소',
+            amount: Number(cancel.amount),
+            reason: cancel.reason || '결제사 관리자 화면에서 직접 취소',
             reasonCategory: null,
             status: PaymentCancellationStatus.DONE,
-            idempotencyKey: `external-${cancel.transactionKey}`.slice(0, 64),
-            providerTransactionKey: cancel.transactionKey,
+            idempotencyKey: `external-${cancel.transactionId}`.slice(0, 64),
+            providerTransactionKey: cancel.transactionId,
             failureCode: null,
             failureMessage: null,
             refundAccountMasked: null,
-            actorEmail: 'tosspayments',
-            completedAt: parseTossDate(cancel.canceledAt) ?? new Date(),
+            actorEmail: 'nicepay',
+            completedAt: cancel.canceledAt ?? new Date(),
           }),
         );
       }
-      knownTransactionKeys.add(cancel.transactionKey);
+      knownTransactionKeys.add(cancel.transactionId);
     }
 
-    payment.refundedAmount = tossRefunded;
+    payment.refundedAmount = pgRefunded;
     payment.refundedAt = new Date();
     payment.status =
-      Number(toss.balanceAmount) <= 0 ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+      Number(pg.balanceAmount) <= 0 ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
     if (!payment.refundReason) {
-      payment.refundReason = toss.cancels?.[toss.cancels.length - 1]?.cancelReason ?? null;
+      payment.refundReason = pg.cancels[pg.cancels.length - 1]?.reason || null;
     }
     return 'REFUND_SYNCED';
   }

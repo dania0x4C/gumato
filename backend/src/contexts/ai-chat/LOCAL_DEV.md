@@ -55,7 +55,7 @@ curl http://localhost:3001/             # 200
 
 - **`.env` 파일을 실수로 `.env.example`로 덮어썼다면**: git으로 복구 불가능합니다(`.env`는
   `.gitignore`에 있어 커밋된 적이 없음). 실제 값을 다시 채워 넣어야 합니다 — 값을 모르겠으면
-  각 서비스(Anthropic Console, Solapi, Toss 등)에서 다시 발급받으세요.
+  각 서비스(Anthropic Console, Solapi, 나이스페이 등)에서 다시 발급받으세요.
 - **도커 컨테이너가 여러 개 떠서 이상하게 동작한다면**: `docker ps`로 `gumato-backend`라는
   컨테이너가 떠 있는지 확인하세요. 로컬에서 `npm run start:dev`로 직접 백엔드를 띄우는 동안
   같은 이름의 도커 컨테이너가 같이 떠 있으면 어느 쪽이 요청을 받는지 뒤섞여서 최신 코드가

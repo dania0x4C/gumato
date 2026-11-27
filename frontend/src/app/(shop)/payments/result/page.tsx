@@ -10,17 +10,18 @@ import type { Payment } from '@/lib/payments';
 import { readGuestOrderNumber } from '@/lib/guest-order-session';
 import { VirtualAccountInfo } from '@/components/virtual-account-info';
 
-type ConfirmState = 'confirming' | 'success' | 'error';
+type ResultState = 'loading' | 'success' | 'error';
 
-function TossPaymentSuccess(): JSX.Element {
+// 나이스페이 결제창 → 백엔드(승인) → 이 페이지 순서로 옵니다. 백엔드가 승인 결과를 쿼리로
+// 넘겨주며(실패면 error), 성공이면 결제사 주문 ID(orderId)로 결과(가상계좌 정보 등)를 조회합니다.
+function PaymentResult(): JSX.Element {
   const searchParams = useSearchParams();
   const user = useAuthStore((state) => state.user);
   const orderListHref = user ? '/order-history' : '/guest-order-lookup';
-  const [state, setState] = useState<ConfirmState>('confirming');
+  const [state, setState] = useState<ResultState>('loading');
   const [error, setError] = useState<string | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [guestOrderNumber, setGuestOrderNumber] = useState<string | null>(null);
-  // 개발 모드(StrictMode)에서 effect가 두 번 실행돼도 승인 요청은 한 번만 보냅니다(서버도 멱등).
   const requested = useRef(false);
 
   useEffect(() => {
@@ -30,27 +31,23 @@ function TossPaymentSuccess(): JSX.Element {
     requested.current = true;
     setGuestOrderNumber(readGuestOrderNumber());
 
-    // 토스 결제창이 이 페이지로 리다이렉트시키며 붙여주는 값입니다. orderId는 결제 시작 때
-    // 서버가 정해 준 토스 주문 ID입니다. 금액은 서버가 저장된 주문 금액과 다시 대조합니다.
-    const paymentKey = searchParams.get('paymentKey');
     const orderId = searchParams.get('orderId');
-    const amount = searchParams.get('amount');
-
-    if (!paymentKey || !orderId || !amount) {
+    const failure = searchParams.get('error');
+    if (failure || !orderId) {
       setState('error');
-      setError('결제 정보가 올바르지 않습니다.');
+      setError(failure ?? '결제 정보가 올바르지 않습니다.');
       return;
     }
 
     apiClient
-      .post<Payment>('/api/payments/toss/confirm', { orderId, paymentKey, amount: Number(amount) })
+      .get<Payment>(`/api/payments/nicepay/result/${encodeURIComponent(orderId)}`)
       .then(({ data }) => {
         setPayment(data);
         setState('success');
       })
       .catch((err) => {
         setState('error');
-        setError(getErrorMessage(err, '결제 승인 처리 중 문제가 발생했습니다.'));
+        setError(getErrorMessage(err, '결제 결과를 불러오지 못했습니다.'));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -63,8 +60,8 @@ function TossPaymentSuccess(): JSX.Element {
       </div>
     ) : null;
 
-  if (state === 'confirming') {
-    return <p className="text-sm text-gray-500">결제를 확인하고 있습니다...</p>;
+  if (state === 'loading') {
+    return <p className="text-sm text-gray-500">결제 결과를 확인하고 있습니다...</p>;
   }
 
   if (state === 'error') {
@@ -72,8 +69,9 @@ function TossPaymentSuccess(): JSX.Element {
       <div>
         <p className="mb-4 text-red-500">{error}</p>
         <p className="mb-4 text-sm text-gray-500">
-          결제가 정상 처리되었을 수 있으니, 주문내역에서 결제 상태를 확인해주세요. 결제가 되지
-          않았다면 주문내역에서 다시 결제할 수 있어요.
+          결제가 되지 않았다면 주문은 결제 대기 상태로 남아있어요.{' '}
+          {user ? '주문내역' : '비회원 주문조회'}에서 다시 결제하거나 다른 결제수단을 선택할 수
+          있어요. 일정 시간 안에 결제하지 않으면 주문이 자동 취소됩니다.
         </p>
         {orderNumberNotice}
         <Link href={orderListHref} className="link">
@@ -109,12 +107,12 @@ function TossPaymentSuccess(): JSX.Element {
   );
 }
 
-export default function TossPaymentSuccessPage(): JSX.Element {
+export default function PaymentResultPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-sm">
       <h1 className="page-title mb-6">결제</h1>
       <Suspense fallback={null}>
-        <TossPaymentSuccess />
+        <PaymentResult />
       </Suspense>
     </div>
   );

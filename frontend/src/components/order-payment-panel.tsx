@@ -11,11 +11,8 @@ import {
   type RefundAccountInput,
   type RefundStatus,
 } from '@/lib/payments';
-import {
-  isOnlinePaymentAvailable,
-  requestTossPayment,
-  type TossPaymentMethod,
-} from '@/lib/toss-payments';
+import { requestNicepayPayment, type OnlinePaymentMethod } from '@/lib/nicepay';
+import { usePaymentConfig } from '@/lib/payment-config';
 import { VirtualAccountInfo } from '@/components/virtual-account-info';
 import { DepositInfo } from '@/components/deposit-info';
 import {
@@ -35,7 +32,7 @@ export interface PaymentPanelOrder {
 // 회원(주문내역)과 비회원(주문조회)이 호출하는 API만 다르고 화면 흐름은 같아서, API 호출만
 // 바깥에서 넘겨받습니다.
 export interface PaymentPanelActions {
-  initiate: (method: TossPaymentMethod) => Promise<Payment>;
+  initiate: (method: OnlinePaymentMethod) => Promise<Payment>;
   cancel: (body: {
     reason: string;
     refundAccount?: RefundAccountInput;
@@ -85,6 +82,7 @@ export function OrderPaymentPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState(false);
+  const paymentConfig = usePaymentConfig();
 
   const [isCancelOpen, setIsCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -132,7 +130,7 @@ export function OrderPaymentPanel({
   const needsPayment =
     order.status === 'PENDING_PAYMENT' && !waitingForDeposit && payment?.method !== 'BANK_TRANSFER';
 
-  const handlePay = async (method: TossPaymentMethod): Promise<void> => {
+  const handlePay = async (method: OnlinePaymentMethod): Promise<void> => {
     if (isPaying) {
       return;
     }
@@ -146,8 +144,8 @@ export function OrderPaymentPanel({
         onChanged();
         return;
       }
-      // 성공 시 토스 결제창으로 이동하므로 아래 코드는 실행되지 않습니다.
-      await requestTossPayment(method, started.checkout);
+      // 결제창이 열리고, 결제를 마치면 결과 페이지로 이동합니다.
+      await requestNicepayPayment(method, started.checkout, (failure) => setError(failure));
     } catch (err) {
       setError(getErrorMessage(err, '결제를 시작하지 못했습니다.'));
     } finally {
@@ -255,7 +253,7 @@ export function OrderPaymentPanel({
               취소돼요.
             </p>
           )}
-          {isOnlinePaymentAvailable() ? (
+          {paymentConfig?.onlinePaymentEnabled ? (
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"

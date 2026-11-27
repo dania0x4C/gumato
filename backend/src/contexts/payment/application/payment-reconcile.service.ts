@@ -3,11 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import * as Sentry from '@sentry/nestjs';
 import { Payment } from '../domain/payment.entity';
-import { PaymentMethod, TOSS_PAYMENT_METHODS } from '../domain/payment-method.enum';
+import { PaymentMethod, PG_PAYMENT_METHODS } from '../domain/payment-method.enum';
 import { PaymentStatus } from '../domain/payment-status.enum';
 import { bankName } from '../domain/bank-codes';
-import { TossPaymentsClient } from '../infrastructure/toss/toss-payments.client';
-import { TossPayment } from '../infrastructure/toss/toss-payment.types';
+import { NicepayClient } from '../infrastructure/nicepay/nicepay.client';
+import { PgApiError, PgPayment } from '../infrastructure/pg/pg-payment.types';
 import { PaymentStateService, PaymentSyncResult } from './payment-state.service';
 import { PaymentRefundService } from './payment-refund.service';
 import { PaymentAlertService } from './payment-alert.service';
@@ -28,7 +28,7 @@ const KST_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   minute: '2-digit',
 });
 
-// 토스 결제 상태를 우리 쪽에 반영(PaymentStateService)하고, 그 결과에 따른 후속 처리를
+// 결제사 결제 상태를 우리 쪽에 반영(PaymentStateService)하고, 그 결과에 따른 후속 처리를
 // 합니다: 고객 알림, 취소된 주문에 들어온 돈의 자동 환불, 관리자 알림. 승인·웹훅·대사
 // 크론이 모두 이 서비스를 거칩니다.
 @Injectable()
@@ -38,7 +38,7 @@ export class PaymentReconcileService {
   constructor(
     @InjectRepository(Payment)
     private readonly paymentRepository: Repository<Payment>,
-    private readonly tossClient: TossPaymentsClient,
+    private readonly pgClient: NicepayClient,
     private readonly stateService: PaymentStateService,
     private readonly refundService: PaymentRefundService,
     private readonly alertService: PaymentAlertService,
@@ -48,29 +48,29 @@ export class PaymentReconcileService {
     private readonly notificationService: NotificationService,
   ) {}
 
-  // 토스에 현재 상태를 물어 반영합니다. paymentKey가 없으면(결제창을 열기만 한 경우)
-  // 주문 ID로 조회하고, 토스에도 결제가 없으면 아무것도 하지 않습니다.
-  async syncFromToss(payment: Payment): Promise<PaymentSyncResult> {
-    if (!TOSS_PAYMENT_METHODS.includes(payment.method) || !payment.providerOrderId) {
+  // 결제사에 현재 상태를 물어 반영합니다. 거래 번호가 없으면(결제창을 열기만 한 경우)
+  // 주문 ID로 조회하고, 결제사에도 거래가 없으면 아무것도 하지 않습니다.
+  async syncFromPg(payment: Payment): Promise<PaymentSyncResult> {
+    if (!PG_PAYMENT_METHODS.includes(payment.method) || !payment.providerOrderId) {
       return { payment, outcome: 'NOOP' };
     }
-    let toss: TossPayment;
+    let pg: PgPayment;
     try {
-      toss = payment.providerPaymentKey
-        ? await this.tossClient.getPayment(payment.providerPaymentKey)
-        : await this.tossClient.getPaymentByOrderId(payment.providerOrderId);
+      pg = payment.providerPaymentKey
+        ? await this.pgClient.getPayment(payment.providerPaymentKey)
+        : await this.pgClient.getPaymentByOrderId(payment.providerOrderId);
     } catch (error) {
-      if (!payment.providerPaymentKey) {
-        // 결제창만 열고 인증하지 않은 시도는 토스에 결제가 없습니다(NOT_FOUND_PAYMENT).
+      if (!payment.providerPaymentKey && error instanceof PgApiError) {
+        // 결제창만 열고 인증하지 않은 시도는 결제사에 거래가 없습니다(U107 거래내역 없음).
         return { payment, outcome: 'NOOP' };
       }
       throw error;
     }
-    return this.applyAndHandle(payment.id, toss);
+    return this.applyAndHandle(payment.id, pg);
   }
 
-  async applyAndHandle(paymentId: string, toss: TossPayment): Promise<PaymentSyncResult> {
-    const result = await this.stateService.apply(paymentId, toss);
+  async applyAndHandle(paymentId: string, pg: PgPayment): Promise<PaymentSyncResult> {
+    const result = await this.stateService.apply(paymentId, pg);
     await this.handleOutcome(result);
     return result;
   }
@@ -85,7 +85,7 @@ export class PaymentReconcileService {
     if (virtualAccountRefundFailed) {
       this.alertService.notifyAdmins(
         '가상계좌 환불 입금 실패',
-        `주문 ${order.orderNumber}의 환불금이 고객 계좌로 입금되지 못했습니다(${payment.providerRefundStatus}). 고객에게 계좌를 다시 확인한 뒤 토스페이먼츠 관리자 화면에서 환불 계좌를 수정해주세요.`,
+        `주문 ${order.orderNumber}의 환불금이 고객 계좌로 입금되지 못했습니다(${payment.providerRefundStatus}). 고객에게 계좌를 다시 확인한 뒤 나이스페이 가맹점 관리자 화면에서 환불 계좌를 수정해주세요.`,
       );
     }
     switch (outcome) {
@@ -118,7 +118,7 @@ export class PaymentReconcileService {
         this.alertService.notifyAdmins(
           '입금 취소(은행 오류)',
           holdApplied
-            ? `주문 ${order.orderNumber}의 가상계좌 입금이 은행 측에서 취소되어 "결제 보류"로 발송을 막았습니다. 다시 입금되면 자동으로 풀립니다. 토스페이먼츠 관리자 화면에서 확인해주세요.`
+            ? `주문 ${order.orderNumber}의 가상계좌 입금이 은행 측에서 취소되어 "결제 보류"로 발송을 막았습니다. 다시 입금되면 자동으로 풀립니다. 나이스페이 가맹점 관리자 화면에서 확인해주세요.`
             : `주문 ${order.orderNumber}의 가상계좌 입금이 은행 측에서 취소되었는데 이미 발송된 주문입니다. 고객에게 연락해 결제를 확인해주세요.`,
         );
         break;
@@ -129,7 +129,7 @@ export class PaymentReconcileService {
         );
         break;
       case 'REFUND_SYNCED':
-        // 토스 관리자 화면 등에서 직접 전액 취소한 경우, 발송 전 주문은 함께 취소(재고 복구)합니다.
+        // 결제사 관리자 화면 등에서 직접 전액 취소한 경우, 발송 전 주문은 함께 취소(재고 복구)합니다.
         if (payment.status === PaymentStatus.REFUNDED) {
           await this.afterExternalFullRefund(payment);
         }
@@ -199,12 +199,12 @@ export class PaymentReconcileService {
     }
   }
 
-  // 웹훅을 놓쳤거나(서버 재시작 등) 승인 응답을 못 받은 결제를 토스 기준으로 맞춥니다.
+  // 웹훅을 놓쳤거나(서버 재시작 등) 승인 응답을 못 받은 결제를 결제사 기준으로 맞춥니다.
   async reconcilePendingPayments(): Promise<void> {
     const payments = await this.paymentRepository.find({
       where: {
         status: PaymentStatus.PENDING,
-        method: In(TOSS_PAYMENT_METHODS),
+        method: In(PG_PAYMENT_METHODS),
         providerPaymentKey: Not(IsNull()),
         updatedAt: LessThan(new Date(Date.now() - 60_000)),
       },
@@ -212,14 +212,14 @@ export class PaymentReconcileService {
     });
     for (const payment of payments) {
       try {
-        await this.syncFromToss(payment);
+        await this.syncFromPg(payment);
       } catch (error) {
         this.logger.warn(`결제 대사 실패 (${payment.id}): ${String(error)}`);
       }
     }
   }
 
-  // 하루 한 번, 최근 결제완료/환불 건을 토스 기준으로 다시 맞춥니다. 웹훅이 유실되면 토스
+  // 하루 한 번, 최근 결제완료/환불 건을 결제사 기준으로 다시 맞춥니다. 웹훅이 유실되면 결제사
   // 관리자 화면에서 직접 한 취소나 가상계좌 환불 입금 실패를 알 방법이 없어서입니다.
   async reconcileRecentCapturedPayments(
     days = 30,
@@ -227,7 +227,7 @@ export class PaymentReconcileService {
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const payments = await this.paymentRepository.find({
       where: {
-        method: In(TOSS_PAYMENT_METHODS),
+        method: In(PG_PAYMENT_METHODS),
         status: In([
           PaymentStatus.CONFIRMED,
           PaymentStatus.PARTIALLY_REFUNDED,
@@ -243,7 +243,7 @@ export class PaymentReconcileService {
     let failed = 0;
     for (const payment of payments) {
       try {
-        const { outcome, virtualAccountRefundFailed } = await this.syncFromToss(payment);
+        const { outcome, virtualAccountRefundFailed } = await this.syncFromPg(payment);
         if (outcome !== 'NOOP' || virtualAccountRefundFailed) {
           changed += 1;
         }
@@ -255,7 +255,7 @@ export class PaymentReconcileService {
     if (changed > 0 || failed > 0) {
       this.alertService.notifyAdmins(
         '일일 결제 대사 결과',
-        `최근 ${days}일 결제 ${payments.length}건을 토스와 대조했습니다. 상태가 바뀌어 반영한 건 ${changed}건, 확인하지 못한 건 ${failed}건입니다. 관리자 화면에서 해당 주문을 확인해주세요.`,
+        `최근 ${days}일 결제 ${payments.length}건을 결제사와 대조했습니다. 상태가 바뀌어 반영한 건 ${changed}건, 확인하지 못한 건 ${failed}건입니다. 관리자 화면에서 해당 주문을 확인해주세요.`,
       );
     }
     return { checked: payments.length, changed, failed };
