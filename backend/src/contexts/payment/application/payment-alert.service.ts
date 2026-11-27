@@ -25,6 +25,18 @@ export class PaymentAlertService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    // 솔라피 발신번호가 없으면 문자 발송이 콘솔 로그로 대체됩니다. 관리자 알림뿐 아니라 고객
+    // 문자(가상계좌 계좌 안내, 입금 확인)도 전부 나가지 않으므로 기동 시 분명히 알립니다.
+    const smsReady = [
+      'notification.solapiApiKey',
+      'notification.solapiApiSecret',
+      'notification.solapiSenderPhone',
+    ].every((key) => Boolean(this.configService.get<string>(key)));
+    if (!smsReady) {
+      this.logger.error(
+        '문자 발송 설정(SOLAPI_API_KEY/SOLAPI_API_SECRET/SOLAPI_SENDER_PHONE)이 비어 있어 문자가 실제로 발송되지 않습니다. 고객 계좌 안내·입금 확인 문자와 관리자 알림 문자가 모두 로그로만 남습니다.',
+      );
+    }
     if (this.adminEmails().length === 0 && this.adminPhones().length === 0) {
       this.logger.error(
         '결제 이상 알림을 받을 관리자 연락처가 없습니다. ADMIN_EMAILS 또는 ADMIN_ALERT_PHONES를 설정해주세요.',

@@ -4,6 +4,11 @@ name: Deploy
 # 준비가 됐을 때 Actions 탭에서 "Run workflow"로 직접 실행하도록 했습니다.
 on:
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: '배포할 이미지 태그(커밋 sha). 비우면 main 최신 커밋. 문제가 생긴 배포를 예전 커밋으로 되돌릴 때 그 커밋 sha를 넣습니다.'
+        required: false
+        default: ''
 
 jobs:
   deploy:
@@ -31,7 +36,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          SHA=$(git rev-parse HEAD)
+          SHA="${{ inputs.image_tag }}"
+          if [ -z "$SHA" ]; then SHA=$(git rev-parse HEAD); fi
           echo "배포 대상 커밋: $SHA"
           CONCLUSION=$(gh run list --repo "${{ github.repository }}" --commit "$SHA" --workflow "CI/CD" --json conclusion --jq '.[0].conclusion // "none"')
           echo "CI/CD 워크플로 결과: $CONCLUSION"
@@ -58,6 +64,51 @@ jobs:
             cd ~/gumato
             git pull origin main
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+            set -o pipefail
+            COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+            REPO=ghcr.io/dania0x4c/gumato
+            TAG="${{ inputs.image_tag }}"
+            if [ -z "$TAG" ]; then TAG=latest; fi
+
+            # 1) DB 백업: 새 버전이 뜨면서 마이그레이션이 스키마를 바꾸기 전에 덤프를 남깁니다.
+            #    7개만 보관합니다. 첫 배포처럼 DB 컨테이너가 없으면 건너뜁니다.
+            mkdir -p ~/gumato/backups
+            if docker ps --format '{{.Names}}' | grep -qx gumato-mysql; then
+              BACKUP=~/gumato/backups/gumato-$(date +%Y%m%d-%H%M%S).sql.gz
+              docker exec gumato-mysql sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers --databases "$MYSQL_DATABASE"' | gzip > "$BACKUP"
+              echo "DB 백업: $BACKUP ($(du -h "$BACKUP" | cut -f1))"
+              ls -1t ~/gumato/backups/gumato-*.sql.gz | tail -n +8 | xargs -r rm -f
+            fi
+
+            # 2) 지금 돌고 있는 이미지를 rollback 태그로 붙잡아 둡니다(이미지 정리로 지워지지 않게).
+            HAS_ROLLBACK=0
+            if docker ps --format '{{.Names}}' | grep -qx gumato-backend; then
+              docker tag "$(docker inspect -f '{{.Image}}' gumato-backend)" $REPO/backend:rollback
+              docker tag "$(docker inspect -f '{{.Image}}' gumato-frontend)" $REPO/frontend:rollback
+              HAS_ROLLBACK=1
+            fi
+
+            # 3) 새 이미지로 교체
+            export BACKEND_IMAGE_TAG=$TAG FRONTEND_IMAGE_TAG=$TAG
+            $COMPOSE pull backend frontend caddy
+            $COMPOSE up -d
+
+            # 4) 백엔드가 healthy가 되는지 확인하고, 아니면 직전 이미지로 자동 되돌립니다.
+            #    마이그레이션은 컬럼 추가처럼 예전 코드와 호환되게만 작성하므로 이미지만 되돌려도
+            #    동작합니다. 데이터까지 되돌려야 하면 1)의 백업으로 복구합니다.
+            healthy=0
+            for i in $(seq 1 36); do
+              STATUS=$(docker inspect -f '{{.State.Health.Status}}' gumato-backend 2>/dev/null || echo none)
+              if [ "$STATUS" = healthy ]; then healthy=1; break; fi
+              sleep 5
+            done
+            if [ "$healthy" != 1 ]; then
+              echo "::error::새 백엔드가 3분 안에 healthy가 되지 않았습니다."
+              docker logs --tail 80 gumato-backend || true
+              if [ "$HAS_ROLLBACK" = 1 ]; then
+                echo "직전 이미지로 되돌립니다."
+                BACKEND_IMAGE_TAG=rollback FRONTEND_IMAGE_TAG=rollback $COMPOSE up -d backend frontend
+              fi
+              exit 1
+            fi
             docker image prune -f
