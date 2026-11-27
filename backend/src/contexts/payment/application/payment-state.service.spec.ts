@@ -228,6 +228,41 @@ describe('PaymentStateService.apply', () => {
     expect(payment.status).toBe(PaymentStatus.REFUNDED);
   });
 
+  it('부분취소를 여러 번 해서 잔액이 0이 되면, 토스 상태가 PARTIAL_CANCELED로 남아도 REFUNDED로 본다(샌드박스 실측)', async () => {
+    locked = buildPayment({
+      status: PaymentStatus.PARTIALLY_REFUNDED,
+      refundedAmount: 5000,
+      providerPaymentKey: 'pk-1',
+    });
+
+    const { payment } = await service.apply(
+      'payment-1',
+      buildToss({
+        status: 'PARTIAL_CANCELED',
+        balanceAmount: 0,
+        cancels: [
+          {
+            cancelAmount: 5000,
+            cancelReason: '부분',
+            canceledAt: '2026-11-27T11:00:00+09:00',
+            transactionKey: 'tx-1',
+            cancelStatus: 'DONE',
+          },
+          {
+            cancelAmount: 5000,
+            cancelReason: '나머지',
+            canceledAt: '2026-11-27T11:05:00+09:00',
+            transactionKey: 'tx-2',
+            cancelStatus: 'DONE',
+          },
+        ],
+      }),
+    );
+
+    expect(payment.status).toBe(PaymentStatus.REFUNDED);
+    expect(payment.refundedAmount).toBe(10000);
+  });
+
   it('입금 전 결제가 토스에서 취소되면 결제를 CANCELED로 만든다', async () => {
     locked = buildPayment({ method: PaymentMethod.VIRTUAL_ACCOUNT });
 

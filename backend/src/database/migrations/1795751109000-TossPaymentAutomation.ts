@@ -12,6 +12,13 @@ export class TossPaymentAutomation1795751109000 implements MigrationInterface {
   name = 'TossPaymentAutomation1795751109000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
+    // 빈 DB(새 개발 환경)에서는 TypeORM이 synchronize보다 마이그레이션을 먼저 실행합니다. 이때는
+    // 바꿀 기존 테이블이 없고, 곧이어 synchronize가 최신 엔티티 기준으로 전부 만들어주므로
+    // 아무것도 하지 않습니다(운영처럼 이미 테이블이 있는 DB에서만 아래 변경을 적용).
+    if (!(await queryRunner.hasTable('payments'))) {
+      return;
+    }
+
     // 1) 결제수단/상태 enum. 예전 자리표시자(TOSS/KAKAO_PAY)는 실제로 저장될 수 없었지만
     //    (결제 시작 시 항상 거절), 혹시 남아있다면 마지막 MODIFY가 실패해 바로 드러나도록 둡니다.
     await queryRunner.query(
