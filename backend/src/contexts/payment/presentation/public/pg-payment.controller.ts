@@ -65,9 +65,7 @@ export class PgPaymentController {
   @Header('Content-Type', 'text/html; charset=utf-8')
   @SkipThrottle()
   async webhook(@Body() body: PgWebhookBody): Promise<string> {
-    const payload = body ?? {};
-    this.webhookService.verifySignature(payload);
-    await this.webhookService.handleWithinBudget(payload);
+    await this.webhookService.handleWithinBudget(body ?? {});
     return 'OK';
   }
 }
