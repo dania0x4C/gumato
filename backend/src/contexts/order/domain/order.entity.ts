@@ -100,6 +100,15 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   paymentReminderSentAt: Date | null;
 
+  // 가상계좌 입금이 확인된 뒤 은행 측 오류로 입금이 취소되는 등, 결제를 다시 확인해야 하는
+  // 동안 발송을 막는 "결제 보류" 표시입니다. 값이 있으면 배송 준비/송장 등록을 할 수 없고,
+  // 토스에서 결제가 다시 확인되면 자동으로 풀립니다.
+  @Column({ type: 'timestamp', nullable: true })
+  paymentHoldAt: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  paymentHoldReason: string | null;
+
   @Column({ type: 'timestamp', nullable: true })
   shippedAt: Date | null;
 

@@ -11,6 +11,9 @@ import { PaymentAlertService } from './application/payment-alert.service';
 import { OrderCancellationService } from './application/order-cancellation.service';
 import { TossWebhookService } from './application/toss-webhook.service';
 import { PaymentMaintenanceTask } from './application/payment-maintenance.task';
+import { JobHeartbeatService } from './application/job-heartbeat.service';
+import { JobLockService } from './infrastructure/job-lock.service';
+import { PaymentHealthController } from './presentation/public/payment-health.controller';
 import { PaymentController } from './presentation/public/payment.controller';
 import { GuestPaymentController } from './presentation/public/guest-payment.controller';
 import { TossPaymentController } from './presentation/public/toss-payment.controller';
@@ -39,6 +42,7 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
     OrderCancellationController,
     PaymentAdminController,
     OrderCancellationAdminController,
+    PaymentHealthController,
   ],
   providers: [
     TossPaymentsClient,
@@ -50,6 +54,8 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
     PaymentService,
     TossWebhookService,
     PaymentMaintenanceTask,
+    JobHeartbeatService,
+    JobLockService,
   ],
 })
 export class PaymentModule {}

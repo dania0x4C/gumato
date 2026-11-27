@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, LessThan, Repository } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
@@ -64,6 +65,7 @@ export class PaymentRefundService {
     private readonly tossClient: TossPaymentsClient,
     private readonly auditLogService: AuditLogService,
     private readonly alertService: PaymentAlertService,
+    private readonly configService: ConfigService,
   ) {}
 
   // 돈이 들어온 결제(CONFIRMED/PARTIALLY_REFUNDED)를 환불합니다. 순서가 중요합니다.
@@ -232,6 +234,12 @@ export class PaymentRefundService {
         {
           cancelReason: row.reason.slice(0, 200),
           cancelAmount: isFullCancel ? undefined : Number(row.amount),
+          // 전 품목 면세인데 복합 과세 상점으로 계약한 경우, 부분 취소 금액도 면세 금액에서
+          // 빠지도록 함께 보냅니다(전체 취소는 토스가 알아서 처리).
+          taxFreeAmount:
+            !isFullCancel && this.configService.get<boolean>('payment.sendTaxFreeAmount')
+              ? Number(row.amount)
+              : undefined,
           refundReceiveAccount: row.refundReceiveAccount ?? undefined,
         },
         row.idempotencyKey,

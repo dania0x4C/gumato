@@ -82,6 +82,11 @@ export class Payment {
   @Column({ type: 'varchar', length: 30, nullable: true })
   providerStatus: string | null;
 
+  // 가상계좌 환불의 실제 입금 진행 상태(토스 virtualAccount.refundStatus)입니다. 환불 접수 후에
+  // 고객 계좌 문제로 입금이 실패(FAILED)할 수 있어, 대사 때 갱신하고 실패하면 관리자에게 알립니다.
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  providerRefundStatus: string | null;
+
   // 가상계좌 웹훅 검증값입니다. 승인 응답에만 들어있어 저장해두고, 응답 DTO에는 절대
   // 내보내지 않습니다.
   @Column({ type: 'varchar', length: 64, nullable: true, select: false })

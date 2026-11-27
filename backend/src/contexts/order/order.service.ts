@@ -649,6 +649,16 @@ export class OrderService {
             : '현재 주문 상태에서는 취소할 수 없습니다. 배송 준비가 시작된 주문은 고객센터로 문의해주세요.',
         );
       }
+      // 결제 보류 중(입금 취소 등으로 결제를 다시 확인해야 함)에는 발송 쪽으로 진행하지 않습니다.
+      // 취소는 허용합니다(환불·정리가 필요할 수 있으므로).
+      if (
+        lockedOrder.paymentHoldAt &&
+        [OrderStatus.PREPARING, OrderStatus.SHIPPED, OrderStatus.DELIVERED].includes(toStatus)
+      ) {
+        throw new BadRequestException(
+          `결제 확인이 보류된 주문이라 진행할 수 없습니다: ${lockedOrder.paymentHoldReason ?? '결제 재확인 필요'}`,
+        );
+      }
       if (!isValidOrderStatusTransition(lockedOrder.status, toStatus)) {
         throw new BadRequestException(
           `'${lockedOrder.status}' 상태에서 '${toStatus}'로 변경할 수 없습니다.`,

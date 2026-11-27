@@ -46,6 +46,8 @@ interface AdminOrder {
   deliveredAt: string | null;
   createdAt: string;
   paymentDueAt: string | null;
+  paymentHoldAt: string | null;
+  paymentHoldReason: string | null;
   items: AdminOrderItem[];
 }
 
@@ -676,6 +678,17 @@ export default function AdminOrdersPage(): JSX.Element {
                   <td>{order.totalAmount.toLocaleString()}원</td>
                   <td>
                     <p>{STATUS_LABELS[order.status] ?? order.status}</p>
+                    {order.paymentHoldAt && (
+                      <p className="error-text font-semibold">
+                        결제 보류 — 발송 금지 ({order.paymentHoldReason ?? '결제 재확인 필요'})
+                      </p>
+                    )}
+                    {payment?.providerRefundStatus &&
+                      ['FAILED', 'PARTIAL_FAILED'].includes(payment.providerRefundStatus) && (
+                        <p className="error-text font-semibold">
+                          가상계좌 환불 입금 실패 — 토스 관리자 화면에서 환불 계좌 수정 필요
+                        </p>
+                      )}
                     {order.status === 'CANCELED' && order.cancelReason && (
                       <p className="text-xs text-gray-400">
                         사유:{' '}

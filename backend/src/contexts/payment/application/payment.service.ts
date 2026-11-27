@@ -24,7 +24,7 @@ import {
 import { TossPayment } from '../infrastructure/toss/toss-payment.types';
 import { PaymentReconcileService } from './payment-reconcile.service';
 import { PaymentStateService } from './payment-state.service';
-import { RefundAccountInput } from './payment-refund.service';
+import { PaymentRefundService, RefundAccountInput } from './payment-refund.service';
 import { TossCheckoutDto } from '../dto/payment-response.dto';
 
 // 발송 전(PENDING_PAYMENT/PAID/PREPARING)에는 주문취소가 바로 환불까지 처리하므로, 이
@@ -58,6 +58,7 @@ export class PaymentService {
     private readonly tossClient: TossPaymentsClient,
     private readonly stateService: PaymentStateService,
     private readonly reconcileService: PaymentReconcileService,
+    private readonly refundService: PaymentRefundService,
   ) {}
 
   async initiate(
@@ -195,6 +196,11 @@ export class PaymentService {
       customerMobilePhone: order.recipientPhone.replace(/[^0-9]/g, ''),
       virtualAccountValidHours:
         this.configService.get<number>('payment.virtualAccountValidHours') ?? 24,
+      // 미가공 농산물은 부가세 면세입니다. "면세 상점"으로 계약하면 토스가 알아서 전액 면세로
+      // 처리하지만, 기본값인 "복합 과세 상점"이면 면세 금액을 보내지 않을 때 과세로 잡힙니다.
+      taxFreeAmount: this.configService.get<boolean>('payment.sendTaxFreeAmount')
+        ? Number(payment.amount)
+        : undefined,
     };
   }
 
@@ -401,6 +407,46 @@ export class PaymentService {
     payment.refundRequestRejectedAt = null;
     payment.refundRequestRejectNote = null;
     return this.paymentRepository.save(payment);
+  }
+
+  async submitRefundAccountForUser(
+    userId: string,
+    orderId: string,
+    account: RefundAccountInput,
+  ): Promise<Payment> {
+    const order = await this.orderService.findByIdForUser(userId, orderId);
+    return this.refundCanceledOrderPayment(order, account);
+  }
+
+  async submitRefundAccountForGuest(
+    identity: { orderNumber: string; recipientPhone: string },
+    account: RefundAccountInput,
+  ): Promise<Payment> {
+    const order = await this.orderService.findByOrderNumberForGuest(identity);
+    return this.refundCanceledOrderPayment(order, account);
+  }
+
+  // 이미 취소된 주문에 가상계좌 입금이 들어온 경우(취소 직후 입금 등), 고객이 환불받을 계좌를
+  // 직접 입력하면 바로 자동 환불합니다. 예전에는 관리자가 고객에게 연락해 계좌를 받아야 했습니다.
+  private async refundCanceledOrderPayment(
+    order: Order,
+    account: RefundAccountInput,
+  ): Promise<Payment> {
+    const payment = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
+    if (
+      !payment ||
+      order.status !== OrderStatus.CANCELED ||
+      !CAPTURED_PAYMENT_STATUSES.includes(payment.status)
+    ) {
+      throw new BadRequestException('환불할 입금 내역이 없는 주문입니다.');
+    }
+    const result = await this.refundService.refund(payment.id, {
+      reason: '취소된 주문에 들어온 입금 환불',
+      reasonCategory: CancellationReasonCategory.OTHER,
+      actorEmail: 'customer',
+      refundReceiveAccount: account,
+    });
+    return result.payment;
   }
 
   // 관리자가 고객의 환불 요청을 반려합니다. 반려 사실과 메모는 결제에 남기고(고객 화면에

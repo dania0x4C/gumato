@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DataSource, Repository } from 'typeorm';
 import { PaymentRefundService } from './payment-refund.service';
 import { PaymentAlertService } from './payment-alert.service';
@@ -59,6 +60,7 @@ describe('PaymentRefundService.refund', () => {
   let cancellationRepository: { update: jest.Mock };
   let paymentRepository: { findOneOrFail: jest.Mock; update: jest.Mock };
   let service: PaymentRefundService;
+  let config: Record<string, unknown>;
 
   const input = {
     reason: '단순 변심',
@@ -67,6 +69,7 @@ describe('PaymentRefundService.refund', () => {
   };
 
   beforeEach(() => {
+    config = {};
     locked = buildPayment();
     savedRows = [];
     pendingCount = 0;
@@ -108,6 +111,9 @@ describe('PaymentRefundService.refund', () => {
       tossClient as unknown as TossPaymentsClient,
       { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditLogService,
       { notifyAdmins: jest.fn() } as unknown as PaymentAlertService,
+      {
+        get: jest.fn().mockImplementation((key: string) => config[key]),
+      } as unknown as ConfigService,
     );
   });
 
@@ -140,6 +146,19 @@ describe('PaymentRefundService.refund', () => {
     );
     expect(locked.status).toBe(PaymentStatus.PARTIALLY_REFUNDED);
     expect(locked.refundedAmount).toBe(3000);
+  });
+
+  it('면세 금액 전송 설정이면 부분 환불에 같은 금액을 taxFreeAmount로 보낸다(복합 과세 상점의 전 품목 면세)', async () => {
+    config['payment.sendTaxFreeAmount'] = true;
+    tossClient.cancel.mockResolvedValue(tossAfterCancel(3000, 3000));
+
+    await service.refund('payment-1', { ...input, amount: 3000 });
+
+    expect(tossClient.cancel).toHaveBeenCalledWith(
+      'pk-1',
+      expect.objectContaining({ cancelAmount: 3000, taxFreeAmount: 3000 }),
+      expect.any(String),
+    );
   });
 
   it('환불 가능 금액을 넘으면 토스를 호출하지 않고 거부한다', async () => {
@@ -280,6 +299,7 @@ describe('PaymentRefundService.voidPendingPayment', () => {
       tossClient as unknown as TossPaymentsClient,
       {} as AuditLogService,
       {} as PaymentAlertService,
+      { get: jest.fn() } as unknown as ConfigService,
     );
   });
 

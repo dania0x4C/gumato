@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Not } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
 import { PaymentStatus, CAPTURED_PAYMENT_STATUSES } from '../domain/payment-status.enum';
 import {
@@ -8,6 +8,7 @@ import {
   PaymentCancellationStatus,
 } from '../domain/payment-cancellation.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
+import { Order } from '../../order/domain/order.entity';
 import { OrderService } from '../../order/order.service';
 import { TossPayment } from '../infrastructure/toss/toss-payment.types';
 import { parseTossDate } from '../infrastructure/toss/toss-date.util';
@@ -29,12 +30,23 @@ export type PaymentSyncOutcome =
   | 'VOIDED'
   // 이미 취소된 주문인데 돈이 들어온 경우 → 자동 환불(카드) 또는 관리자 처리(가상계좌) 필요
   | 'CAPTURED_AFTER_CANCEL'
-  // 입금 확인 후 은행 측 오류로 입금이 취소된 경우 → 관리자 확인 필요
-  | 'DEPOSIT_REVERSED';
+  // 입금 확인 후 은행 측 오류로 입금이 취소된 경우 → 발송 전이면 결제 보류, 관리자 확인 필요
+  | 'DEPOSIT_REVERSED'
+  // 결제 보류 중이던 주문의 결제가 다시 확인되어 보류를 풀었음
+  | 'HOLD_RELEASED';
+
+// 가상계좌 환불이 접수된 뒤 고객 계좌로 입금되지 못한 상태입니다.
+const VIRTUAL_ACCOUNT_REFUND_FAILED = ['FAILED', 'PARTIAL_FAILED'];
+// 결제가 취소되면 발송을 막아야 하는(아직 출고 전인) 주문 상태입니다.
+const HOLDABLE_ORDER_STATUSES: OrderStatus[] = [OrderStatus.PAID, OrderStatus.PREPARING];
 
 export interface PaymentSyncResult {
   payment: Payment;
   outcome: PaymentSyncOutcome;
+  // 이번 반영에서 가상계좌 환불 입금 실패를 처음 발견했는지(알림은 한 번만 보냄)
+  virtualAccountRefundFailed?: boolean;
+  // DEPOSIT_REVERSED일 때 실제로 결제 보류를 걸었는지(이미 발송됐으면 false)
+  holdApplied?: boolean;
 }
 
 // 토스 결제 객체(승인 응답 / 조회 결과 / 웹훅)를 우리 DB 상태에 반영합니다. 승인, 웹훅,
@@ -68,9 +80,16 @@ export class PaymentStateService {
         payment.providerSecret = toss.secret;
       }
 
-      const outcome = await this.applyStatus(manager, payment, toss);
+      const refundStatus = toss.virtualAccount?.refundStatus ?? null;
+      let virtualAccountRefundFailed = false;
+      if (refundStatus && refundStatus !== payment.providerRefundStatus) {
+        virtualAccountRefundFailed = VIRTUAL_ACCOUNT_REFUND_FAILED.includes(refundStatus);
+        payment.providerRefundStatus = refundStatus;
+      }
+
+      const { outcome, holdApplied } = await this.applyStatus(manager, payment, toss);
       const saved = await manager.save(Payment, payment);
-      return { payment: saved, outcome };
+      return { payment: saved, outcome, virtualAccountRefundFailed, holdApplied };
     });
   }
 
@@ -78,19 +97,19 @@ export class PaymentStateService {
     manager: EntityManager,
     payment: Payment,
     toss: TossPayment,
-  ): Promise<PaymentSyncOutcome> {
+  ): Promise<{ outcome: PaymentSyncOutcome; holdApplied?: boolean }> {
     switch (toss.status) {
       case 'WAITING_FOR_DEPOSIT':
         return this.applyWaitingForDeposit(manager, payment, toss);
       case 'DONE':
-        return this.applyDone(manager, payment);
+        return { outcome: await this.applyDone(manager, payment) };
       case 'CANCELED':
       case 'PARTIAL_CANCELED':
-        return this.applyCanceled(manager, payment, toss);
+        return { outcome: await this.applyCanceled(manager, payment, toss) };
       default:
         // READY/IN_PROGRESS/ABORTED/EXPIRED: 아직 결제가 안 됐거나 이 시도가 실패한 것입니다.
         // 주문은 그대로 두고, 고객이 다시 결제하면 새 시도(providerOrderId)로 진행합니다.
-        return 'NOOP';
+        return { outcome: 'NOOP' };
     }
   }
 
@@ -98,14 +117,28 @@ export class PaymentStateService {
     manager: EntityManager,
     payment: Payment,
     toss: TossPayment,
-  ): Promise<PaymentSyncOutcome> {
+  ): Promise<{ outcome: PaymentSyncOutcome; holdApplied?: boolean }> {
     if (CAPTURED_PAYMENT_STATUSES.includes(payment.status)) {
-      // 입금 확인(DONE) 이후 은행 측 입금 오류로 다시 입금대기가 된 경우입니다. 이미 발송
-      // 준비가 시작됐을 수 있어 자동으로 되돌리지 않고 관리자에게 알립니다.
-      return 'DEPOSIT_REVERSED';
+      // 입금 확인(DONE) 이후 은행 측 입금 오류로 다시 입금대기가 된 경우입니다. 돈이 실제로는
+      // 없을 수 있으므로, 아직 출고 전이면 "결제 보류"를 걸어 발송을 막고 관리자에게 알립니다.
+      // 주문 상태 자체는 되돌리지 않습니다(재입금되면 보류만 풀면 됨).
+      if (payment.order.paymentHoldAt) {
+        return { outcome: 'NOOP' };
+      }
+      let holdApplied = false;
+      if (HOLDABLE_ORDER_STATUSES.includes(payment.order.status)) {
+        await manager.update(
+          Order,
+          { id: payment.order.id, paymentHoldAt: IsNull() },
+          { paymentHoldAt: new Date(), paymentHoldReason: '가상계좌 입금이 은행 측에서 취소됨' },
+        );
+        payment.order.paymentHoldAt = new Date();
+        holdApplied = true;
+      }
+      return { outcome: 'DEPOSIT_REVERSED', holdApplied };
     }
     if (payment.status !== PaymentStatus.PENDING || !toss.virtualAccount) {
-      return 'NOOP';
+      return { outcome: 'NOOP' };
     }
 
     const alreadyIssued = payment.virtualAccountNumber === toss.virtualAccount.accountNumber;
@@ -121,7 +154,7 @@ export class PaymentStateService {
         manager,
       );
     }
-    return alreadyIssued ? 'NOOP' : 'VIRTUAL_ACCOUNT_ISSUED';
+    return { outcome: alreadyIssued ? 'NOOP' : 'VIRTUAL_ACCOUNT_ISSUED' };
   }
 
   private async applyDone(manager: EntityManager, payment: Payment): Promise<PaymentSyncOutcome> {
@@ -143,6 +176,16 @@ export class PaymentStateService {
       payment.status = PaymentStatus.CONFIRMED;
       payment.confirmedAt = new Date();
       return 'CAPTURED_AFTER_CANCEL';
+    }
+    if (CAPTURED_PAYMENT_STATUSES.includes(payment.status) && payment.order.paymentHoldAt) {
+      // 입금 취소로 보류했던 주문에 결제가 다시 확인됐습니다.
+      await manager.update(
+        Order,
+        { id: payment.order.id, paymentHoldAt: Not(IsNull()) },
+        { paymentHoldAt: null, paymentHoldReason: null },
+      );
+      payment.order.paymentHoldAt = null;
+      return 'HOLD_RELEASED';
     }
     return 'NOOP';
   }

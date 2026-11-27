@@ -1,4 +1,4 @@
-import type { TossPaymentMethod } from '@/lib/toss-payments';
+import { isTestPaymentMode, type TossPaymentMethod } from '@/lib/toss-payments';
 
 const OPTIONS: Array<{ method: TossPaymentMethod; label: string; description: string }> = [
   {
@@ -18,31 +18,38 @@ export function PaymentMethodSelector({
   onChange: (method: TossPaymentMethod) => void;
 }): JSX.Element {
   return (
-    <div className="mb-2.5 grid grid-cols-2 gap-2">
-      {OPTIONS.map((option) => (
-        <label
-          key={option.method}
-          className={`flex min-h-12 cursor-pointer flex-col items-center justify-center rounded px-2 py-2 text-center transition-colors ${
-            value === option.method
-              ? 'bg-brand-600 text-white'
-              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-          }`}
-        >
-          <input
-            type="radio"
-            name="paymentMethod"
-            checked={value === option.method}
-            onChange={() => onChange(option.method)}
-            className="sr-only"
-          />
-          <span className="text-[15px] font-semibold">{option.label}</span>
-          <span
-            className={`text-[11px] ${value === option.method ? 'text-white/80' : 'text-gray-500'}`}
+    <>
+      {isTestPaymentMode() && (
+        <p className="mb-2 rounded bg-accent-50 px-3 py-2 text-xs font-semibold text-accent-600">
+          테스트 결제 모드입니다. 실제로 결제되지 않으며, 주문한 상품은 발송되지 않아요.
+        </p>
+      )}
+      <div className="mb-2.5 grid grid-cols-2 gap-2">
+        {OPTIONS.map((option) => (
+          <label
+            key={option.method}
+            className={`flex min-h-12 cursor-pointer flex-col items-center justify-center rounded px-2 py-2 text-center transition-colors ${
+              value === option.method
+                ? 'bg-brand-600 text-white'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
           >
-            {option.description}
-          </span>
-        </label>
-      ))}
-    </div>
+            <input
+              type="radio"
+              name="paymentMethod"
+              checked={value === option.method}
+              onChange={() => onChange(option.method)}
+              className="sr-only"
+            />
+            <span className="text-[15px] font-semibold">{option.label}</span>
+            <span
+              className={`text-[11px] ${value === option.method ? 'text-white/80' : 'text-gray-500'}`}
+            >
+              {option.description}
+            </span>
+          </label>
+        ))}
+      </div>
+    </>
   );
 }

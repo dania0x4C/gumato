@@ -26,6 +26,7 @@ export interface TossVirtualAccount {
   // 타임존 표기가 없는 KST 시각입니다(yyyy-MM-dd'T'HH:mm:ss).
   dueDate: string;
   expired?: boolean;
+  // 가상계좌 환불 진행 상태: NONE, PENDING, FAILED, PARTIAL_FAILED, COMPLETED
   refundStatus?: string;
 }
 
@@ -52,6 +53,8 @@ export interface TossRefundReceiveAccount {
 export interface TossCancelRequest {
   cancelReason: string;
   cancelAmount?: number;
+  // 면세 상점·복합 과세 상점에서 취소 금액 중 면세 금액입니다.
+  taxFreeAmount?: number;
   refundReceiveAccount?: TossRefundReceiveAccount;
 }
 

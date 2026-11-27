@@ -15,6 +15,17 @@ export interface PaymentConfig {
   virtualAccountValidHours: number;
   // 카드 결제창을 연 뒤 재고를 붙잡아두는 시간(분). 토스 결제 세션(10분)보다 넉넉하게 둡니다.
   cardPaymentHoldMinutes: number;
+  // 운영(NODE_ENV=production)에서 test_ 키를 쓰면 돈 없이 결제완료가 되므로 기본적으로 막습니다.
+  // 스테이징처럼 의도적으로 운영 빌드에 테스트 키를 쓰는 경우에만 true로 둡니다.
+  allowTestKeysInProduction: boolean;
+  // 토스와 "복합 과세 상점"으로 계약했지만 실제로는 전 품목이 면세(미가공 농산물)일 때 true로
+  // 둡니다. 결제·취소 요청에 면세 금액(taxFreeAmount)을 결제 금액 전체로 함께 보냅니다. "면세
+  // 상점"으로 계약했다면 토스가 자동으로 전액 면세 처리하므로 false 그대로 둡니다.
+  sendTaxFreeAmount: boolean;
+  // 토스 개발자센터 웹훅 "보안 키"입니다. 설정하면 웹훅 서명 헤더를 검증합니다(선택).
+  webhookSecurityKey: string;
+  // 결제 이상(취소된 주문에 입금, 입금 취소 등) 알림을 문자로 받을 관리자 휴대폰 번호(쉼표 구분)
+  adminAlertPhones: string[];
 }
 
 export const paymentConfig = (): { payment: PaymentConfig } => ({
@@ -25,5 +36,12 @@ export const paymentConfig = (): { payment: PaymentConfig } => ({
     bankTransferEnabled: process.env.BANK_TRANSFER_ENABLED === 'true',
     virtualAccountValidHours: Number(process.env.VIRTUAL_ACCOUNT_VALID_HOURS ?? 24),
     cardPaymentHoldMinutes: Number(process.env.CARD_PAYMENT_HOLD_MINUTES ?? 30),
+    allowTestKeysInProduction: process.env.ALLOW_TEST_PAYMENT_KEYS === 'true',
+    sendTaxFreeAmount: process.env.TOSS_SEND_TAX_FREE_AMOUNT === 'true',
+    webhookSecurityKey: process.env.TOSS_WEBHOOK_SECURITY_KEY ?? '',
+    adminAlertPhones: (process.env.ADMIN_ALERT_PHONES ?? '')
+      .split(',')
+      .map((phone) => phone.trim())
+      .filter(Boolean),
   },
 });

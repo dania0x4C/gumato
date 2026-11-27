@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { PaymentService } from '../../application/payment.service';
 import { InitiatePaymentDto } from '../../dto/initiate-payment.dto';
 import { RequestRefundDto } from '../../dto/request-refund.dto';
+import { SubmitRefundAccountDto } from '../../dto/submit-refund-account.dto';
 import { PaymentResponseDto, toPaymentResponseDto } from '../../dto/payment-response.dto';
 import { JwtAuthGuard } from '../../../../core/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../core/decorators/current-user.decorator';
@@ -59,6 +60,22 @@ export class PaymentController {
       reasonCategory: dto.reasonCategory,
       refundAccount: dto.refundAccount,
     });
+    return toPaymentResponseDto(payment);
+  }
+
+  // 취소된 주문에 가상계좌 입금이 들어온 경우, 고객이 환불받을 계좌를 입력하면 바로 환불합니다.
+  @Patch(':orderId/refund-account')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async submitRefundAccount(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('orderId') orderId: string,
+    @Body() dto: SubmitRefundAccountDto,
+  ): Promise<PaymentResponseDto> {
+    const payment = await this.paymentService.submitRefundAccountForUser(
+      currentUser.userId,
+      orderId,
+      dto.refundAccount,
+    );
     return toPaymentResponseDto(payment);
   }
 }

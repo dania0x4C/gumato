@@ -1,4 +1,5 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, RawBodyRequest, Req } from '@nestjs/common';
+import { Request } from 'express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { PaymentService } from '../../application/payment.service';
 import { TossWebhookService } from '../../application/toss-webhook.service';
@@ -49,8 +50,12 @@ export class TossPaymentController {
   @Post('toss/webhook')
   @HttpCode(200)
   @SkipThrottle()
-  async webhook(@Body() body: TossWebhookBody): Promise<{ ok: true }> {
-    await this.webhookService.handle(body ?? {});
+  async webhook(
+    @Req() req: RawBodyRequest<Request>,
+    @Body() body: TossWebhookBody,
+  ): Promise<{ ok: true }> {
+    this.webhookService.verifySignature(req.rawBody, req.headers);
+    await this.webhookService.handleWithinBudget(body ?? {});
     return { ok: true };
   }
 }

@@ -38,6 +38,8 @@ export interface TossCheckoutDto {
   // 숫자만(하이픈 없이) 보냅니다. 토스 SDK 형식입니다.
   customerMobilePhone: string;
   virtualAccountValidHours: number;
+  // 복합 과세 상점으로 계약했지만 전 품목 면세일 때만 들어갑니다(TOSS_SEND_TAX_FREE_AMOUNT).
+  taxFreeAmount?: number;
 }
 
 export interface PaymentResponseDto {
@@ -63,6 +65,7 @@ export interface PaymentResponseDto {
   refundRequestRejectNote: string | null;
   virtualAccount: VirtualAccountResponseDto | null;
   providerStatus: string | null;
+  providerRefundStatus: string | null;
   createdAt: Date;
   bankAccount?: BankConfig;
   checkout?: TossCheckoutDto;
@@ -125,6 +128,7 @@ export const toPaymentResponseDto = (
         }
       : null,
   providerStatus: payment.providerStatus ?? null,
+  providerRefundStatus: payment.providerRefundStatus ?? null,
   createdAt: payment.createdAt,
   bankAccount: payment.method === PaymentMethod.BANK_TRANSFER ? extras.bankAccount : undefined,
   checkout: extras.checkout,

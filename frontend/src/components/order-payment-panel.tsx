@@ -45,6 +45,8 @@ export interface PaymentPanelActions {
     reasonCategory: string;
     refundAccount?: RefundAccountInput;
   }) => Promise<void>;
+  // 취소된 주문에 가상계좌 입금이 들어온 경우, 환불받을 계좌를 보내 바로 환불받습니다.
+  submitRefundAccount: (account: RefundAccountInput) => Promise<void>;
 }
 
 const CANCELABLE_BY_CUSTOMER = ['PENDING_PAYMENT', 'PAID'];
@@ -97,7 +99,35 @@ export function OrderPaymentPanel({
   const [isRequestingRefund, setIsRequestingRefund] = useState(false);
   const [refundError, setRefundError] = useState<string | null>(null);
 
+  const [lateDepositAccount, setLateDepositAccount] =
+    useState<RefundAccountInput>(EMPTY_REFUND_ACCOUNT);
+  const [isSubmittingLateDeposit, setIsSubmittingLateDeposit] = useState(false);
+
   const waitingForDeposit = isWaitingForDeposit(payment);
+  // 주문이 취소된 뒤에 입금이 들어온 경우입니다(돌려받을 계좌가 필요).
+  const paidAfterCancel = order.status === 'CANCELED' && isCaptured(payment);
+
+  const handleLateDepositRefund = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (isSubmittingLateDeposit) {
+      return;
+    }
+    if (!isRefundAccountFilled(lateDepositAccount)) {
+      setError('환불받을 계좌를 정확히 입력해주세요.');
+      return;
+    }
+    setIsSubmittingLateDeposit(true);
+    setError(null);
+    try {
+      await actions.submitRefundAccount(lateDepositAccount);
+      setNotice('환불을 접수했어요. 영업일 기준 2일 안에 입금됩니다.');
+      onChanged();
+    } catch (err) {
+      setError(getErrorMessage(err, '환불 요청에 실패했습니다.'));
+    } finally {
+      setIsSubmittingLateDeposit(false);
+    }
+  };
   const isVirtualAccountCaptured = isCaptured(payment) && payment?.method === 'VIRTUAL_ACCOUNT';
   const needsPayment =
     order.status === 'PENDING_PAYMENT' && !waitingForDeposit && payment?.method !== 'BANK_TRANSFER';
@@ -252,7 +282,28 @@ export function OrderPaymentPanel({
         </div>
       )}
 
-      {payment?.refundRequestedAt && <p className="text-xs text-gray-500">환불 요청됨 (검토 중)</p>}
+      {paidAfterCancel && (
+        <form
+          onSubmit={handleLateDepositRefund}
+          className="flex flex-col gap-2 rounded-xl bg-accent-50 p-3"
+        >
+          <p className="text-xs font-semibold text-accent-600">
+            주문이 취소된 뒤에 입금이 확인됐어요. 돌려받을 계좌를 입력해주시면 바로 환불해드려요.
+          </p>
+          <RefundAccountFields value={lateDepositAccount} onChange={setLateDepositAccount} />
+          <button
+            type="submit"
+            disabled={isSubmittingLateDeposit}
+            className="btn btn-sm btn-primary"
+          >
+            {isSubmittingLateDeposit ? '접수하는 중...' : '환불받기'}
+          </button>
+        </form>
+      )}
+
+      {payment?.refundRequestedAt && !paidAfterCancel && (
+        <p className="text-xs text-gray-500">환불 요청됨 (검토 중)</p>
+      )}
       {payment?.refundRequestRejectedAt && !payment.refundRequestedAt && (
         <p className="text-xs text-gray-500">
           환불 요청이 반려되었어요

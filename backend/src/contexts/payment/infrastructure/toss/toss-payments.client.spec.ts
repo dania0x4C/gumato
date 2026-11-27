@@ -18,7 +18,7 @@ describe('TossPaymentsClient', () => {
         .mockImplementation((key: string) =>
           key === 'payment.tossSecretKey'
             ? secretKey
-            : key === 'payment.tossApiBaseUrl'
+            : key === 'payment.tossApiBaseUrl' || key.startsWith('app.')
               ? undefined
               : 1000,
         ),
@@ -86,5 +86,45 @@ describe('TossPaymentsClient', () => {
 
     await expect(client.getPayment('pk-1')).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('keyProblem(키 설정 실수 차단)', () => {
+    const build = (values: Record<string, unknown>) =>
+      new TossPaymentsClient({
+        get: jest.fn().mockImplementation((key: string) => values[key]),
+      } as unknown as ConfigService);
+
+    it('운영(공개 배포)에서 테스트 키면 결제를 막는다', () => {
+      const prod = build({ 'payment.tossSecretKey': 'test_sk_x', 'app.nodeEnv': 'production' });
+      expect(prod.keyProblem()).toContain('테스트 키');
+      expect(prod.isConfigured()).toBe(false);
+
+      const httpsFront = build({
+        'payment.tossSecretKey': 'test_sk_x',
+        'app.nodeEnv': 'development',
+        'app.frontendUrl': 'https://gumato.kro.kr',
+      });
+      expect(httpsFront.isConfigured()).toBe(false);
+    });
+
+    it('명시적으로 허용하면(스테이징) 운영에서도 테스트 키를 쓸 수 있다', () => {
+      const staging = build({
+        'payment.tossSecretKey': 'test_sk_x',
+        'app.nodeEnv': 'production',
+        'payment.allowTestKeysInProduction': true,
+      });
+      expect(staging.isConfigured()).toBe(true);
+    });
+
+    it('결제위젯 연동 키(gsk)는 막는다', () => {
+      expect(build({ 'payment.tossSecretKey': 'test_gsk_x' }).keyProblem()).toContain('결제위젯');
+    });
+
+    it('로컬 개발의 테스트 키와 운영의 라이브 키는 정상', () => {
+      expect(build({ 'payment.tossSecretKey': 'test_sk_x' }).isConfigured()).toBe(true);
+      expect(
+        build({ 'payment.tossSecretKey': 'live_sk_x', 'app.nodeEnv': 'production' }).isConfigured(),
+      ).toBe(true);
+    });
   });
 });

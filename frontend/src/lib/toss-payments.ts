@@ -15,6 +15,8 @@ export interface TossCheckout {
   customerEmail: string | null;
   customerMobilePhone: string;
   virtualAccountValidHours: number;
+  // 복합 과세 상점인데 전 품목 면세일 때만 서버가 넣어줍니다.
+  taxFreeAmount?: number;
 }
 
 interface TossPaymentInstance {
@@ -70,6 +72,11 @@ export function isOnlinePaymentAvailable(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY);
 }
 
+// 테스트 키로 빌드됐는지 여부입니다. 테스트 결제는 실제 돈이 오가지 않으므로 화면에 알립니다.
+export function isTestPaymentMode(): boolean {
+  return (process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY ?? '').startsWith('test_');
+}
+
 // 토스 결제창을 엽니다. 결제를 마치면 successUrl(/payments/toss/success)로, 고객이 닫거나
 // 실패하면 failUrl로 브라우저가 이동하므로 정상 흐름에서는 이 함수가 반환되지 않습니다.
 // 결제창을 열지 못했을 때(스크립트 로드 실패 등)만 에러가 발생합니다.
@@ -94,6 +101,7 @@ export async function requestTossPayment(
     customerName: checkout.customerName,
     customerEmail: checkout.customerEmail ?? undefined,
     customerMobilePhone: checkout.customerMobilePhone || undefined,
+    taxFreeAmount: checkout.taxFreeAmount,
     successUrl: `${origin}/payments/toss/success`,
     failUrl: `${origin}/payments/toss/fail`,
   };

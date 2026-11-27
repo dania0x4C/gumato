@@ -11,7 +11,8 @@ import { requestContextMiddleware } from './core/context/request-context.middlew
 import { isPublicDeployment } from './core/config/deployment.util';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: 토스 웹훅 서명(HMAC)은 파싱 전 원문 그대로를 기준으로 계산되므로 원문을 보관합니다.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const configService = app.get(ConfigService);
 
   // 기본값(또는 빈 값) 시크릿으로 서명된 토큰은 누구나 위조할 수 있어(관리자 토큰 포함),

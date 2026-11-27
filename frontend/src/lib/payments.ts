@@ -47,6 +47,8 @@ export interface Payment {
   refundRequestRejectNote: string | null;
   virtualAccount: VirtualAccount | null;
   providerStatus: string | null;
+  // 가상계좌 환불의 실제 입금 진행 상태(FAILED면 고객 계좌로 입금 실패)
+  providerRefundStatus: string | null;
   createdAt: string;
   bankAccount?: BankAccount;
   checkout?: TossCheckout;

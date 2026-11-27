@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, LessThan, Repository } from 'typeorm';
 import * as Sentry from '@sentry/nestjs';
 import { Payment } from '../domain/payment.entity';
 import { PaymentMethod } from '../domain/payment-method.enum';
@@ -329,6 +329,49 @@ export class OrderCancellationService {
       paymentId: payment?.id ?? null,
     });
     return { order: canceled, refundStatus: 'NONE' };
+  }
+
+  // 전액 환불됐는데 주문이 아직 결제완료/준비중 등으로 남은 건을 정리합니다(대사 크론).
+  // 환불 → 주문 취소 사이에 서버가 죽거나, 환불 결과를 늦게 확인한 경우 주문이 그대로 남아
+  // 발송될 수 있어서입니다. 진행 중인 취소 흐름과 겹치지 않도록 환불 후 2분이 지난 건만 봅니다.
+  async repairRefundedOrders(): Promise<number> {
+    const payments = await this.paymentRepository.find({
+      where: {
+        status: PaymentStatus.REFUNDED,
+        refundedAt: LessThan(new Date(Date.now() - 2 * 60 * 1000)),
+        order: { status: In([...CANCELABLE_BY_ADMIN, ...SHIPPED_STATUSES]) },
+      },
+      take: 50,
+    });
+    let repaired = 0;
+    for (const payment of payments) {
+      try {
+        if (CANCELABLE_BY_ADMIN.includes(payment.order.status)) {
+          await this.orderService.cancelOrder(payment.order.id, {
+            reason: '환불 완료 후 주문 상태 자동 정리',
+            reasonCategory: payment.refundReasonCategory ?? CancellationReasonCategory.OTHER,
+            changedByEmail: 'system',
+            allowedFrom: CANCELABLE_BY_ADMIN,
+          });
+        } else {
+          await this.orderService.markRefunded(
+            payment.order.id,
+            'system',
+            '환불 완료 후 주문 상태 자동 정리',
+          );
+        }
+        repaired += 1;
+      } catch (error) {
+        Sentry.captureException(error);
+      }
+    }
+    if (repaired > 0) {
+      this.alertService.notifyAdmins(
+        '환불된 주문 상태 정리',
+        `환불은 끝났지만 주문 상태가 남아 있던 ${repaired}건을 자동으로 취소/환불 처리했습니다. 해당 주문이 발송되지 않았는지 확인해주세요.`,
+      );
+    }
+    return repaired;
   }
 
   private async findPaymentOrFail(paymentId: string): Promise<Payment> {

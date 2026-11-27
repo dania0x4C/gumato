@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { PaymentService } from './payment.service';
 import { PaymentReconcileService } from './payment-reconcile.service';
 import { PaymentStateService } from './payment-state.service';
+import { PaymentRefundService } from './payment-refund.service';
 import { Payment } from '../domain/payment.entity';
 import { PaymentMethod } from '../domain/payment-method.enum';
 import { PaymentStatus } from '../domain/payment-status.enum';
@@ -65,6 +66,7 @@ describe('PaymentService', () => {
   let reconcileService: jest.Mocked<
     Pick<PaymentReconcileService, 'syncFromToss' | 'applyAndHandle'>
   >;
+  let refundService: jest.Mocked<Pick<PaymentRefundService, 'refund'>>;
   let service: PaymentService;
 
   beforeEach(() => {
@@ -96,6 +98,12 @@ describe('PaymentService', () => {
         .mockImplementation((p) => Promise.resolve({ payment: p, outcome: 'NOOP' })),
       applyAndHandle: jest.fn(),
     };
+    refundService = {
+      refund: jest.fn().mockResolvedValue({
+        payment: buildPayment({ status: PaymentStatus.REFUNDED }),
+        status: 'DONE',
+      }),
+    };
     service = new PaymentService(
       paymentRepository as unknown as Repository<Payment>,
       {} as DataSource,
@@ -107,6 +115,7 @@ describe('PaymentService', () => {
       tossClient as unknown as TossPaymentsClient,
       {} as PaymentStateService,
       reconcileService as unknown as PaymentReconcileService,
+      refundService as unknown as PaymentRefundService,
     );
   });
 
@@ -358,6 +367,65 @@ describe('PaymentService', () => {
           reasonCategory: CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('면세 금액(taxFreeAmount)', () => {
+    it('설정이 켜져 있으면 결제창 값에 결제 금액 전체를 면세 금액으로 넣는다', async () => {
+      config['payment.sendTaxFreeAmount'] = true;
+
+      const { checkout } = await service.initiate(
+        'user-1',
+        'order-1',
+        PaymentMethod.CARD,
+        undefined,
+      );
+
+      expect(checkout?.taxFreeAmount).toBe(10000);
+    });
+
+    it('기본값(면세 상점 계약)에서는 보내지 않는다', async () => {
+      const { checkout } = await service.initiate(
+        'user-1',
+        'order-1',
+        PaymentMethod.CARD,
+        undefined,
+      );
+
+      expect(checkout?.taxFreeAmount).toBeUndefined();
+    });
+  });
+
+  describe('submitRefundAccount(취소된 주문에 들어온 입금)', () => {
+    it('취소된 주문에 돈이 들어온 경우 고객이 입력한 계좌로 바로 환불한다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder(OrderStatus.CANCELED));
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ method: PaymentMethod.VIRTUAL_ACCOUNT, status: PaymentStatus.CONFIRMED }),
+      );
+      const account = { bankCode: '88', accountNumber: '110123456789', holderName: '홍길동' };
+
+      await service.submitRefundAccountForUser('user-1', 'order-1', account);
+
+      expect(refundService.refund).toHaveBeenCalledWith(
+        'payment-1',
+        expect.objectContaining({ refundReceiveAccount: account, actorEmail: 'customer' }),
+      );
+    });
+
+    it('진행 중인 주문이나 돈이 안 들어온 결제는 거부한다', async () => {
+      orderService.findByIdForUser.mockResolvedValue(buildOrder(OrderStatus.PAID));
+      paymentRepository.findOne.mockResolvedValue(
+        buildPayment({ status: PaymentStatus.CONFIRMED }),
+      );
+
+      await expect(
+        service.submitRefundAccountForUser('user-1', 'order-1', {
+          bankCode: '88',
+          accountNumber: '110123456789',
+          holderName: '홍길동',
+        }),
+      ).rejects.toThrow('환불할 입금 내역이 없는 주문입니다.');
+      expect(refundService.refund).not.toHaveBeenCalled();
     });
   });
 });

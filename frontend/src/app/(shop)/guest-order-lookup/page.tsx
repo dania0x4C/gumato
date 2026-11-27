@@ -81,6 +81,9 @@ export default function GuestOrderLookupPage(): JSX.Element {
         requestRefund: async (body) => {
           await apiClient.patch('/api/payments/guest/request-refund', { ...identity, ...body });
         },
+        submitRefundAccount: async (refundAccount) => {
+          await apiClient.patch('/api/payments/guest/refund-account', { ...identity, refundAccount });
+        },
       }
     : null;
 

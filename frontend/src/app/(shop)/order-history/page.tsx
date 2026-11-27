@@ -9,7 +9,7 @@ import { getOrderStatusLabel } from '@/lib/order-status';
 import { getTrackingUrl } from '@/lib/courier-tracking';
 import { LoginRequired } from '@/components/login-required';
 import { OrderPaymentPanel } from '@/components/order-payment-panel';
-import type { Payment, RefundStatus } from '@/lib/payments';
+import type { Payment, RefundAccountInput, RefundStatus } from '@/lib/payments';
 
 interface OrderItemSummary {
   productId: string;
@@ -129,6 +129,9 @@ export default function OrderHistoryPage(): JSX.Element {
       refundAccount?: unknown;
     }) => {
       await apiClient.patch(`/api/payments/${order.id}/request-refund`, body);
+    },
+    submitRefundAccount: async (refundAccount: RefundAccountInput) => {
+      await apiClient.patch(`/api/payments/${order.id}/refund-account`, { refundAccount });
     },
   });
 

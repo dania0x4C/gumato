@@ -5,6 +5,7 @@ import { PaymentService } from '../../application/payment.service';
 import { GuestInitiatePaymentDto } from '../../dto/guest-initiate-payment.dto';
 import { GuestRequestRefundDto } from '../../dto/guest-request-refund.dto';
 import { GuestOrderIdentityDto } from '../../dto/guest-order-identity.dto';
+import { GuestSubmitRefundAccountDto } from '../../dto/submit-refund-account.dto';
 import { PaymentResponseDto, toPaymentResponseDto } from '../../dto/payment-response.dto';
 import { BankConfig } from '../../../../core/config/bank.config';
 
@@ -47,6 +48,16 @@ export class GuestPaymentController {
     const payment = await this.paymentService.requestRefundForGuest(
       { orderNumber: dto.orderNumber, recipientPhone: dto.recipientPhone },
       { reason: dto.reason, reasonCategory: dto.reasonCategory, refundAccount: dto.refundAccount },
+    );
+    return toPaymentResponseDto(payment);
+  }
+
+  @Patch('refund-account')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async submitRefundAccount(@Body() dto: GuestSubmitRefundAccountDto): Promise<PaymentResponseDto> {
+    const payment = await this.paymentService.submitRefundAccountForGuest(
+      { orderNumber: dto.orderNumber, recipientPhone: dto.recipientPhone },
+      dto.refundAccount,
     );
     return toPaymentResponseDto(payment);
   }

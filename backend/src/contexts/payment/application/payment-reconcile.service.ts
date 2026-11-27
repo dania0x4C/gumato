@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
+import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import * as Sentry from '@sentry/nestjs';
 import { Payment } from '../domain/payment.entity';
 import { PaymentMethod, TOSS_PAYMENT_METHODS } from '../domain/payment-method.enum';
@@ -75,8 +75,19 @@ export class PaymentReconcileService {
     return result;
   }
 
-  private async handleOutcome({ payment, outcome }: PaymentSyncResult): Promise<void> {
+  private async handleOutcome({
+    payment,
+    outcome,
+    virtualAccountRefundFailed,
+    holdApplied,
+  }: PaymentSyncResult): Promise<void> {
     const order = payment.order;
+    if (virtualAccountRefundFailed) {
+      this.alertService.notifyAdmins(
+        '가상계좌 환불 입금 실패',
+        `주문 ${order.orderNumber}의 환불금이 고객 계좌로 입금되지 못했습니다(${payment.providerRefundStatus}). 고객에게 계좌를 다시 확인한 뒤 토스페이먼츠 관리자 화면에서 환불 계좌를 수정해주세요.`,
+      );
+    }
     switch (outcome) {
       case 'VIRTUAL_ACCOUNT_ISSUED': {
         const due = payment.virtualAccountDueAt
@@ -106,7 +117,15 @@ export class PaymentReconcileService {
       case 'DEPOSIT_REVERSED':
         this.alertService.notifyAdmins(
           '입금 취소(은행 오류)',
-          `주문 ${order.orderNumber}의 가상계좌 입금이 은행 측에서 취소되어 입금대기 상태로 돌아갔습니다. 발송 전이라면 발송을 보류하고 토스페이먼츠 관리자 화면에서 확인해주세요.`,
+          holdApplied
+            ? `주문 ${order.orderNumber}의 가상계좌 입금이 은행 측에서 취소되어 "결제 보류"로 발송을 막았습니다. 다시 입금되면 자동으로 풀립니다. 토스페이먼츠 관리자 화면에서 확인해주세요.`
+            : `주문 ${order.orderNumber}의 가상계좌 입금이 은행 측에서 취소되었는데 이미 발송된 주문입니다. 고객에게 연락해 결제를 확인해주세요.`,
+        );
+        break;
+      case 'HOLD_RELEASED':
+        this.alertService.notifyAdmins(
+          '결제 보류 해제',
+          `주문 ${order.orderNumber}의 결제가 다시 확인되어 결제 보류를 풀었습니다. 발송을 진행해도 됩니다.`,
         );
         break;
       case 'REFUND_SYNCED':
@@ -148,6 +167,11 @@ export class PaymentReconcileService {
       refundRequestReason: '취소된 주문에 입금됨 — 고객 환불계좌 확인 후 환불 필요',
       refundRequestReasonCategory: CancellationReasonCategory.OTHER,
     });
+    // 고객이 주문조회 화면에서 환불받을 계좌를 직접 입력하면 바로 자동 환불됩니다.
+    this.notify(
+      payment.order.recipientPhone,
+      `[Gumato] 취소된 주문(${payment.order.orderNumber})에 입금이 확인되었어요. 주문 조회 화면에서 환불받을 계좌를 입력해주시면 바로 돌려드릴게요.`,
+    );
     this.alertService.notifyAdmins(
       '취소된 주문에 입금',
       `주문 ${payment.order.orderNumber}(연락처 ${payment.order.recipientPhone})이 취소된 뒤 ${Number(payment.amount).toLocaleString()}원이 입금되었습니다. 고객에게 환불계좌를 받아 관리자 화면에서 환불해주세요.`,
@@ -193,6 +217,48 @@ export class PaymentReconcileService {
         this.logger.warn(`결제 대사 실패 (${payment.id}): ${String(error)}`);
       }
     }
+  }
+
+  // 하루 한 번, 최근 결제완료/환불 건을 토스 기준으로 다시 맞춥니다. 웹훅이 유실되면 토스
+  // 관리자 화면에서 직접 한 취소나 가상계좌 환불 입금 실패를 알 방법이 없어서입니다.
+  async reconcileRecentCapturedPayments(
+    days = 30,
+  ): Promise<{ checked: number; changed: number; failed: number }> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const payments = await this.paymentRepository.find({
+      where: {
+        method: In(TOSS_PAYMENT_METHODS),
+        status: In([
+          PaymentStatus.CONFIRMED,
+          PaymentStatus.PARTIALLY_REFUNDED,
+          PaymentStatus.REFUNDED,
+        ]),
+        providerPaymentKey: Not(IsNull()),
+        confirmedAt: MoreThan(since),
+      },
+      take: 1000,
+    });
+
+    let changed = 0;
+    let failed = 0;
+    for (const payment of payments) {
+      try {
+        const { outcome, virtualAccountRefundFailed } = await this.syncFromToss(payment);
+        if (outcome !== 'NOOP' || virtualAccountRefundFailed) {
+          changed += 1;
+        }
+      } catch (error) {
+        failed += 1;
+        this.logger.warn(`일일 대사 실패 (${payment.id}): ${String(error)}`);
+      }
+    }
+    if (changed > 0 || failed > 0) {
+      this.alertService.notifyAdmins(
+        '일일 결제 대사 결과',
+        `최근 ${days}일 결제 ${payments.length}건을 토스와 대조했습니다. 상태가 바뀌어 반영한 건 ${changed}건, 확인하지 못한 건 ${failed}건입니다. 관리자 화면에서 해당 주문을 확인해주세요.`,
+      );
+    }
+    return { checked: payments.length, changed, failed };
   }
 
   private notify(phone: string, message: string): void {

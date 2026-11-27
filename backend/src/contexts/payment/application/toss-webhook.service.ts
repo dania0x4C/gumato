@@ -1,11 +1,19 @@
 import { timingSafeEqual } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as Sentry from '@sentry/nestjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
 import { TossPaymentsClient } from '../infrastructure/toss/toss-payments.client';
 import { TossWebhookBody } from '../infrastructure/toss/toss-payment.types';
+import { verifyTossWebhookSignature } from '../infrastructure/toss/toss-webhook-signature';
 import { PaymentReconcileService } from './payment-reconcile.service';
+
+// 토스는 10초 안에 200을 받지 못하면 실패로 보고 재전송합니다. 처리(토스 조회 + DB 반영)가
+// 이보다 오래 걸리면 먼저 200으로 응답하고 처리는 계속 이어갑니다. 그 사이 실패해도 5분 대사
+// 크론과 일일 대사가 같은 결과로 맞추므로 유실되지 않습니다.
+export const WEBHOOK_RESPONSE_BUDGET_MS = 8_000;
 
 const safeEqual = (a: string, b: string): boolean => {
   const left = Buffer.from(a);
@@ -31,7 +39,58 @@ export class TossWebhookService {
     private readonly paymentRepository: Repository<Payment>,
     private readonly tossClient: TossPaymentsClient,
     private readonly reconcileService: PaymentReconcileService,
+    private readonly configService: ConfigService,
   ) {}
+
+  // 웹훅 보안 키를 설정한 경우에만 서명을 검증합니다. 서명 검증이 없어도 상태는 토스 조회로만
+  // 반영하므로 안전하지만, 위조 요청이 우리 서버에서 토스 조회를 일으키는 것까지 막습니다.
+  verifySignature(
+    rawBody: Buffer | undefined,
+    headers: Record<string, string | string[] | undefined>,
+  ): void {
+    const securityKey = this.configService.get<string>('payment.webhookSecurityKey');
+    if (!securityKey) {
+      return;
+    }
+    const header = (name: string): string | undefined => {
+      const value = headers[name];
+      return Array.isArray(value) ? value[0] : value;
+    };
+    const result = verifyTossWebhookSignature({
+      rawBody: rawBody?.toString('utf8') ?? '',
+      signatureHeader: header('tosspayments-webhook-signature'),
+      transmissionTimeHeader: header('tosspayments-webhook-transmission-time'),
+      securityKey,
+    });
+    if (!result.ok) {
+      this.logger.warn(`토스 웹훅 서명 검증 실패: ${result.reason}`);
+      throw new UnauthorizedException('웹훅 서명이 올바르지 않습니다.');
+    }
+  }
+
+  // 응답 시간 안에 끝나면 결과(오류 포함)를 그대로 돌려주고, 넘기면 200으로 먼저 응답합니다.
+  async handleWithinBudget(
+    body: TossWebhookBody,
+    budgetMs = WEBHOOK_RESPONSE_BUDGET_MS,
+  ): Promise<void> {
+    const work = this.handle(body);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), budgetMs);
+    });
+    try {
+      const result = await Promise.race([work.then(() => 'done' as const), timeout]);
+      if (result === 'timeout') {
+        this.logger.warn('웹훅 처리가 길어져 먼저 응답하고 이어서 처리합니다.');
+        work.catch((error) => {
+          Sentry.captureException(error);
+          this.logger.error(`웹훅 후속 처리 실패(대사 크론이 다시 맞춥니다): ${String(error)}`);
+        });
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   async handle(body: TossWebhookBody): Promise<void> {
     const orderId = body.data?.orderId ?? body.orderId;
