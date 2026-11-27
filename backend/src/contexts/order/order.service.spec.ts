@@ -45,7 +45,7 @@ describe('OrderService', () => {
   let emailService: jest.Mocked<EmailService>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
   let restockSubscriptionService: jest.Mocked<
-    Pick<RestockSubscriptionService, 'autoSubscribeWishlistedUsers'>
+    Pick<RestockSubscriptionService, 'autoSubscribeWishlistedUsers' | 'notifySubscribers'>
   >;
   let couponService: jest.Mocked<
     Pick<CouponService, 'applyCoupon' | 'linkUsageToOrder' | 'releaseUsageForOrder'>
@@ -67,12 +67,18 @@ describe('OrderService', () => {
         if (entity === Order) {
           return {
             setLock: jest.fn().mockReturnThis(),
+            select: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getRawMany: jest.fn().mockResolvedValue([]),
             where: jest.fn().mockReturnThis(),
             getOne: jest.fn().mockImplementation(() => Promise.resolve(currentLockedOrder)),
           };
         }
         return {
           setLock: jest.fn().mockReturnThis(),
+          select: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
           where: jest.fn().mockReturnThis(),
           getMany: jest.fn().mockResolvedValue([]),
         };
@@ -103,6 +109,7 @@ describe('OrderService', () => {
     stockMovementService = { record: jest.fn().mockResolvedValue(undefined) };
     restockSubscriptionService = {
       autoSubscribeWishlistedUsers: jest.fn().mockResolvedValue(undefined),
+      notifySubscribers: jest.fn().mockResolvedValue(undefined),
     };
     couponService = {
       applyCoupon: jest.fn(),
@@ -275,11 +282,14 @@ describe('OrderService', () => {
     });
   });
 
-  describe('createOrder - 입금기한 설정', () => {
-    it('설정된 시간(기본 24시간) 뒤를 입금 기한으로 저장한다', async () => {
+  describe('createOrder - 결제 기한 설정', () => {
+    it('결제를 시작하기 전까지 재고를 붙잡아둘 시간(분, checkoutHoldMinutes) 뒤를 기한으로 저장한다', async () => {
       const productRepoManager = {
         createQueryBuilder: jest.fn().mockReturnValue({
           setLock: jest.fn().mockReturnThis(),
+          select: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
           where: jest.fn().mockReturnThis(),
           getMany: jest
             .fn()
@@ -305,14 +315,18 @@ describe('OrderService', () => {
       const after = Date.now();
 
       const dueAt = (order.paymentDueAt as Date).getTime();
-      expect(dueAt).toBeGreaterThanOrEqual(before + 24 * 60 * 60 * 1000 - 1000);
-      expect(dueAt).toBeLessThanOrEqual(after + 24 * 60 * 60 * 1000 + 1000);
+      // configService mock은 숫자 설정에 모두 24를 돌려주므로 24분입니다.
+      expect(dueAt).toBeGreaterThanOrEqual(before + 24 * 60 * 1000 - 1000);
+      expect(dueAt).toBeLessThanOrEqual(after + 24 * 60 * 1000 + 1000);
     });
 
     it('배송 메시지를 저장하고, 비어 있으면 null로 저장한다', async () => {
       const productRepoManager = {
         createQueryBuilder: jest.fn().mockReturnValue({
           setLock: jest.fn().mockReturnThis(),
+          select: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
           where: jest.fn().mockReturnThis(),
           getMany: jest
             .fn()
@@ -348,6 +362,9 @@ describe('OrderService', () => {
       const productRepoManager = {
         createQueryBuilder: jest.fn().mockReturnValue({
           setLock: jest.fn().mockReturnThis(),
+          select: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
           where: jest.fn().mockReturnThis(),
           getMany: jest
             .fn()
@@ -385,6 +402,9 @@ describe('OrderService', () => {
       createQueryBuilder: jest.fn().mockImplementation((entity: unknown) => ({
         leftJoinAndSelect: jest.fn().mockReturnThis(),
         setLock: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
         where: jest.fn().mockReturnThis(),
         getMany: jest
           .fn()
@@ -493,6 +513,9 @@ describe('OrderService', () => {
     }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
       createQueryBuilder: jest.fn().mockReturnValue({
         setLock: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
         where: jest.fn().mockReturnThis(),
         getMany: jest.fn().mockResolvedValue([product]),
       }),
@@ -575,6 +598,9 @@ describe('OrderService', () => {
     }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
       createQueryBuilder: jest.fn().mockReturnValue({
         setLock: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
         where: jest.fn().mockReturnThis(),
         getMany: jest.fn().mockResolvedValue([product]),
       }),
@@ -638,6 +664,9 @@ describe('OrderService', () => {
     }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
       createQueryBuilder: jest.fn().mockReturnValue({
         setLock: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
         where: jest.fn().mockReturnThis(),
         getMany: jest.fn().mockResolvedValue([product]),
       }),
@@ -688,7 +717,7 @@ describe('OrderService', () => {
     });
   });
 
-  describe('cancelOrderAsAdmin - 옵션 상품 재고 복구', () => {
+  describe('cancelOrder - 옵션 상품 재고 복구', () => {
     it('옵션이 선택된 주문 항목을 취소하면 상품이 아닌 옵션의 재고를 복구한다', async () => {
       const option = { id: 'option-1', stock: 3 };
       const order = buildOrder(OrderStatus.PENDING_PAYMENT);
@@ -704,12 +733,18 @@ describe('OrderService', () => {
           if (entity === Order) {
             return {
               setLock: jest.fn().mockReturnThis(),
+              select: jest.fn().mockReturnThis(),
+              andWhere: jest.fn().mockReturnThis(),
+              getRawMany: jest.fn().mockResolvedValue([]),
               where: jest.fn().mockReturnThis(),
               getOne: jest.fn().mockResolvedValue(order),
             };
           }
           return {
             setLock: jest.fn().mockReturnThis(),
+            select: jest.fn().mockReturnThis(),
+            andWhere: jest.fn().mockReturnThis(),
+            getRawMany: jest.fn().mockResolvedValue([]),
             where: jest.fn().mockReturnThis(),
             getMany: jest.fn().mockResolvedValue(entity === ProductOption ? [option] : []),
           };
@@ -723,12 +758,11 @@ describe('OrderService', () => {
       );
       orderRepository.findOne.mockResolvedValue(order);
 
-      await service.cancelOrderAsAdmin(
-        'order-1',
-        '재고 복구 테스트',
-        'admin@example.com',
-        CancellationReasonCategory.OTHER,
-      );
+      await service.cancelOrder('order-1', {
+        reason: '재고 복구 테스트',
+        reasonCategory: CancellationReasonCategory.OTHER,
+        changedByEmail: 'admin@example.com',
+      });
 
       expect(option.stock).toBe(5);
       // 취소된 주문에서 쓴 쿠폰 사용도 같은 트랜잭션에서 되돌린다
@@ -761,6 +795,9 @@ describe('OrderService', () => {
     }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
       createQueryBuilder: jest.fn().mockReturnValue({
         setLock: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
         where: jest.fn().mockReturnThis(),
         getMany: jest.fn().mockResolvedValue([product]),
       }),
@@ -822,6 +859,9 @@ describe('OrderService', () => {
     }): { createQueryBuilder: jest.Mock; save: jest.Mock; create: jest.Mock } => ({
       createQueryBuilder: jest.fn().mockReturnValue({
         setLock: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
         where: jest.fn().mockReturnThis(),
         getMany: jest.fn().mockResolvedValue([product]),
       }),
@@ -948,43 +988,119 @@ describe('OrderService', () => {
     });
   });
 
-  describe('expireOverdueOrders', () => {
-    it('입금 기한이 지난 PENDING_PAYMENT 주문을 모두 취소하고 개수를 반환한다', async () => {
-      const overdue = buildOrder(OrderStatus.PENDING_PAYMENT, {
-        paymentDueAt: new Date(Date.now() - 1000),
-        items: [],
-      });
-      orderRepository.find.mockResolvedValue([overdue]);
-      currentLockedOrder = overdue;
+  describe('cancelOrder - 결제 흐름과의 연동', () => {
+    it('잠금 조회한 최신 상태가 allowedFrom에 없으면 취소하지 않는다(검사-취소 사이 경쟁 상태)', async () => {
+      const order = buildOrder(OrderStatus.PREPARING);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
 
-      const count = await service.expireOverdueOrders();
-
-      expect(count).toBe(1);
-      expect(overdue.status).toBe(OrderStatus.CANCELED);
-    });
-
-    it('만료된 주문이 없으면 아무것도 취소하지 않는다', async () => {
-      orderRepository.find.mockResolvedValue([]);
-
-      const count = await service.expireOverdueOrders();
-
-      expect(count).toBe(0);
+      await expect(
+        service.cancelOrder('order-1', {
+          reason: '단순 변심',
+          reasonCategory: CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
+          changedByEmail: 'customer@example.com',
+          allowedFrom: [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID],
+        }),
+      ).rejects.toThrow(BadRequestException);
       expect(managerMock.save).not.toHaveBeenCalled();
     });
 
-    it('자동 취소되어도 문자를 보내지 않는다(SMS는 주문접수 확인에만 사용)', async () => {
-      const overdue = buildOrder(OrderStatus.PENDING_PAYMENT, {
-        paymentDueAt: new Date(Date.now() - 1000),
-        items: [],
-        recipientPhone: '010-9999-8888',
-        orderNumber: 'G20260719-ABC123',
+    it('withinTransaction 콜백을 주문 취소와 같은 트랜잭션(manager)에서 실행한다', async () => {
+      const order = buildOrder(OrderStatus.PENDING_PAYMENT);
+      orderRepository.findOne.mockResolvedValue(order);
+      currentLockedOrder = order;
+      const withinTransaction = jest.fn().mockResolvedValue(undefined);
+
+      await service.cancelOrder('order-1', {
+        reason: '결제 기한 초과',
+        reasonCategory: CancellationReasonCategory.PAYMENT_TIMEOUT,
+        changedByEmail: 'system',
+        withinTransaction,
       });
-      orderRepository.find.mockResolvedValue([overdue]);
-      currentLockedOrder = overdue;
 
-      await service.expireOverdueOrders();
+      expect(withinTransaction).toHaveBeenCalledWith(
+        managerMock,
+        expect.objectContaining({ id: 'order-1' }),
+      );
+      expect(order.status).toBe(OrderStatus.CANCELED);
+    });
 
-      expect(notificationService.send).not.toHaveBeenCalled();
+    it('취소로 재고가 0에서 다시 생기면 재입고 알림을 보낸다', async () => {
+      const product = { id: 'product-1', stock: 0 };
+      const order = buildOrder(OrderStatus.PAID);
+      currentLockedOrder = order;
+      orderRepository.findOne.mockResolvedValue(order);
+      managerMock.find.mockResolvedValue([
+        { product: { id: 'product-1' }, productOption: null, quantity: 3 },
+      ] as never);
+      managerMock.createQueryBuilder.mockImplementation((entity: unknown) => {
+        if (entity === Order) {
+          return {
+            setLock: jest.fn().mockReturnThis(),
+            where: jest.fn().mockReturnThis(),
+            getOne: jest.fn().mockResolvedValue(order),
+          } as never;
+        }
+        return {
+          setLock: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          getMany: jest.fn().mockResolvedValue([product]),
+        } as never;
+      });
+
+      await service.cancelOrder('order-1', {
+        reason: '취소',
+        reasonCategory: CancellationReasonCategory.OTHER,
+        changedByEmail: 'admin@example.com',
+      });
+
+      expect(product.stock).toBe(3);
+      expect(restockSubscriptionService.notifySubscribers).toHaveBeenCalledWith('product-1', null);
+    });
+  });
+
+  describe('updateStatus - 취소/환불은 전용 흐름으로만', () => {
+    it.each([OrderStatus.PAID, OrderStatus.CANCELED, OrderStatus.REFUNDED])(
+      '%s로의 단순 상태 변경은 거부한다(결제 확인/취소 없이 주문만 바뀌는 것을 방지)',
+      async (status) => {
+        await expect(service.updateStatus('order-1', status, 'admin@example.com')).rejects.toThrow(
+          BadRequestException,
+        );
+        expect(orderRepository.findOne).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('createOrder - 옵션 필수', () => {
+    it('활성 옵션이 있는 상품을 옵션 없이 주문하면 거부한다(쓰지 않는 상품 기본 재고에서 빠지는 것을 방지)', async () => {
+      const manager = {
+        createQueryBuilder: jest.fn().mockImplementation(() => ({
+          setLock: jest.fn().mockReturnThis(),
+          select: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: 'product-1', isActive: true, stock: 10, name: '사과', price: 10000 },
+            ]),
+          getRawMany: jest.fn().mockResolvedValue([{ productId: 'product-1' }]),
+        })),
+        save: jest.fn(),
+        create: jest.fn().mockImplementation((_entity, value) => value),
+      };
+      dataSource.transaction.mockImplementation((cb) => cb(manager as unknown as EntityManager));
+
+      await expect(
+        service.createOrder('user-1', {
+          items: [{ productId: 'product-1', quantity: 1 }],
+          recipientName: '홍길동',
+          recipientPhone: '010-1234-5678',
+          shippingAddress: '서울',
+          agreedToRefundPolicy: true,
+        }),
+      ).rejects.toThrow('옵션을 선택해주세요');
+      expect(manager.save).not.toHaveBeenCalled();
     });
   });
 

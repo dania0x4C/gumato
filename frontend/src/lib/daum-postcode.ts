@@ -19,9 +19,11 @@ declare global {
 }
 
 // 프로토콜 상대경로(//...)로 두면 로컬 개발(http://localhost)에서는 http://로 풀려서
-// CSP의 script-src가 https://*.daumcdn.net만 허용하는 것과 어긋나 요청 자체가 막힙니다
+// CSP의 script-src가 https만 허용하는 것과 어긋나 요청 자체가 막힙니다
 // (운영은 https라 우연히 문제가 없었음). 페이지 프로토콜과 무관하게 항상 https로 고정합니다.
-const SCRIPT_SRC = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+// 기존 t1.daumcdn.net 도메인은 2026-11-30에 종료되어 카카오 CDN(t1.kakaocdn.net)으로 옮겼습니다
+// (옛 주소로 불러오면 주소검색 창 위에 "도메인 변경" 안내가 뜹니다).
+const SCRIPT_SRC = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 
 let loadPromise: Promise<void> | null = null;
 

@@ -1,4 +1,5 @@
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { StockMovementReason } from './domain/stock-movement.entity';
 import { ProductService } from './product.service';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
@@ -49,6 +50,29 @@ const buildQueryBuilderMock = (result: [Product[], number] = [[], 0]): ProductQu
   return qb;
 };
 
+// adjustStock()의 트랜잭션/행 잠금 조회를 흉내 냅니다. holder에 잠금 조회 결과를 넣습니다.
+const buildDataSource = () => {
+  const state: { holder: unknown } = { holder: null };
+  const manager = {
+    createQueryBuilder: jest.fn().mockImplementation(() => ({
+      setLock: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getOne: jest.fn().mockImplementation(() => Promise.resolve(state.holder)),
+    })),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+  };
+  return {
+    manager,
+    transaction: jest.fn().mockImplementation((cb) => cb(manager)),
+    get holder() {
+      return state.holder;
+    },
+    set holder(value: unknown) {
+      state.holder = value;
+    },
+  };
+};
+
 describe('ProductService.findAllActive', () => {
   let productRepository: jest.Mocked<
     Pick<
@@ -66,6 +90,7 @@ describe('ProductService.findAllActive', () => {
   >;
   let productPriceHistoryService: jest.Mocked<Pick<ProductPriceHistoryService, 'record'>>;
   let service: ProductService;
+  let dataSource: ReturnType<typeof buildDataSource>;
 
   const buildQuery = (overrides: Partial<ProductQueryDto> = {}): ProductQueryDto =>
     Object.assign(new ProductQueryDto(), { page: 1, limit: 20, ...overrides });
@@ -96,6 +121,7 @@ describe('ProductService.findAllActive', () => {
     stockMovementService = buildStockMovementService();
     restockSubscriptionService = buildRestockSubscriptionService();
     productPriceHistoryService = buildProductPriceHistoryService();
+    dataSource = buildDataSource();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
@@ -103,6 +129,7 @@ describe('ProductService.findAllActive', () => {
       stockMovementService as unknown as StockMovementService,
       restockSubscriptionService as unknown as RestockSubscriptionService,
       productPriceHistoryService as unknown as ProductPriceHistoryService,
+      dataSource as unknown as DataSource,
     );
   });
 
@@ -240,7 +267,11 @@ describe('ProductService.findAllActive', () => {
       expect.stringContaining('SUM(item.quantity)'),
       'DESC',
     );
-    expect(queryBuilder.setParameter).toHaveBeenCalledWith('paymentStatus', 'CONFIRMED');
+    // 부분 환불된 주문의 판매분도 인기순에 포함합니다(남은 상품은 실제로 팔린 것).
+    expect(queryBuilder.setParameter).toHaveBeenCalledWith('paymentStatuses', [
+      'CONFIRMED',
+      'PARTIALLY_REFUNDED',
+    ]);
     expect(queryBuilder.skip).toHaveBeenCalledWith(10);
     expect(queryBuilder.take).toHaveBeenCalledWith(10);
     expect(result.items).toBe(products);
@@ -286,7 +317,7 @@ describe('ProductService.findAllActive', () => {
 
 describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
   let productRepository: jest.Mocked<
-    Pick<Repository<Product>, 'findOne' | 'find' | 'findAndCount' | 'create' | 'save'>
+    Pick<Repository<Product>, 'findOne' | 'find' | 'findAndCount' | 'create' | 'save' | 'update'>
   >;
   let productOptionRepository: jest.Mocked<
     Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
@@ -298,6 +329,7 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
   >;
   let productPriceHistoryService: jest.Mocked<Pick<ProductPriceHistoryService, 'record'>>;
   let service: ProductService;
+  let dataSource: ReturnType<typeof buildDataSource>;
 
   beforeEach(() => {
     productRepository = {
@@ -308,6 +340,7 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
       save: jest
         .fn()
         .mockImplementation((value) => Promise.resolve({ id: 'new-product', ...value })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     productOptionRepository = {
       findOne: jest.fn(),
@@ -319,6 +352,7 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
     stockMovementService = buildStockMovementService();
     restockSubscriptionService = buildRestockSubscriptionService();
     productPriceHistoryService = buildProductPriceHistoryService();
+    dataSource = buildDataSource();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
@@ -326,6 +360,7 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
       stockMovementService as unknown as StockMovementService,
       restockSubscriptionService as unknown as RestockSubscriptionService,
       productPriceHistoryService as unknown as ProductPriceHistoryService,
+      dataSource as unknown as DataSource,
     );
   });
 
@@ -417,26 +452,13 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
     );
   });
 
-  it('재고 값을 바꿔 상품을 수정하면 관리자 조정 이력을 남긴다', async () => {
-    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 10 } as Product);
-
-    await service.update('product-1', { stock: 25 }, 'admin@example.com');
-
-    expect(stockMovementService.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        productId: 'product-1',
-        quantityChange: 15,
-        stockAfter: 25,
-        actorEmail: 'admin@example.com',
-      }),
-    );
-  });
-
-  it('재고 외 필드만 바뀌면 재고 이력을 남기지 않는다', async () => {
+  it('상품 수정은 재고 컬럼을 덮어쓰지 않는다(읽어둔 재고로 동시 주문 차감분을 지우지 않도록)', async () => {
     productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 10 } as Product);
 
     await service.update('product-1', { description: '새 설명' }, 'admin@example.com');
 
+    expect(productRepository.update).toHaveBeenCalledWith('product-1', { description: '새 설명' });
+    expect(productRepository.save).not.toHaveBeenCalled();
     expect(stockMovementService.record).not.toHaveBeenCalled();
   });
 
@@ -506,35 +528,107 @@ describe('ProductService - 관리자 검색 및 동일 상품 연결', () => {
     expect(productPriceHistoryService.record).not.toHaveBeenCalled();
   });
 
-  it('품절(0)이었다가 재고가 생기면 재입고 알림을 보낸다', async () => {
-    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 0 } as Product);
+  describe('adjustStock', () => {
+    it('잠금 조회한 최신 재고에 변동량을 더하고 같은 트랜잭션에서 이력(사유·메모)을 남긴다', async () => {
+      dataSource.holder = { id: 'product-1', stock: 10 };
 
-    await service.update('product-1', { stock: 10 }, 'admin@example.com');
+      const result = await service.adjustStock(
+        'product-1',
+        null,
+        { delta: 5, reason: StockMovementReason.RESTOCK, memo: '거래처 입고' },
+        'admin@example.com',
+      );
 
-    expect(restockSubscriptionService.notifySubscribers).toHaveBeenCalledWith('product-1', null);
-  });
+      expect(result).toEqual({ stockBefore: 10, stockAfter: 15 });
+      expect(dataSource.manager.update).toHaveBeenCalledWith(Product, 'product-1', { stock: 15 });
+      expect(stockMovementService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: 'product-1',
+          reason: StockMovementReason.RESTOCK,
+          quantityChange: 5,
+          stockAfter: 15,
+          memo: '거래처 입고',
+          actorEmail: 'admin@example.com',
+        }),
+        dataSource.manager,
+      );
+    });
 
-  it('재고가 이미 있던 상품의 재고를 늘려도 재입고 알림을 보내지 않는다', async () => {
-    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 5 } as Product);
+    it('현재 재고보다 많이 빼면 거부한다', async () => {
+      dataSource.holder = { id: 'product-1', stock: 2 };
 
-    await service.update('product-1', { stock: 10 }, 'admin@example.com');
+      await expect(
+        service.adjustStock(
+          'product-1',
+          null,
+          { delta: -3, reason: StockMovementReason.DISPOSAL },
+          'admin@example.com',
+        ),
+      ).rejects.toThrow('현재 재고(2개)보다 많이 뺄 수 없습니다');
+      expect(dataSource.manager.update).not.toHaveBeenCalled();
+    });
 
-    expect(restockSubscriptionService.notifySubscribers).not.toHaveBeenCalled();
-  });
+    it.each([
+      [StockMovementReason.RESTOCK, -1],
+      [StockMovementReason.RETURN, -1],
+      [StockMovementReason.DISPOSAL, 1],
+      [StockMovementReason.DAMAGE, 1],
+    ])('사유(%s)와 방향이 맞지 않는 변동량(%d)은 거부한다', async (reason, delta) => {
+      dataSource.holder = { id: 'product-1', stock: 10 };
 
-  it('재고를 0으로 줄이는 경우에는 재입고 알림을 보내지 않는다', async () => {
-    productRepository.findOne.mockResolvedValue({ id: 'product-1', stock: 5 } as Product);
+      await expect(
+        service.adjustStock('product-1', null, { delta, reason }, 'admin@example.com'),
+      ).rejects.toThrow();
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
 
-    await service.update('product-1', { stock: 0 }, 'admin@example.com');
+    it('품절(0)이었다가 재고가 생기면 재입고 알림을 보낸다', async () => {
+      dataSource.holder = { id: 'product-1', stock: 0 };
 
-    expect(restockSubscriptionService.notifySubscribers).not.toHaveBeenCalled();
+      await service.adjustStock(
+        'product-1',
+        null,
+        { delta: 10, reason: StockMovementReason.RESTOCK },
+        'admin@example.com',
+      );
+
+      expect(restockSubscriptionService.notifySubscribers).toHaveBeenCalledWith('product-1', null);
+    });
+
+    it('재고가 이미 있던 상품의 재고를 늘려도 재입고 알림을 보내지 않는다', async () => {
+      dataSource.holder = { id: 'product-1', stock: 5 };
+
+      await service.adjustStock(
+        'product-1',
+        null,
+        { delta: 5, reason: StockMovementReason.STOCKTAKE },
+        'admin@example.com',
+      );
+
+      expect(restockSubscriptionService.notifySubscribers).not.toHaveBeenCalled();
+    });
+
+    it('옵션 재고 조정은 옵션 행을 갱신한다', async () => {
+      dataSource.holder = { id: 'option-1', stock: 4 };
+
+      await service.adjustStock(
+        'product-1',
+        'option-1',
+        { delta: -1, reason: StockMovementReason.DAMAGE },
+        'admin@example.com',
+      );
+
+      expect(dataSource.manager.update).toHaveBeenCalledWith(ProductOption, 'option-1', {
+        stock: 3,
+      });
+    });
   });
 });
 
 describe('ProductService - 상품 옵션', () => {
   let productRepository: jest.Mocked<Pick<Repository<Product>, 'findOne' | 'save'>>;
   let productOptionRepository: jest.Mocked<
-    Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save'>
+    Pick<Repository<ProductOption>, 'findOne' | 'find' | 'create' | 'save' | 'update'>
   >;
   let auditLogService: jest.Mocked<Pick<AuditLogService, 'record'>>;
   let stockMovementService: jest.Mocked<Pick<StockMovementService, 'record'>>;
@@ -543,6 +637,7 @@ describe('ProductService - 상품 옵션', () => {
   >;
   let productPriceHistoryService: jest.Mocked<Pick<ProductPriceHistoryService, 'record'>>;
   let service: ProductService;
+  let dataSource: ReturnType<typeof buildDataSource>;
 
   beforeEach(() => {
     productRepository = {
@@ -554,11 +649,13 @@ describe('ProductService - 상품 옵션', () => {
       find: jest.fn(),
       create: jest.fn().mockImplementation((value) => value),
       save: jest.fn().mockImplementation((value) => Promise.resolve({ id: 'option-1', ...value })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     auditLogService = { record: jest.fn().mockResolvedValue(undefined) };
     stockMovementService = buildStockMovementService();
     restockSubscriptionService = buildRestockSubscriptionService();
     productPriceHistoryService = buildProductPriceHistoryService();
+    dataSource = buildDataSource();
     service = new ProductService(
       productRepository as unknown as Repository<Product>,
       productOptionRepository as unknown as Repository<ProductOption>,
@@ -566,6 +663,7 @@ describe('ProductService - 상품 옵션', () => {
       stockMovementService as unknown as StockMovementService,
       restockSubscriptionService as unknown as RestockSubscriptionService,
       productPriceHistoryService as unknown as ProductPriceHistoryService,
+      dataSource as unknown as DataSource,
     );
   });
 

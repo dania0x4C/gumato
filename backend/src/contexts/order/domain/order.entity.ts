@@ -14,7 +14,7 @@ import { OrderStatus } from './order-status.enum';
 import { OrderItem } from './order-item.entity';
 import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
 
-// 입금기한 자동취소 크론(expireOverdueOrders)이 'WHERE status = PENDING_PAYMENT AND
+// 결제기한 자동취소 크론(PaymentMaintenanceTask → findOverdueOrders)이 'WHERE status = PENDING_PAYMENT AND
 // paymentDueAt < now()'로 주기적으로 스캔하므로, 두 컬럼을 함께 인덱싱합니다.
 @Index(['status', 'paymentDueAt'])
 @Entity('orders')
@@ -88,7 +88,9 @@ export class Order {
   @Column({ type: 'varchar', nullable: true })
   trackingNumber: string | null;
 
-  // 무통장입금 대기 주문이 이 시각을 넘기면 자동으로 취소되고 재고가 복구됩니다.
+  // 결제 대기 주문이 이 시각을 넘기면 자동으로 취소되고 재고가 복구됩니다. 결제수단에 따라
+  // 다시 잡힙니다(주문 직후: 결제 시작 대기, 카드: 결제창 유지시간, 가상계좌: 입금기한).
+  // 수동 무통장입금 주문은 입금을 시스템이 확인할 수 없어 자동 취소 대상에서 뺍니다.
   @Column({ type: 'timestamp', nullable: true })
   paymentDueAt: Date | null;
 
@@ -97,6 +99,15 @@ export class Order {
   // 반복해서 발송됩니다.
   @Column({ type: 'timestamp', nullable: true })
   paymentReminderSentAt: Date | null;
+
+  // 가상계좌 입금이 확인된 뒤 은행 측 오류로 입금이 취소되는 등, 결제를 다시 확인해야 하는
+  // 동안 발송을 막는 "결제 보류" 표시입니다. 값이 있으면 배송 준비/송장 등록을 할 수 없고,
+  // 토스에서 결제가 다시 확인되면 자동으로 풀립니다.
+  @Column({ type: 'timestamp', nullable: true })
+  paymentHoldAt: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  paymentHoldReason: string | null;
 
   @Column({ type: 'timestamp', nullable: true })
   shippedAt: Date | null;

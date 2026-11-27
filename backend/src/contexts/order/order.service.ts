@@ -1,18 +1,10 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import {
-  DataSource,
-  EntityManager,
-  In,
-  IsNull,
-  LessThan,
-  Repository,
-  SelectQueryBuilder,
-} from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
 import { Order } from './domain/order.entity';
 import { OrderItem } from './domain/order-item.entity';
-import { OrderStatus } from './domain/order-status.enum';
+import { OrderStatus, STATUSES_REQUIRING_PAYMENT_FLOW } from './domain/order-status.enum';
 import { OrderStatusHistory } from './domain/order-status-history.entity';
 import { isValidOrderStatusTransition } from './domain/order-status-transitions';
 import { generateOrderNumber } from './domain/order-number.util';
@@ -22,6 +14,7 @@ import { RecordStockMovementInput, StockMovementService } from '../product/stock
 import { StockMovementReason } from '../product/domain/stock-movement.entity';
 import { RestockSubscriptionService } from '../product/restock-subscription.service';
 import { Payment } from '../payment/domain/payment.entity';
+import { PaymentMethod } from '../payment/domain/payment-method.enum';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
 import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
@@ -38,7 +31,21 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { CancellationReasonCategory } from '../../core/enums/cancellation-reason-category.enum';
 import * as Sentry from '@sentry/nestjs';
 
-const CANCELABLE_BY_CUSTOMER: OrderStatus[] = [OrderStatus.PENDING_PAYMENT, OrderStatus.PAID];
+export interface CancelOrderOptions {
+  reason: string;
+  reasonCategory: CancellationReasonCategory;
+  changedByEmail: string;
+  // 잠금을 건 최신 주문 상태가 이 목록에 있을 때만 취소합니다(검사와 취소 사이에 상태가
+  // 바뀌는 경쟁 상태 방지). 생략하면 상태 전이 규칙상 가능한 모든 상태에서 취소합니다.
+  allowedFrom?: OrderStatus[];
+  // 주문 취소와 같은 트랜잭션에서 함께 처리해야 하는 작업(예: 결제를 CANCELED로)입니다.
+  withinTransaction?: (manager: EntityManager, order: Order) => Promise<void>;
+}
+
+interface RestockedHolder {
+  productId: string;
+  productOptionId: string | null;
+}
 
 @Injectable()
 export class OrderService {
@@ -90,6 +97,20 @@ export class OrderService {
             .getMany()
         : [];
 
+      // 옵션(1kg/3kg 등)이 있는 상품은 옵션별로 재고가 따로 관리되므로, 옵션 없이 주문하면
+      // 실제로는 쓰지 않는 상품 기본 재고에서 빠져버립니다. 활성 옵션이 있는 상품은 옵션
+      // 선택을 필수로 합니다.
+      const productIdsWithOptions = new Set(
+        (
+          await manager
+            .createQueryBuilder(ProductOption, 'activeOption')
+            .select('activeOption.product_id', 'productId')
+            .where('activeOption.product_id IN (:...productIds)', { productIds })
+            .andWhere('activeOption.isActive = :isActive', { isActive: true })
+            .getRawMany<{ productId: string }>()
+        ).map((row) => row.productId),
+      );
+
       const items: OrderItem[] = [];
       // orderId는 주문이 저장된 뒤에야 확정되므로, 재고 이력은 일단 모아뒀다가
       // 주문 저장 직후 한 트랜잭션 안에서 함께 기록합니다.
@@ -100,6 +121,10 @@ export class OrderService {
         const product = products.find((candidate) => candidate.id === requested.productId);
         if (!product || !product.isActive) {
           throw new NotFoundException(`상품을 찾을 수 없습니다: ${requested.productId}`);
+        }
+
+        if (!requested.productOptionId && productIdsWithOptions.has(product.id)) {
+          throw new BadRequestException(`옵션을 선택해주세요: ${product.name}`);
         }
 
         let option: ProductOption | null = null;
@@ -187,8 +212,10 @@ export class OrderService {
 
       const totalAmount = itemsAmount + shippingFee - discountAmount;
 
-      const paymentDueHours = this.configService.get<number>('order.paymentDueHours') ?? 24;
-      const paymentDueAt = new Date(Date.now() + paymentDueHours * 60 * 60 * 1000);
+      // 결제를 시작하기 전까지만 재고를 붙잡아두는 짧은 기한입니다. 결제를 시작하면
+      // 결제수단별 기한(카드 결제창 유지시간 / 가상계좌 입금기한)으로 다시 잡힙니다.
+      const checkoutHoldMinutes = this.configService.get<number>('order.checkoutHoldMinutes') ?? 30;
+      const paymentDueAt = new Date(Date.now() + checkoutHoldMinutes * 60 * 1000);
 
       const order = manager.create(Order, {
         user: userId ? { id: userId } : null,
@@ -481,6 +508,13 @@ export class OrderService {
   }
 
   async updateStatus(orderId: string, status: OrderStatus, changedByEmail: string): Promise<Order> {
+    if (STATUSES_REQUIRING_PAYMENT_FLOW.includes(status)) {
+      throw new BadRequestException(
+        status === OrderStatus.PAID
+          ? '결제완료는 결제 확인(자동 입금확인/무통장 입금 확인)으로만 바뀝니다.'
+          : '취소/환불은 상태 변경이 아니라 주문 취소 또는 결제 환불 기능으로 처리해주세요.',
+      );
+    }
     const order = await this.findByIdOrFail(orderId);
     return this.transitionStatus(order, status, changedByEmail, null);
   }
@@ -500,63 +534,63 @@ export class OrderService {
     return this.transitionStatus(order, OrderStatus.PAID, changedByEmail, null, manager);
   }
 
-  async cancelOrder(
-    userId: string,
-    orderId: string,
-    reason: string,
-    reasonCategory?: CancellationReasonCategory,
-  ): Promise<Order> {
-    const order = await this.findByIdForUser(userId, orderId);
-    if (!CANCELABLE_BY_CUSTOMER.includes(order.status)) {
-      throw new BadRequestException('배송 준비가 시작된 주문은 직접 취소할 수 없습니다.');
-    }
-    // findByIdForUser가 user.id === userId 조건으로 조회했으므로 user는 항상 존재합니다.
-    // 고객 본인이 취소하는 것 자체가 "고객 변심"의 의미이므로, 분류를 따로 안 골라도 기본값을 채웁니다.
-    return this.transitionStatus(
-      order,
-      OrderStatus.CANCELED,
-      order.user!.email,
-      reason,
-      undefined,
-      reasonCategory ?? CancellationReasonCategory.CUSTOMER_CHANGE_OF_MIND,
-    );
-  }
-
-  async cancelOrderAsAdmin(
-    orderId: string,
-    reason: string,
-    adminEmail: string,
-    reasonCategory: CancellationReasonCategory,
-  ): Promise<Order> {
+  // 결제 쪽(OrderCancellationService)이 환불/결제무효 처리와 함께 호출하는 진입점입니다.
+  // 결제를 건드리지 않고 주문만 취소하면 "돈은 받았는데 주문은 취소된" 상태가 되므로,
+  // 컨트롤러에서 직접 부르지 않습니다.
+  async cancelOrder(orderId: string, options: CancelOrderOptions): Promise<Order> {
     const order = await this.findByIdOrFail(orderId);
     return this.transitionStatus(
       order,
       OrderStatus.CANCELED,
-      adminEmail,
-      reason,
+      options.changedByEmail,
+      options.reason,
       undefined,
-      reasonCategory,
+      options.reasonCategory,
+      options.allowedFrom,
+      options.withinTransaction,
     );
   }
 
-  // 입금 기한을 넘긴 결제대기 주문을 자동으로 취소하고 재고를 복구합니다. 스케줄러가 주기적으로 호출합니다.
-  async expireOverdueOrders(): Promise<number> {
-    const overdueOrders = await this.orderRepository.find({
-      where: { status: OrderStatus.PENDING_PAYMENT, paymentDueAt: LessThan(new Date()) },
-    });
+  // 발송 이후 전액 환불된 주문을 REFUNDED로 표시합니다(재고는 복구하지 않음).
+  // 결제·환불 상태가 확정되지 않은 주문의 발송을 막습니다(이미 보류 중이면 그대로 둡니다).
+  // 보류 중에는 상품 준비·발송·배송완료로 바꿀 수 없습니다(transitionStatus).
+  async holdPayment(orderId: string, reason: string): Promise<void> {
+    await this.orderRepository.update(
+      { id: orderId, paymentHoldAt: IsNull() },
+      { paymentHoldAt: new Date(), paymentHoldReason: reason.slice(0, 255) },
+    );
+  }
 
-    for (const order of overdueOrders) {
-      await this.transitionStatus(
-        order,
-        OrderStatus.CANCELED,
-        'system',
-        '입금 기한 초과로 자동 취소',
-        undefined,
-        CancellationReasonCategory.PAYMENT_TIMEOUT,
-      );
-    }
+  async markRefunded(orderId: string, changedByEmail: string, reason: string): Promise<Order> {
+    const order = await this.findByIdOrFail(orderId);
+    return this.transitionStatus(order, OrderStatus.REFUNDED, changedByEmail, reason);
+  }
 
-    return overdueOrders.length;
+  // 결제수단별 기한을 다시 잡습니다. 결제 대기 상태일 때만 바꿉니다.
+  async setPaymentDueAt(orderId: string, dueAt: Date, manager?: EntityManager): Promise<void> {
+    const repository = manager ? manager.getRepository(Order) : this.orderRepository;
+    await repository.update(
+      { id: orderId, status: OrderStatus.PENDING_PAYMENT },
+      { paymentDueAt: dueAt },
+    );
+  }
+
+  // 결제 기한이 지난 결제대기 주문입니다. 수동 무통장입금 주문은 실제 입금을 시스템이
+  // 확인할 수 없어(입금됐는데 관리자가 아직 못 본 경우 자동취소하면 더 큰 문제) 뺍니다.
+  async findOverdueOrders(limit = 100): Promise<Order[]> {
+    const rows = await this.orderRepository
+      .createQueryBuilder('order')
+      .leftJoin(Payment, 'payment', 'payment.order_id = order.id')
+      .select('order.id', 'id')
+      .where('order.status = :status', { status: OrderStatus.PENDING_PAYMENT })
+      .andWhere('order.paymentDueAt < :now', { now: new Date() })
+      .andWhere('(payment.id IS NULL OR payment.method != :bankTransfer)', {
+        bankTransfer: PaymentMethod.BANK_TRANSFER,
+      })
+      .orderBy('order.paymentDueAt', 'ASC')
+      .limit(limit)
+      .getRawMany<{ id: string }>();
+    return this.hydrateOrdersInOrder(rows.map((row) => row.id));
   }
 
   // 송장 등록은 배송 시작(PREPARING -> SHIPPED) 전이와 함께 이뤄집니다.
@@ -600,7 +634,10 @@ export class OrderService {
     reason: string | null,
     externalManager?: EntityManager,
     reasonCategory: CancellationReasonCategory | null = null,
+    allowedFrom?: OrderStatus[],
+    withinTransaction?: (manager: EntityManager, order: Order) => Promise<void>,
   ): Promise<Order> {
+    let restocked: RestockedHolder[] = [];
     const run = async (manager: EntityManager): Promise<Order> => {
       // 관리자의 입금확인/취소와 입금기한 초과 자동취소 크론처럼, 서로 다른 경로가
       // 거의 동시에 같은 주문을 전이하려는 경쟁 상태를 막기 위해 트랜잭션 안에서
@@ -613,6 +650,23 @@ export class OrderService {
         .getOne();
       if (!lockedOrder) {
         throw new NotFoundException('주문을 찾을 수 없습니다.');
+      }
+      if (allowedFrom && !allowedFrom.includes(lockedOrder.status)) {
+        throw new BadRequestException(
+          lockedOrder.status === OrderStatus.CANCELED
+            ? '이미 취소된 주문입니다.'
+            : '현재 주문 상태에서는 취소할 수 없습니다. 배송 준비가 시작된 주문은 고객센터로 문의해주세요.',
+        );
+      }
+      // 결제 보류 중(입금 취소 등으로 결제를 다시 확인해야 함)에는 발송 쪽으로 진행하지 않습니다.
+      // 취소는 허용합니다(환불·정리가 필요할 수 있으므로).
+      if (
+        lockedOrder.paymentHoldAt &&
+        [OrderStatus.PREPARING, OrderStatus.SHIPPED, OrderStatus.DELIVERED].includes(toStatus)
+      ) {
+        throw new BadRequestException(
+          `결제 확인이 보류된 주문이라 진행할 수 없습니다: ${lockedOrder.paymentHoldReason ?? '결제 재확인 필요'}`,
+        );
       }
       if (!isValidOrderStatusTransition(lockedOrder.status, toStatus)) {
         throw new BadRequestException(
@@ -632,7 +686,7 @@ export class OrderService {
       });
 
       if (toStatus === OrderStatus.CANCELED) {
-        await this.restoreStock(manager, lockedOrder, changedByEmail);
+        restocked = await this.restoreStock(manager, lockedOrder, changedByEmail);
         // 취소된 주문에서 쓴 쿠폰은 다시 쓸 수 있도록 사용 횟수를 되돌립니다.
         await this.couponService.releaseUsageForOrder(lockedOrder.id, manager);
         lockedOrder.canceledAt = new Date();
@@ -648,6 +702,9 @@ export class OrderService {
 
       lockedOrder.status = toStatus;
       const savedOrder = await manager.save(Order, lockedOrder);
+      if (withinTransaction) {
+        await withinTransaction(manager, savedOrder);
+      }
 
       await manager.save(
         OrderStatusHistory,
@@ -669,6 +726,14 @@ export class OrderService {
       ? await run(externalManager)
       : await this.dataSource.transaction(run);
 
+    // 취소로 재고가 0에서 다시 생긴 상품은, 관리자가 입고했을 때와 똑같이 재입고 알림
+    // 신청자에게 알립니다(커밋된 뒤에만 보내야 롤백된 재고로 알림이 나가지 않습니다).
+    for (const holder of restocked) {
+      void this.restockSubscriptionService
+        .notifySubscribers(holder.productId, holder.productOptionId)
+        .catch((error) => Sentry.captureException(error));
+    }
+
     return savedOrder;
   }
 
@@ -676,7 +741,8 @@ export class OrderService {
     manager: EntityManager,
     order: Order,
     changedByEmail: string,
-  ): Promise<void> {
+  ): Promise<RestockedHolder[]> {
+    const restocked: RestockedHolder[] = [];
     const productOnlyItems = order.items.filter((item) => !item.productOption);
     const optionItems = order.items.filter((item) => item.productOption);
 
@@ -692,6 +758,9 @@ export class OrderService {
         const product = products.find((candidate) => candidate.id === item.product.id);
         if (!product) {
           continue;
+        }
+        if (product.stock === 0 && item.quantity > 0) {
+          restocked.push({ productId: product.id, productOptionId: null });
         }
         product.stock += item.quantity;
         await manager.save(Product, product);
@@ -722,6 +791,9 @@ export class OrderService {
         if (!option) {
           continue;
         }
+        if (option.stock === 0 && item.quantity > 0) {
+          restocked.push({ productId: item.product.id, productOptionId: option.id });
+        }
         option.stock += item.quantity;
         await manager.save(ProductOption, option);
         await this.stockMovementService.record(
@@ -738,5 +810,7 @@ export class OrderService {
         );
       }
     }
+
+    return restocked;
   }
 }

@@ -17,7 +17,10 @@
     "test:watch": "jest --watch",
     "test:e2e": "jest --config ./test/jest-e2e.json --forceExit",
     "ai:eval": "ts-node -r tsconfig-paths/register scripts/run-ai-eval.ts",
-    "ai:reindex": "ts-node -r tsconfig-paths/register scripts/reindex-product-embeddings.ts"
+    "ai:reindex": "ts-node -r tsconfig-paths/register scripts/reindex-product-embeddings.ts",
+    "migration:run": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
+    "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts",
+    "migration:show": "typeorm-ts-node-commonjs migration:show -d src/database/data-source.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1088.0",

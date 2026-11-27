@@ -88,7 +88,7 @@ const buildFaqCategories = (shippingFee: number, freeShippingThreshold: number):
         question: '카드 결제는 안전한가요?',
         answer: (
           <p>
-            카드 결제는 토스페이먼츠 결제창을 통해 처리되며, 카드 정보는 사이트에 저장되지
+            카드 결제는 나이스페이먼츠 결제창을 통해 처리되며, 카드 정보는 사이트에 저장되지
             않습니다.
           </p>
         ),

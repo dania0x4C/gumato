@@ -8,6 +8,8 @@ import { getErrorMessage } from '@/lib/error-message';
 import { getOrderStatusLabel } from '@/lib/order-status';
 import { getTrackingUrl } from '@/lib/courier-tracking';
 import { LoginRequired } from '@/components/login-required';
+import { OrderPaymentPanel } from '@/components/order-payment-panel';
+import type { Payment, RefundAccountInput, RefundStatus } from '@/lib/payments';
 
 interface OrderItemSummary {
   productId: string;
@@ -33,7 +35,6 @@ interface OrderSummary {
   createdAt: string;
 }
 
-const CANCELABLE_BY_CUSTOMER = ['PENDING_PAYMENT', 'PAID'];
 const STATUS_FILTER_OPTIONS = [
   'ALL',
   'PENDING_PAYMENT',
@@ -42,27 +43,8 @@ const STATUS_FILTER_OPTIONS = [
   'SHIPPED',
   'DELIVERED',
   'CANCELED',
+  'REFUNDED',
 ];
-
-// 발송 후에는 파손/불량·오배송에 한해서만, 발송일로부터 30일 이내에만 환불을 요청할 수
-// 있습니다(백엔드 PaymentService.requestRefund와 동일한 규칙 — 신선식품이라 단순변심은
-// 발송 전 주문취소로만 가능하고, 하자/오배송은 전자상거래법상 그 제한의 예외입니다).
-const REFUND_REQUEST_REASON_LABELS: Record<string, string> = {
-  DAMAGED_OR_DEFECTIVE: '파손/불량 상품을 받았어요',
-  WRONG_ITEM_SHIPPED: '주문한 것과 다른 상품이 왔어요',
-};
-const REFUND_REQUEST_WINDOW_DAYS = 30;
-
-const canRequestRefund = (order: OrderSummary): boolean => {
-  if (order.status !== 'SHIPPED' && order.status !== 'DELIVERED') {
-    return false;
-  }
-  if (!order.shippedAt) {
-    return false;
-  }
-  const deadline = new Date(order.shippedAt).getTime() + REFUND_REQUEST_WINDOW_DAYS * 86_400_000;
-  return Date.now() <= deadline;
-};
 
 export default function OrderHistoryPage(): JSX.Element {
   const user = useAuthStore((state) => state.user);
@@ -77,15 +59,8 @@ export default function OrderHistoryPage(): JSX.Element {
   const [claimError, setClaimError] = useState<string | null>(null);
   const [isClaiming, setIsClaiming] = useState(false);
 
-  const [refundRequestOrderId, setRefundRequestOrderId] = useState<string | null>(null);
-  const [refundReasonCategory, setRefundReasonCategory] = useState('');
-  const [refundReasonText, setRefundReasonText] = useState('');
-  const [refundRequestError, setRefundRequestError] = useState<string | null>(null);
-  const [isSubmittingRefundRequest, setIsSubmittingRefundRequest] = useState(false);
-  // 요청 직후 화면에서 바로 "요청됨"으로 보이게 하기 위한 세션 로컬 상태입니다. 서버의
-  // 진짜 상태는 결제(Payment)에 있지만 이 페이지는 주문만 조회하므로, 새로고침하면
-  // 다시 버튼이 보일 수 있습니다 — 그때 다시 요청하면 서버가 중복 요청을 막아줍니다.
-  const [requestedRefundOrderIds, setRequestedRefundOrderIds] = useState<Set<string>>(new Set());
+  // 가상계좌 입금 안내·결제 재시도·환불 진행 상태는 주문이 아니라 결제에 있어 함께 불러옵니다.
+  const [paymentsByOrderId, setPaymentsByOrderId] = useState<Record<string, Payment>>({});
 
   const loadOrders = (): void => {
     if (!user) {
@@ -95,6 +70,14 @@ export default function OrderHistoryPage(): JSX.Element {
       .get<OrderSummary[]>('/api/orders')
       .then((response) => setOrders(response.data))
       .catch(() => setOrders([]));
+    apiClient
+      .get<Payment[]>('/api/payments/mine')
+      .then((response) =>
+        setPaymentsByOrderId(
+          Object.fromEntries(response.data.map((payment) => [payment.orderId, payment])),
+        ),
+      )
+      .catch(() => setPaymentsByOrderId({}));
   };
 
   useEffect(loadOrders, [user]);
@@ -130,51 +113,27 @@ export default function OrderHistoryPage(): JSX.Element {
     }
   };
 
-  const handleCancelOrder = async (orderId: string): Promise<void> => {
-    const reason = window.prompt('취소 사유를 입력해주세요.');
-    if (!reason) {
-      return;
-    }
-    setError(null);
-    try {
-      await apiClient.patch(`/api/orders/${orderId}/cancel`, { reason });
-      loadOrders();
-    } catch (err) {
-      setError(getErrorMessage(err, '주문 취소에 실패했습니다.'));
-    }
-  };
-
-  const openRefundRequestModal = (orderId: string): void => {
-    setRefundRequestOrderId(orderId);
-    setRefundReasonCategory('');
-    setRefundReasonText('');
-    setRefundRequestError(null);
-  };
-
-  const closeRefundRequestModal = (): void => {
-    setRefundRequestOrderId(null);
-    setIsSubmittingRefundRequest(false);
-  };
-
-  const handleSubmitRefundRequest = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (!refundRequestOrderId || isSubmittingRefundRequest) {
-      return;
-    }
-    setIsSubmittingRefundRequest(true);
-    setRefundRequestError(null);
-    try {
-      await apiClient.patch(`/api/payments/${refundRequestOrderId}/request-refund`, {
-        reason: refundReasonText,
-        reasonCategory: refundReasonCategory,
-      });
-      setRequestedRefundOrderIds((current) => new Set(current).add(refundRequestOrderId));
-      closeRefundRequestModal();
-    } catch (err) {
-      setRefundRequestError(getErrorMessage(err, '환불 요청에 실패했습니다.'));
-      setIsSubmittingRefundRequest(false);
-    }
-  };
+  const paymentActionsFor = (order: OrderSummary) => ({
+    initiate: async (method: 'CARD' | 'VIRTUAL_ACCOUNT') =>
+      (await apiClient.post<Payment>('/api/payments', { orderId: order.id, method })).data,
+    cancel: async (body: { reason: string; refundAccount?: unknown }) =>
+      (
+        await apiClient.patch<{ refundStatus: RefundStatus }>(
+          `/api/orders/${order.id}/cancel`,
+          body,
+        )
+      ).data,
+    requestRefund: async (body: {
+      reason: string;
+      reasonCategory: string;
+      refundAccount?: unknown;
+    }) => {
+      await apiClient.patch(`/api/payments/${order.id}/request-refund`, body);
+    },
+    submitRefundAccount: async (refundAccount: RefundAccountInput) => {
+      await apiClient.patch(`/api/payments/${order.id}/refund-account`, { refundAccount });
+    },
+  });
 
   const filteredOrders = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -286,34 +245,12 @@ export default function OrderHistoryPage(): JSX.Element {
                   })()}
               </p>
             )}
-            {order.status === 'PENDING_PAYMENT' && order.paymentDueAt && (
-              <p className="text-xs font-semibold text-accent-600">
-                입금 기한: {new Date(order.paymentDueAt).toLocaleString('ko-KR')}까지 (기한이
-                지나면 자동 취소됩니다)
-              </p>
-            )}
-            {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
-              <button
-                type="button"
-                onClick={() => handleCancelOrder(order.id)}
-                className="btn btn-sm btn-danger mt-3"
-              >
-                주문 취소
-              </button>
-            )}
-            {requestedRefundOrderIds.has(order.id) ? (
-              <p className="mt-2 text-xs text-gray-400">환불 요청됨 (검토 중)</p>
-            ) : (
-              canRequestRefund(order) && (
-                <button
-                  type="button"
-                  onClick={() => openRefundRequestModal(order.id)}
-                  className="btn btn-sm btn-danger mt-3"
-                >
-                  환불 요청
-                </button>
-              )
-            )}
+            <OrderPaymentPanel
+              order={order}
+              payment={paymentsByOrderId[order.id] ?? null}
+              actions={paymentActionsFor(order)}
+              onChanged={loadOrders}
+            />
           </li>
         ))}
         {filteredOrders.length === 0 && (
@@ -371,66 +308,6 @@ export default function OrderHistoryPage(): JSX.Element {
         </div>
       )}
 
-      {refundRequestOrderId && (
-        <div className="overlay">
-          <div className="modal-panel max-w-sm">
-            <h2 className="mb-2 text-lg font-bold">환불 요청</h2>
-            <p className="mb-4 text-xs text-gray-500">
-              발송 후에는 파손/불량 또는 오배송인 경우에만 환불을 요청할 수 있어요. 요청 후
-              관리자가 확인하면 환불이 진행됩니다(즉시 환불되지 않아요).
-            </p>
-            <form onSubmit={handleSubmitRefundRequest} className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1 text-xs text-gray-500">
-                사유
-                <select
-                  value={refundReasonCategory}
-                  onChange={(event) => setRefundReasonCategory(event.target.value)}
-                  className="field"
-                  required
-                >
-                  <option value="" disabled>
-                    선택해주세요
-                  </option>
-                  {Object.entries(REFUND_REQUEST_REASON_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs text-gray-500">
-                상세 내용
-                <textarea
-                  value={refundReasonText}
-                  onChange={(event) => setRefundReasonText(event.target.value)}
-                  rows={3}
-                  placeholder="어떤 부분이 파손/불량이었는지, 또는 어떤 상품이 잘못 왔는지 알려주세요."
-                  className="field"
-                  required
-                  minLength={2}
-                />
-              </label>
-              {refundRequestError && <p className="error-text">{refundRequestError}</p>}
-              <div className="mt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={closeRefundRequestModal}
-                  className="btn btn-secondary"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingRefundRequest}
-                  className="btn btn-primary"
-                >
-                  {isSubmittingRefundRequest ? '요청하는 중...' : '환불 요청'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

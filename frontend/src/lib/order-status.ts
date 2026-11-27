@@ -7,6 +7,8 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   SHIPPED: '배송중',
   DELIVERED: '배송 완료',
   CANCELED: '주문 취소',
+  REFUNDED: '환불 완료',
 };
 
-export const getOrderStatusLabel = (status: string): string => ORDER_STATUS_LABELS[status] ?? status;
+export const getOrderStatusLabel = (status: string): string =>
+  ORDER_STATUS_LABELS[status] ?? status;

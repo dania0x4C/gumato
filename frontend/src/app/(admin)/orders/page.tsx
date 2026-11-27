@@ -6,6 +6,19 @@ import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
 import { Pagination } from '@/components/pagination';
 import { COURIER_NAMES, getTrackingUrl } from '@/lib/courier-tracking';
+import {
+  isCaptured,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+  type Payment,
+  type RefundAccountInput,
+  type RefundStatus,
+} from '@/lib/payments';
+import {
+  EMPTY_REFUND_ACCOUNT,
+  isRefundAccountFilled,
+  RefundAccountFields,
+} from '@/components/refund-account-fields';
 
 const CUSTOM_COURIER_VALUE = '__CUSTOM__';
 
@@ -33,22 +46,12 @@ interface AdminOrder {
   deliveredAt: string | null;
   createdAt: string;
   paymentDueAt: string | null;
+  paymentHoldAt: string | null;
+  paymentHoldReason: string | null;
   items: AdminOrderItem[];
 }
 
-interface AdminPayment {
-  id: string;
-  orderId: string;
-  method: string;
-  status: string;
-  depositorName: string;
-  confirmedAt: string | null;
-  refundedAt: string | null;
-  refundAccount: string | null;
-  refundRequestedAt: string | null;
-  refundRequestReason: string | null;
-  refundRequestReasonCategory: string | null;
-}
+type AdminPayment = Payment;
 
 interface PaginatedAdminOrders {
   items: AdminOrder[];
@@ -69,13 +72,16 @@ interface AdminOrderExportRow extends AdminOrder {
 // 취소는 사유 입력이 필요해 별도 버튼으로 분리했습니다. 택배사 API 계약 전까지는 배송
 // 중/완료 여부를 실시간으로 알 수 없어(관리자가 직접 확인할 방법도 없어), 관리자는
 // 발송(송장 등록)까지만 관리합니다. SHIPPED 이후 상태는 더 이상 이 화면에서 다루지 않습니다.
+// 결제완료(PAID)는 실제 결제 확인으로만 바뀌므로(서버도 거절) 결제 대기에서 바로 넘기는
+// 버튼은 두지 않습니다.
 const NEXT_STATUS: Record<string, string | null> = {
-  PENDING_PAYMENT: 'PAID',
+  PENDING_PAYMENT: null,
   PAID: 'PREPARING',
   PREPARING: null,
   SHIPPED: null,
   DELIVERED: null,
   CANCELED: null,
+  REFUNDED: null,
 };
 
 const CANCELABLE_STATUSES = ['PENDING_PAYMENT', 'PAID', 'PREPARING'];
@@ -89,6 +95,7 @@ const STATUS_LABELS: Record<string, string> = {
   SHIPPED: '발송완료',
   DELIVERED: '배송완료(과거)',
   CANCELED: '취소됨',
+  REFUNDED: '환불됨(발송 후)',
 };
 
 // 위와 같은 이유로 필터 목록에는 DELIVERED를 넣지 않습니다(더 이상 새로 발생하지 않는
@@ -148,6 +155,11 @@ export default function AdminOrdersPage(): JSX.Element {
   const [reasonText, setReasonText] = useState('');
   const [reasonCategory, setReasonCategory] = useState('');
   const [refundAccountInput, setRefundAccountInput] = useState('');
+  // 부분 환불 금액입니다. 비워두면 남은 금액 전액을 환불합니다.
+  const [refundAmountInput, setRefundAmountInput] = useState('');
+  const [refundReceiveAccount, setRefundReceiveAccount] =
+    useState<RefundAccountInput>(EMPTY_REFUND_ACCOUNT);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isSubmittingReason, setIsSubmittingReason] = useState(false);
   const [shipmentModalOrderId, setShipmentModalOrderId] = useState<string | null>(null);
   const [shipmentCourier, setShipmentCourier] = useState<string>(COURIER_NAMES[0]);
@@ -309,6 +321,29 @@ export default function AdminOrdersPage(): JSX.Element {
     setReasonText('');
     setReasonCategory('');
     setRefundAccountInput('');
+    setRefundAmountInput('');
+    setRefundReceiveAccount(EMPTY_REFUND_ACCOUNT);
+    setNotice(null);
+  };
+
+  // 모달이 다루는 결제입니다. 취소 모달은 주문으로 결제를 찾습니다(결제 완료 주문 취소 = 환불).
+  const modalPayment = reasonModal
+    ? (reasonModal.payment ?? (reasonModal.orderId ? findPayment(reasonModal.orderId) : undefined))
+    : undefined;
+  // 가상계좌로 돈을 받은 주문을 환불할 때는 돌려보낼 계좌가 필요합니다. 고객이 환불 요청 때
+  // 계좌를 남겼으면 그 계좌를 쓰고, 관리자가 다른 계좌를 입력하면 그 계좌를 씁니다.
+  const needsRefundReceiveAccount =
+    !!modalPayment && isCaptured(modalPayment) && modalPayment.method === 'VIRTUAL_ACCOUNT';
+  const hasRequestedRefundAccount = !!modalPayment?.refundRequestAccountMasked;
+
+  const describeRefundStatus = (status: RefundStatus | undefined): string | null => {
+    if (status === 'PENDING') {
+      return '결제사 응답을 기다리고 있어요. 몇 분 안에 자동으로 환불 완료로 바뀝니다.';
+    }
+    if (status === 'MANUAL') {
+      return '무통장입금 주문이라 직접 이체가 필요합니다.';
+    }
+    return null;
   };
 
   const closeReasonModal = (): void => {
@@ -323,23 +358,47 @@ export default function AdminOrdersPage(): JSX.Element {
     }
     setIsSubmittingReason(true);
     setError(null);
+    const receiveAccount =
+      needsRefundReceiveAccount && isRefundAccountFilled(refundReceiveAccount)
+        ? refundReceiveAccount
+        : undefined;
+    if (needsRefundReceiveAccount && !receiveAccount && !hasRequestedRefundAccount) {
+      setError('가상계좌 결제는 환불받을 계좌를 입력해야 합니다.');
+      setIsSubmittingReason(false);
+      return;
+    }
+    // 수동 무통장입금은 관리자가 직접 이체해야 해서, 어디로 보냈는지 기록으로 남겨둡니다.
+    const manualRefundAccount =
+      modalPayment?.method === 'BANK_TRANSFER' ? refundAccountInput || undefined : undefined;
     try {
+      let refundStatus: RefundStatus | undefined;
       if (reasonModal.kind === 'cancel' && reasonModal.orderId) {
-        await apiClient.patch(`/api/admin/orders/${reasonModal.orderId}/cancel`, {
-          reason: reasonText,
-          reasonCategory,
-        });
+        const { data } = await apiClient.patch<{ refundStatus: RefundStatus }>(
+          `/api/admin/orders/${reasonModal.orderId}/cancel`,
+          {
+            reason: reasonText,
+            reasonCategory,
+            refundReceiveAccount: receiveAccount,
+            refundAccount: manualRefundAccount,
+          },
+        );
+        refundStatus = data.refundStatus;
       } else if (reasonModal.kind === 'refund' && reasonModal.payment) {
-        // 카드 결제는 PG(토스)가 결제한 카드로 자동 환불하므로 계좌가 필요 없습니다.
-        // 무통장입금은 관리자가 직접 이체해야 해서, 어디로 보냈는지 기록으로 남겨둡니다.
-        const refundAccount =
-          reasonModal.payment.method === 'BANK_TRANSFER' ? refundAccountInput || undefined : undefined;
-        await apiClient.patch(`/api/admin/payments/${reasonModal.payment.id}/refund`, {
-          reason: reasonText,
-          reasonCategory,
-          refundAccount,
-        });
+        // 카드 결제는 결제한 카드로 자동 환불되어 계좌가 필요 없습니다.
+        const amount = refundAmountInput.trim() ? Number(refundAmountInput) : undefined;
+        const { data } = await apiClient.patch<{ refundStatus: RefundStatus }>(
+          `/api/admin/payments/${reasonModal.payment.id}/refund`,
+          {
+            reason: reasonText,
+            reasonCategory,
+            amount,
+            refundReceiveAccount: receiveAccount,
+            refundAccount: manualRefundAccount,
+          },
+        );
+        refundStatus = data.refundStatus;
       }
+      setNotice(describeRefundStatus(refundStatus));
       loadOrders();
       closeReasonModal();
     } catch (err) {
@@ -562,6 +621,7 @@ export default function AdminOrdersPage(): JSX.Element {
       )}
 
       {error && <p className="error-text mb-4">{error}</p>}
+      {notice && <p className="notice-warn mb-4">{notice}</p>}
 
       <div className="overflow-x-auto">
         <table className="table-base">
@@ -618,6 +678,17 @@ export default function AdminOrdersPage(): JSX.Element {
                   <td>{order.totalAmount.toLocaleString()}원</td>
                   <td>
                     <p>{STATUS_LABELS[order.status] ?? order.status}</p>
+                    {order.paymentHoldAt && (
+                      <p className="error-text font-semibold">
+                        결제 보류 — 발송 금지 ({order.paymentHoldReason ?? '결제 재확인 필요'})
+                      </p>
+                    )}
+                    {payment?.providerRefundStatus &&
+                      ['FAILED', 'PARTIAL_FAILED'].includes(payment.providerRefundStatus) && (
+                        <p className="error-text font-semibold">
+                          가상계좌 환불 입금 실패 — 나이스페이 가맹점 관리자 화면에서 확인 필요
+                        </p>
+                      )}
                     {order.status === 'CANCELED' && order.cancelReason && (
                       <p className="text-xs text-gray-400">
                         사유:{' '}
@@ -656,6 +727,11 @@ export default function AdminOrdersPage(): JSX.Element {
                         {payment.refundAccount && ` (${payment.refundAccount})`}
                       </p>
                     )}
+                    {payment?.refundRequestAccountMasked && payment.refundRequestedAt && (
+                      <p className="text-xs text-gray-400">
+                        고객 환불계좌: {payment.refundRequestAccountMasked}
+                      </p>
+                    )}
                     {payment?.refundRequestedAt && (
                       <p className="error-text font-medium">
                         고객 환불 요청 (
@@ -666,6 +742,12 @@ export default function AdminOrdersPage(): JSX.Element {
                     )}
                   </td>
                   <td>
+                    {payment && (
+                      <p className="text-xs text-gray-500">
+                        {PAYMENT_METHOD_LABELS[payment.method] ?? payment.method} ·{' '}
+                        {PAYMENT_STATUS_LABELS[payment.status] ?? payment.status}
+                      </p>
+                    )}
                     {isBulkConfirmable && (
                       <button
                         type="button"
@@ -675,10 +757,42 @@ export default function AdminOrdersPage(): JSX.Element {
                         입금 확인 ({payment.depositorName})
                       </button>
                     )}
-                    {payment?.status === 'PENDING' && order.status === 'PENDING_PAYMENT' && isPaymentExpired(order) && (
-                      <span className="text-xs text-gray-400">입금기한 만료</span>
+                    {payment?.status === 'PENDING' && payment.virtualAccount && (
+                      <p className="text-xs text-gray-400">
+                        입금 대기: {payment.virtualAccount.bankName}{' '}
+                        {payment.virtualAccount.accountNumber}
+                        {payment.virtualAccount.dueAt &&
+                          ` (~${new Date(payment.virtualAccount.dueAt).toLocaleString('ko-KR')})`}
+                      </p>
                     )}
-                    {payment && payment.status === 'CONFIRMED' && (
+                    {payment?.status === 'PENDING' &&
+                      payment.method === 'BANK_TRANSFER' &&
+                      order.status === 'PENDING_PAYMENT' &&
+                      isPaymentExpired(order) && (
+                        <span className="text-xs text-gray-400">입금기한 만료</span>
+                      )}
+                    {payment && payment.refundedAmount > 0 && (
+                      <p className="text-xs text-gray-500">
+                        환불 {payment.refundedAmount.toLocaleString()}원 / 남은 금액{' '}
+                        {payment.refundableAmount.toLocaleString()}원
+                      </p>
+                    )}
+                    {payment?.cancellations?.map((cancellation) => (
+                      <p
+                        key={cancellation.id}
+                        className={`text-[11px] ${cancellation.status === 'FAILED' ? 'text-red-500' : 'text-gray-400'}`}
+                      >
+                        {cancellation.status === 'DONE'
+                          ? '환불'
+                          : cancellation.status === 'FAILED'
+                            ? '환불 실패'
+                            : '환불 확인 중'}{' '}
+                        {cancellation.amount.toLocaleString()}원
+                        {cancellation.refundAccountMasked && ` → ${cancellation.refundAccountMasked}`}
+                        {cancellation.failureMessage && ` (${cancellation.failureMessage})`}
+                      </p>
+                    ))}
+                    {payment && isCaptured(payment) && (
                       <div className="flex flex-col items-start gap-1">
                         <button
                           type="button"
@@ -697,9 +811,6 @@ export default function AdminOrdersPage(): JSX.Element {
                           </button>
                         )}
                       </div>
-                    )}
-                    {payment && (payment.status === 'REFUNDED' || payment.status === 'CANCELED') && (
-                      <span className="text-xs text-gray-400">{payment.status}</span>
                     )}
                     {!payment && <span className="text-xs text-gray-400">-</span>}
                   </td>
@@ -803,7 +914,47 @@ export default function AdminOrdersPage(): JSX.Element {
                   minLength={2}
                 />
               </label>
-              {reasonModal.kind === 'refund' && reasonModal.payment?.method === 'BANK_TRANSFER' && (
+              {modalPayment && isCaptured(modalPayment) && (
+                <p className="rounded bg-gray-50 p-2 text-xs text-gray-600">
+                  {modalPayment.method === 'CARD'
+                    ? '결제한 카드로 자동 환불됩니다.'
+                    : modalPayment.method === 'VIRTUAL_ACCOUNT'
+                      ? '아래 계좌로 자동 환불됩니다(영업일 기준 2일 내 입금).'
+                      : '무통장입금 주문은 직접 이체한 뒤 기록해주세요.'}{' '}
+                  {reasonModal.kind === 'cancel' && '주문 취소와 함께 남은 금액 전액이 환불됩니다.'}
+                </p>
+              )}
+              {reasonModal.kind === 'refund' && reasonModal.payment && (
+                <label className="flex flex-col gap-1 text-xs text-gray-500">
+                  환불 금액 (비우면 남은 금액 전액{' '}
+                  {reasonModal.payment.refundableAmount.toLocaleString()}원)
+                  <input
+                    type="number"
+                    min={1}
+                    max={reasonModal.payment.refundableAmount}
+                    value={refundAmountInput}
+                    onChange={(event) => setRefundAmountInput(event.target.value)}
+                    placeholder="일부 상품만 환불할 때 입력"
+                    className="field"
+                  />
+                </label>
+              )}
+              {needsRefundReceiveAccount && (
+                <div className="flex flex-col gap-1">
+                  {hasRequestedRefundAccount && (
+                    <p className="text-xs text-gray-500">
+                      고객이 입력한 계좌({modalPayment?.refundRequestAccountMasked})로 환불합니다.
+                      다른 계좌로 보내려면 아래에 입력하세요.
+                    </p>
+                  )}
+                  <RefundAccountFields
+                    value={refundReceiveAccount}
+                    onChange={setRefundReceiveAccount}
+                    required={!hasRequestedRefundAccount}
+                  />
+                </div>
+              )}
+              {modalPayment?.method === 'BANK_TRANSFER' && isCaptured(modalPayment) && (
                 <label className="flex flex-col gap-1 text-xs text-gray-500">
                   환불(송금)한 계좌 (선택)
                   <input
@@ -815,6 +966,7 @@ export default function AdminOrdersPage(): JSX.Element {
                   />
                 </label>
               )}
+              {error && <p className="error-text">{error}</p>}
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"

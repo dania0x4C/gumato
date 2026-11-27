@@ -19,15 +19,14 @@ import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode
 import { MAX_CART_QUANTITY, SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
 import { getOrderStatusLabel } from '@/lib/order-status';
 import { getTrackingUrl } from '@/lib/courier-tracking';
-import type { BankAccount } from '@/lib/bank-account';
-import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
-import { DepositInfo } from '@/components/deposit-info';
+import { requestNicepayPayment, type OnlinePaymentMethod } from '@/lib/nicepay';
+import { loadPaymentConfig } from '@/lib/payment-config';
+import type { Payment } from '@/lib/payments';
+import { PaymentMethodSelector } from '@/components/payment-method-selector';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 import { FieldErrorText } from '@/components/field-error-text';
 import { MinusIcon, PlusIcon } from '@/components/icons';
 import { AvailableCoupons } from '@/components/available-coupons';
-
-type PaymentMethod = 'BANK_TRANSFER' | 'CARD';
 
 interface OrderItemSummary {
   productId: string;
@@ -51,8 +50,6 @@ interface OrderSummary {
   createdAt: string;
 }
 
-const CANCELABLE_BY_CUSTOMER = ['PENDING_PAYMENT', 'PAID'];
-
 export default function MyPage(): JSX.Element {
   const user = useAuthStore((state) => state.user);
   const items = useCartStore((state) => state.items);
@@ -66,18 +63,13 @@ export default function MyPage(): JSX.Element {
   const [baseAddress, setBaseAddress] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
   const [deliveryMessage, setDeliveryMessage] = useState('');
-  const [depositorName, setDepositorName] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [paymentMethod, setPaymentMethod] = useState<OnlinePaymentMethod>('VIRTUAL_ACCOUNT');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   const [fieldError, setFieldError] = useState<FieldError<OrderFormField> | null>(null);
-  const [depositInfo, setDepositInfo] = useState<{
-    bankAccount: BankAccount | null;
-    amount: number;
-  } | null>(null);
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(
     null,
@@ -178,7 +170,6 @@ export default function MyPage(): JSX.Element {
       baseAddress,
       detailAddress,
       paymentMethod,
-      depositorName,
       agreedToPolicy,
     });
     if (validationError) {
@@ -192,7 +183,11 @@ export default function MyPage(): JSX.Element {
     }
     setFieldError(null);
     setMessage(null);
-    setDepositInfo(null);
+    // 결제 키가 없으면 주문만 만들어지고 결제를 못 하게 되므로(재고만 붙잡음) 미리 막습니다.
+    if (!(await loadPaymentConfig()).onlinePaymentEnabled) {
+      setMessage('온라인 결제가 아직 준비되지 않았어요. 고객센터로 문의해주세요.');
+      return;
+    }
     setIsCheckingOut(true);
     try {
       const shippingAddress = buildShippingAddress(zonecode, baseAddress, detailAddress);
@@ -209,12 +204,6 @@ export default function MyPage(): JSX.Element {
         couponCode: appliedCoupon?.code,
         agreedToRefundPolicy: agreedToPolicy,
       });
-      const { data: payment } = await apiClient.post(
-        '/api/payments',
-        paymentMethod === 'CARD'
-          ? { orderId: order.id, method: 'CARD' }
-          : { orderId: order.id, depositorName: depositorName.trim() },
-      );
       clearCart();
       setAgreedToPolicy(false);
       setZonecode('');
@@ -223,31 +212,25 @@ export default function MyPage(): JSX.Element {
       setAppliedCoupon(null);
       setCouponCode('');
 
-      if (paymentMethod === 'CARD') {
-        try {
-          const orderName =
-            items.length > 1 ? `${items[0].name} 외 ${items.length - 1}건` : items[0].name;
-          // 성공 시 토스 결제창으로 이동하므로, 아래 코드는 실행되지 않습니다.
-          await requestCardPayment({
-            amount: Number(order.totalAmount),
-            orderId: payment.id,
-            orderName,
-            customerName: recipientName,
-            successUrl: `${window.location.origin}/payments/card/success`,
-            failUrl: `${window.location.origin}/payments/card/fail`,
-          });
-        } catch (err) {
-          setMessage(
-            `${getErrorMessage(err, '카드 결제창을 여는 데 실패했습니다.')} 주문은 접수되었으니, 잠시 후 다시 시도해주세요.`,
-          );
-          loadOrders();
+      try {
+        // 결제창에 넘길 금액·주문 ID는 서버가 정해서 내려줍니다(checkout).
+        const { data: payment } = await apiClient.post<Payment>('/api/payments', {
+          orderId: order.id,
+          method: paymentMethod,
+        });
+        if (!payment.checkout) {
+          throw new Error('결제 정보를 불러오지 못했습니다.');
         }
-        return;
+        // 결제창이 열리고, 결제를 마치면 결과 페이지로 이동합니다. 결제창을 닫으면 안내만 보여줍니다.
+        await requestNicepayPayment(paymentMethod, payment.checkout, (failure) =>
+          setMessage(`${failure} 주문은 접수되었으니 주문 내역에서 다시 결제해주세요.`),
+        );
+      } catch (err) {
+        setMessage(
+          `${getErrorMessage(err, '결제창을 여는 데 실패했습니다.')} 주문은 접수되었으니 주문 내역에서 다시 결제해주세요.`,
+        );
+        loadOrders();
       }
-
-      setMessage('주문이 접수되었습니다.');
-      setDepositInfo({ bankAccount: payment.bankAccount ?? null, amount: Number(order.totalAmount) });
-      loadOrders();
     } catch (err) {
       const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
       const isStaleCartItem =
@@ -279,19 +262,6 @@ export default function MyPage(): JSX.Element {
     setMessage(null);
   };
 
-  const handleCancelOrder = async (orderId: string): Promise<void> => {
-    const reason = window.prompt('취소 사유를 입력해주세요.');
-    if (!reason) {
-      return;
-    }
-    setOrderError(null);
-    try {
-      await apiClient.patch(`/api/orders/${orderId}/cancel`, { reason });
-      loadOrders();
-    } catch (err) {
-      setOrderError(getErrorMessage(err, '주문 취소에 실패했습니다.'));
-    }
-  };
 
   if (!user) {
     return (
@@ -526,48 +496,7 @@ export default function MyPage(): JSX.Element {
             </div>
 
             <h2 className="section-title mb-3 mt-8">결제 수단</h2>
-            {isCardPaymentAvailable() && (
-              <div className="mb-2.5 grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ['BANK_TRANSFER', '무통장입금'],
-                    ['CARD', '카드 결제'],
-                  ] as const
-                ).map(([method, label]) => (
-                  <label
-                    key={method}
-                    className={`flex h-12 cursor-pointer items-center justify-center rounded text-[15px] font-semibold transition-colors ${
-                      paymentMethod === method
-                        ? 'bg-brand-600 text-white'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={paymentMethod === method}
-                      onChange={() => setPaymentMethod(method)}
-                      className="sr-only"
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            )}
-            {paymentMethod === 'BANK_TRANSFER' && (
-              <div>
-                <input
-                  placeholder="입금자명"
-                  value={depositorName}
-                  onChange={(event) => setDepositorName(event.target.value)}
-                  autoComplete="off"
-                  className="field"
-                  maxLength={NAME_MAX_LENGTH}
-                  required
-                />
-                <FieldErrorText message={fieldError?.field === 'depositorName' ? fieldError.message : null} />
-              </div>
-            )}
+            <PaymentMethodSelector value={paymentMethod} onChange={setPaymentMethod} />
 
             <h2 className="section-title mb-3 mt-8">결제 금액</h2>
             <dl className="flex flex-col gap-2 rounded-xl bg-gray-50 p-4 text-[15px]">
@@ -617,17 +546,12 @@ export default function MyPage(): JSX.Element {
             <button type="submit" disabled={isCheckingOut} className="btn btn-lg btn-primary mt-6 w-full">
               {isCheckingOut
                 ? '처리 중...'
-                : `${total.toLocaleString()}원 ${paymentMethod === 'CARD' ? '카드로 결제하기' : '주문하기'}`}
+                : `${total.toLocaleString()}원 결제하기`}
             </button>
           </form>
         </>
       )}
       {message && <p className="notice-warn mt-4">{message}</p>}
-      {depositInfo && (
-        <div className="mt-4">
-          <DepositInfo bankAccount={depositInfo.bankAccount} amount={depositInfo.amount} />
-        </div>
-      )}
 
       <div className="divider -mx-4 mt-10" />
       <section className="mt-8">
@@ -647,15 +571,11 @@ export default function MyPage(): JSX.Element {
               <div className="rounded-xl bg-gray-50 p-4 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="badge badge-soft">{getOrderStatusLabel(order.status)}</span>
-                  {CANCELABLE_BY_CUSTOMER.includes(order.status) && (
-                    <button
-                      type="button"
-                      onClick={() => handleCancelOrder(order.id)}
-                      className="btn btn-sm btn-danger"
-                    >
-                      주문 취소
-                    </button>
-                  )}
+                  {/* 결제·취소·환불은 결제 상태(가상계좌 입금 안내, 환불계좌 입력 등)를 함께 보여주는
+                      주문 내역 화면에서 처리합니다. */}
+                  <Link href="/order-history" className="btn btn-sm btn-secondary">
+                    {order.status === 'PENDING_PAYMENT' ? '결제·주문 관리' : '주문 관리'}
+                  </Link>
                 </div>
                 <ul className="mt-3 flex flex-col gap-1 text-[14px] text-gray-700">
                   {order.items.map((item) => (

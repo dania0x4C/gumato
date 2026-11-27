@@ -17,14 +17,15 @@ import {
 } from '@/lib/form-validation';
 import { openDaumPostcode, preloadDaumPostcodeScript } from '@/lib/daum-postcode';
 import { SHIPPING_FEE, FREE_SHIPPING_THRESHOLD } from '@/lib/constants';
-import type { BankAccount } from '@/lib/bank-account';
-import { isCardPaymentAvailable, requestCardPayment } from '@/lib/toss-payments';
-import { DepositInfo } from '@/components/deposit-info';
+import { requestNicepayPayment, type OnlinePaymentMethod } from '@/lib/nicepay';
+import { loadPaymentConfig } from '@/lib/payment-config';
+import type { Payment } from '@/lib/payments';
+import { rememberGuestOrderNumber } from '@/lib/guest-order-session';
+import { PaymentMethodSelector } from '@/components/payment-method-selector';
 import { PurchaseProtectionNotice } from '@/components/purchase-protection-notice';
 import { FieldErrorText } from '@/components/field-error-text';
 import { AvailableCoupons } from '@/components/available-coupons';
 
-type PaymentMethod = 'BANK_TRANSFER' | 'CARD';
 
 export default function GuestOrderPage(): JSX.Element {
   const items = useCartStore((state) => state.items);
@@ -37,17 +38,13 @@ export default function GuestOrderPage(): JSX.Element {
   const [baseAddress, setBaseAddress] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
   const [deliveryMessage, setDeliveryMessage] = useState('');
-  const [depositorName, setDepositorName] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [paymentMethod, setPaymentMethod] = useState<OnlinePaymentMethod>('VIRTUAL_ACCOUNT');
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   const [fieldError, setFieldError] = useState<FieldError<OrderFormField> | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [completedOrder, setCompletedOrder] = useState<{
-    orderNumber: string;
-    totalAmount: number;
-    bankAccount: BankAccount | null;
-  } | null>(null);
+  // 결제창을 열지 못한 경우에도 주문번호는 꼭 보여줘야 해서(다시 결제하려면 필요) 남겨둡니다.
+  const [pendingOrderNumber, setPendingOrderNumber] = useState<string | null>(null);
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(
     null,
@@ -136,7 +133,6 @@ export default function GuestOrderPage(): JSX.Element {
       baseAddress,
       detailAddress,
       paymentMethod,
-      depositorName,
       agreedToPolicy,
     });
     if (validationError) {
@@ -150,6 +146,11 @@ export default function GuestOrderPage(): JSX.Element {
     }
     setFieldError(null);
     setError(null);
+    // 결제 키가 없으면 주문만 만들어지고 결제를 못 하게 되므로(재고만 붙잡음) 미리 막습니다.
+    if (!(await loadPaymentConfig()).onlinePaymentEnabled) {
+      setError('온라인 결제가 아직 준비되지 않았어요. 고객센터로 문의해주세요.');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const shippingAddress = buildShippingAddress(zonecode, baseAddress, detailAddress);
@@ -167,46 +168,31 @@ export default function GuestOrderPage(): JSX.Element {
         couponCode: appliedCoupon?.code,
         agreedToRefundPolicy: agreedToPolicy,
       });
-      const { data: payment } = await apiClient.post(
-        '/api/payments/guest',
-        paymentMethod === 'CARD'
-          ? { orderNumber: order.orderNumber, recipientPhone: recipientPhone.trim(), method: 'CARD' }
-          : {
-              orderNumber: order.orderNumber,
-              recipientPhone: recipientPhone.trim(),
-              depositorName: depositorName.trim(),
-            },
-      );
       clearCart();
       setAppliedCoupon(null);
       setCouponCode('');
+      // 결제창에서 돌아온 결제 결과 화면에서 주문번호를 다시 보여주기 위해 잠시 보관합니다.
+      rememberGuestOrderNumber(order.orderNumber);
 
-      if (paymentMethod === 'CARD') {
-        try {
-          const orderName =
-            items.length > 1 ? `${items[0].name} 외 ${items.length - 1}건` : items[0].name;
-          // 성공 시 토스 결제창으로 이동하므로, 아래 코드는 실행되지 않습니다.
-          await requestCardPayment({
-            amount: Number(order.totalAmount),
-            orderId: payment.id,
-            orderName,
-            customerName: recipientName,
-            successUrl: `${window.location.origin}/payments/card/success`,
-            failUrl: `${window.location.origin}/payments/card/fail`,
-          });
-        } catch (err) {
-          setError(
-            `${getErrorMessage(err, '카드 결제창을 여는 데 실패했습니다.')} 주문번호 ${order.orderNumber}로 잠시 후 다시 시도해주세요.`,
-          );
+      try {
+        const { data: payment } = await apiClient.post<Payment>('/api/payments/guest', {
+          orderNumber: order.orderNumber,
+          recipientPhone: recipientPhone.trim(),
+          method: paymentMethod,
+        });
+        if (!payment.checkout) {
+          throw new Error('결제 정보를 불러오지 못했습니다.');
         }
-        return;
+        // 결제창이 열리고, 결제를 마치면 결과 페이지로 이동합니다. 결제창을 닫으면 안내만 보여줍니다.
+        await requestNicepayPayment(paymentMethod, payment.checkout, (failure) =>
+          setError(`${failure} 주문은 접수되었으니 비회원 주문조회에서 다시 결제해주세요.`),
+        );
+      } catch (err) {
+        setPendingOrderNumber(order.orderNumber);
+        setError(
+          `${getErrorMessage(err, '결제창을 여는 데 실패했습니다.')} 주문번호로 비회원 주문조회에서 다시 결제해주세요.`,
+        );
       }
-
-      setCompletedOrder({
-        orderNumber: order.orderNumber,
-        totalAmount: Number(order.totalAmount),
-        bankAccount: payment.bankAccount ?? null,
-      });
     } catch (err) {
       const errorMessage = getErrorMessage(err, '주문 처리 중 문제가 발생했습니다.');
       const isStaleCartItem =
@@ -230,21 +216,18 @@ export default function GuestOrderPage(): JSX.Element {
     }
   };
 
-  if (completedOrder) {
+  if (pendingOrderNumber) {
     return (
       <div className="pt-6 text-center">
-        <p className="eyebrow">주문 완료</p>
-        <h1 className="page-title mt-1">주문이 접수되었어요</h1>
-        <p className="caption mt-2">아래 주문번호로 주문 상태를 조회할 수 있어요. 꼭 저장해주세요.</p>
-        <p className="tabular my-6 rounded-xl bg-gray-50 py-5 text-2xl font-extrabold tracking-wide">
-          {completedOrder.orderNumber}
+        {error && <p className="notice-warn mb-4">{error}</p>}
+        <p className="eyebrow">결제 대기</p>
+        <h1 className="page-title mt-1">주문은 접수됐지만 아직 결제 전이에요</h1>
+        <p className="caption mt-2">
+          아래 주문번호로 비회원 주문조회에서 다시 결제할 수 있어요. 꼭 저장해주세요.
         </p>
-        <div className="mb-6">
-          <DepositInfo
-            bankAccount={completedOrder.bankAccount}
-            amount={completedOrder.totalAmount}
-          />
-        </div>
+        <p className="tabular my-6 rounded-xl bg-gray-50 py-5 text-2xl font-extrabold tracking-wide">
+          {pendingOrderNumber}
+        </p>
         <div className="mb-6 rounded-xl bg-brand-50 p-5 text-left text-sm">
           <p className="mb-1 font-bold text-brand-800">회원가입하고 더 편하게 쇼핑하세요</p>
           <p className="mb-3 text-[13px] text-gray-600">
@@ -452,48 +435,7 @@ export default function GuestOrderPage(): JSX.Element {
         </div>
 
         <h2 className="section-title mb-3 mt-8">결제 수단</h2>
-        {isCardPaymentAvailable() && (
-          <div className="mb-2.5 grid grid-cols-2 gap-2">
-            {(
-              [
-                ['BANK_TRANSFER', '무통장입금'],
-                ['CARD', '카드 결제'],
-              ] as const
-            ).map(([method, label]) => (
-              <label
-                key={method}
-                className={`flex h-12 cursor-pointer items-center justify-center rounded text-[15px] font-semibold transition-colors ${
-                  paymentMethod === method
-                    ? 'bg-brand-600 text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  checked={paymentMethod === method}
-                  onChange={() => setPaymentMethod(method)}
-                  className="sr-only"
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-        )}
-        {paymentMethod === 'BANK_TRANSFER' && (
-          <div>
-            <input
-              placeholder="입금자명"
-              value={depositorName}
-              onChange={(event) => setDepositorName(event.target.value)}
-              autoComplete="off"
-              className="field"
-              maxLength={NAME_MAX_LENGTH}
-              required
-            />
-            <FieldErrorText message={fieldError?.field === 'depositorName' ? fieldError.message : null} />
-          </div>
-        )}
+        <PaymentMethodSelector value={paymentMethod} onChange={setPaymentMethod} />
 
         <h2 className="section-title mb-3 mt-8">결제 금액</h2>
         <dl className="flex flex-col gap-2 rounded-xl bg-gray-50 p-4 text-[15px]">
@@ -543,7 +485,7 @@ export default function GuestOrderPage(): JSX.Element {
         <button type="submit" disabled={isSubmitting} className="btn btn-lg btn-primary mt-6 w-full">
           {isSubmitting
             ? '처리 중...'
-            : `${total.toLocaleString()}원 ${paymentMethod === 'CARD' ? '카드로 결제하기' : '주문하기'}`}
+            : `${total.toLocaleString()}원 결제하기`}
         </button>
         {error && <p className="error-text mt-3 text-center">{error}</p>}
       </form>

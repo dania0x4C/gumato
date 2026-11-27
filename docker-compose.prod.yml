@@ -12,12 +12,15 @@
 # 내려받고, up -d는 --build를 주지 않는 한 이미 받아둔 이미지를 그대로 씁니다. 즉 이 파일과
 # 같이 쓰면 사양이 낮은 서버에서도 절대 직접 빌드하지 않고 GitHub Actions가 미리 빌드해
 # GHCR에 올려둔 이미지를 받기만 합니다(빌드는 항상 무료 GitHub 러너에서 1~2분 안에 끝남).
+#
+# 이미지 태그는 기본 latest이고, 배포 워크플로가 특정 커밋(sha)으로 되돌릴 때나 배포 실패 시
+# 직전 이미지(rollback)로 되돌릴 때 BACKEND_IMAGE_TAG / FRONTEND_IMAGE_TAG로 바꿉니다.
 services:
   backend:
-    image: ghcr.io/dania0x4c/gumato/backend:latest
+    image: ghcr.io/dania0x4c/gumato/backend:${BACKEND_IMAGE_TAG:-latest}
 
   frontend:
-    image: ghcr.io/dania0x4c/gumato/frontend:latest
+    image: ghcr.io/dania0x4c/gumato/frontend:${FRONTEND_IMAGE_TAG:-latest}
 
   caddy:
     image: caddy:2-alpine
