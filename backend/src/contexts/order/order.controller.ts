@@ -1,8 +1,7 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { OrderService } from './order.service';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { CancelOrderDto } from './dto/cancel-order.dto';
 import { GuestOrderLookupDto } from './dto/guest-order-lookup.dto';
 import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
 import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
@@ -51,13 +50,6 @@ export class OrderController {
     return toOrderResponseDto(order);
   }
 
-  @Patch(':id/cancel')
-  async cancel(
-    @CurrentUser() currentUser: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() dto: CancelOrderDto,
-  ): Promise<OrderResponseDto> {
-    const order = await this.orderService.cancelOrder(currentUser.userId, id, dto.reason);
-    return toOrderResponseDto(order);
-  }
+  // 주문 취소(PATCH :id/cancel)는 결제 취소/환불과 반드시 함께 처리되어야 해서
+  // 결제 모듈의 OrderCancellationController가 같은 경로로 제공합니다.
 }

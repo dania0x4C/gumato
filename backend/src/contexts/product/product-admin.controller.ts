@@ -15,6 +15,7 @@ import { UpdateProductDto } from './dto/update-product.dto';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { CreateProductOptionDto } from './dto/create-product-option.dto';
 import { UpdateProductOptionDto } from './dto/update-product-option.dto';
+import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { CreateUploadUrlDto } from './dto/create-upload-url.dto';
 import {
   AdminProductResponseDto,
@@ -126,6 +127,26 @@ export class ProductAdminController {
   ): Promise<AdminProductOptionResponseDto> {
     const option = await this.productService.updateOption(id, optionId, dto, currentUser.email);
     return toAdminProductOptionResponseDto(option);
+  }
+
+  // 재고는 최종 수량이 아니라 변동량(+입고/-폐기 등)으로만 바꿉니다.
+  @Post(':id/stock-adjustments')
+  async adjustStock(
+    @Param('id') id: string,
+    @Body() dto: AdjustStockDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<{ stockBefore: number; stockAfter: number }> {
+    return this.productService.adjustStock(id, null, dto, currentUser.email);
+  }
+
+  @Post(':id/options/:optionId/stock-adjustments')
+  async adjustOptionStock(
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Body() dto: AdjustStockDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ): Promise<{ stockBefore: number; stockAfter: number }> {
+    return this.productService.adjustStock(id, optionId, dto, currentUser.email);
   }
 
   @Patch(':id/options/:optionId/deactivate')

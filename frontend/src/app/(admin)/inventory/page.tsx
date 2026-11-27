@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { getErrorMessage } from '@/lib/error-message';
+import { StockAdjustModal, type StockAdjustTarget } from '@/components/stock-adjust-modal';
 import { Pagination } from '@/components/pagination';
 
 interface AdminProduct {
@@ -45,6 +46,7 @@ interface StockMovement {
   stockAfter: number;
   orderId: string | null;
   actorEmail: string | null;
+  memo: string | null;
   createdAt: string;
 }
 
@@ -62,7 +64,12 @@ interface ProductPriceHistoryEntry {
 const STOCK_MOVEMENT_REASON_LABELS: Record<string, string> = {
   ORDER_SALE: '주문 판매',
   ORDER_CANCELED_RESTORE: '주문 취소 복구',
-  ADMIN_ADJUSTMENT: '관리자 조정',
+  ADMIN_ADJUSTMENT: '관리자 조정(이전 방식)',
+  RESTOCK: '입고',
+  DISPOSAL: '폐기',
+  DAMAGE: '파손',
+  STOCKTAKE: '실사 보정',
+  RETURN: '반품 입고',
 };
 
 const EMPTY_FORM = {
@@ -117,6 +124,7 @@ export default function InventoryPage(): JSX.Element {
   const [movementsHasMore, setMovementsHasMore] = useState(false);
   const [movementsLimit, setMovementsLimit] = useState(MOVEMENTS_PAGE_SIZE);
   const [isLoadingMovements, setIsLoadingMovements] = useState(false);
+  const [stockAdjustTarget, setStockAdjustTarget] = useState<StockAdjustTarget | null>(null);
   const [priceHistory, setPriceHistory] = useState<ProductPriceHistoryEntry[]>([]);
   const [priceHistoryHasMore, setPriceHistoryHasMore] = useState(false);
   const [priceHistoryLimit, setPriceHistoryLimit] = useState(PRICE_HISTORY_PAGE_SIZE);
@@ -369,17 +377,14 @@ export default function InventoryPage(): JSX.Element {
     }
   };
 
-  const handleStockChange = async (id: string, stock: number): Promise<void> => {
-    setError(null);
-    try {
-      await apiClient.patch(`/api/admin/products/${id}`, { stock });
-      loadProducts();
-      if (expandedProductId === id) {
-        // "더 보기"로 넓혀둔 범위가 있다면 재고 조정 후에도 유지합니다.
-        loadMovements(id, movementsLimit);
-      }
-    } catch (err) {
-      setError(getErrorMessage(err, '재고 수정에 실패했습니다.'));
+  const handleStockAdjusted = (): void => {
+    const target = stockAdjustTarget;
+    setStockAdjustTarget(null);
+    loadProducts();
+    if (target && expandedProductId === target.productId) {
+      // "더 보기"로 넓혀둔 범위가 있다면 재고 조정 후에도 유지합니다.
+      loadMovements(target.productId, movementsLimit);
+      loadOptions(target.productId);
     }
   };
 
@@ -645,13 +650,23 @@ export default function InventoryPage(): JSX.Element {
                 <td>{product.price.toLocaleString()}원</td>
                 <td>{product.costPrice.toLocaleString()}원</td>
                 <td>
-                  <input
-                    type="number"
-                    min={0}
-                    defaultValue={product.stock}
-                    className="field field-sm w-20"
-                    onBlur={(event) => handleStockChange(product.id, Number(event.target.value))}
-                  />
+                  <div className="flex items-center gap-2">
+                    <span className="tabular">{product.stock}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStockAdjustTarget({
+                          productId: product.id,
+                          optionId: null,
+                          label: product.name,
+                          currentStock: product.stock,
+                        })
+                      }
+                      className="text-xs text-brand-700"
+                    >
+                      조정
+                    </button>
+                  </div>
                 </td>
                 <td>
                   <span
@@ -736,7 +751,23 @@ export default function InventoryPage(): JSX.Element {
                                 >
                                   <td className="py-1">{option.name}</td>
                                   <td>{option.price.toLocaleString()}원</td>
-                                  <td>{option.stock}</td>
+                                  <td>
+                                    <span className="tabular">{option.stock}</span>{' '}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setStockAdjustTarget({
+                                          productId: expandedProductId as string,
+                                          optionId: option.id,
+                                          label: option.name,
+                                          currentStock: option.stock,
+                                        })
+                                      }
+                                      className="text-xs text-brand-700"
+                                    >
+                                      조정
+                                    </button>
+                                  </td>
                                   <td>{option.isActive ? '판매중' : '판매중지'}</td>
                                   <td>
                                     {option.isActive ? (
@@ -826,6 +857,7 @@ export default function InventoryPage(): JSX.Element {
                               <th>변동</th>
                               <th>변동 후 재고</th>
                               <th>처리자</th>
+                              <th>메모</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -842,11 +874,12 @@ export default function InventoryPage(): JSX.Element {
                                 </td>
                                 <td>{movement.stockAfter}</td>
                                 <td className="text-xs text-gray-500">{movement.actorEmail ?? '-'}</td>
+                                <td className="text-xs text-gray-500">{movement.memo ?? '-'}</td>
                               </tr>
                             ))}
                             {!isLoadingMovements && movements.length === 0 && (
                               <tr>
-                                <td colSpan={6} className="py-2 text-xs text-gray-400">
+                                <td colSpan={7} className="py-2 text-xs text-gray-400">
                                   재고 변동 이력이 없습니다.
                                 </td>
                               </tr>
@@ -1074,6 +1107,13 @@ export default function InventoryPage(): JSX.Element {
             </form>
           </div>
         </div>
+      )}
+      {stockAdjustTarget && (
+        <StockAdjustModal
+          target={stockAdjustTarget}
+          onClose={() => setStockAdjustTarget(null)}
+          onDone={handleStockAdjusted}
+        />
       )}
     </div>
   );

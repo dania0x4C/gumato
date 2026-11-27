@@ -11,6 +11,7 @@ export interface RecordStockMovementInput {
   stockAfter: number;
   orderId?: string | null;
   actorEmail?: string | null;
+  memo?: string | null;
 }
 
 @Injectable()
@@ -35,6 +36,7 @@ export class StockMovementService {
         stockAfter: input.stockAfter,
         orderId: input.orderId ?? null,
         actorEmail: input.actorEmail ?? null,
+        memo: input.memo ?? null,
       }),
     );
   }

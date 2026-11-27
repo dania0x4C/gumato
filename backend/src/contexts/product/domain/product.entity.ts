@@ -42,7 +42,8 @@ export class Product {
   @Column({ type: 'decimal', precision: 10, scale: 0 })
   costPrice: number;
 
-  @Column({ type: 'int', default: 0 })
+  // unsigned: 동시성 버그나 잘못된 조정으로 재고가 음수가 되는 것을 DB가 마지막으로 막습니다.
+  @Column({ type: 'int', unsigned: true, default: 0 })
   stock: number;
 
   @Column({ type: 'varchar', nullable: true })

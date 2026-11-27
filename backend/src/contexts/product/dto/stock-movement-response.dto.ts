@@ -16,6 +16,7 @@ export interface StockMovementResponseDto {
   stockAfter: number;
   orderId: string | null;
   actorEmail: string | null;
+  memo: string | null;
   createdAt: Date;
 }
 
@@ -28,5 +29,6 @@ export const toStockMovementResponseDto = (movement: StockMovement): StockMoveme
   stockAfter: movement.stockAfter,
   orderId: movement.orderId,
   actorEmail: movement.actorEmail,
+  memo: movement.memo,
   createdAt: movement.createdAt,
 });

@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsOrder, FindOptionsWhere, Like, Repository } from 'typeorm';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, FindOptionsOrder, FindOptionsWhere, Like, Repository } from 'typeorm';
 import { Product } from './domain/product.entity';
 import { ProductOption } from './domain/product-option.entity';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -12,10 +12,12 @@ import { CreateProductOptionDto } from './dto/create-product-option.dto';
 import { UpdateProductOptionDto } from './dto/update-product-option.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { StockMovementService } from './stock-movement.service';
-import { StockMovementReason } from './domain/stock-movement.entity';
+import { ADJUSTMENT_REASON_DIRECTION, StockMovementReason } from './domain/stock-movement.entity';
+import { AdjustStockDto } from './dto/adjust-stock.dto';
+import * as Sentry from '@sentry/nestjs';
 import { RestockSubscriptionService } from './restock-subscription.service';
 import { ProductPriceHistoryService } from './product-price-history.service';
-import { PaymentStatus } from '../payment/domain/payment-status.enum';
+import { CAPTURED_PAYMENT_STATUSES } from '../payment/domain/payment-status.enum';
 
 export interface PaginatedProducts {
   items: Product[];
@@ -33,6 +35,8 @@ export class ProductService {
     private readonly stockMovementService: StockMovementService,
     private readonly restockSubscriptionService: RestockSubscriptionService,
     private readonly productPriceHistoryService: ProductPriceHistoryService,
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
   ) {}
 
   async findAllActive(query: ProductQueryDto): Promise<PaginatedProducts> {
@@ -100,20 +104,20 @@ export class ProductService {
     return { items, total };
   }
 
-  // "인기순"은 결제 확인(CONFIRMED)된 주문의 실제 판매 수량 합계 기준입니다. 상관 서브쿼리로
+  // "인기순"은 결제 확인(CONFIRMED, 부분환불 포함)된 주문의 실제 판매 수량 합계 기준입니다. 상관 서브쿼리로
   // 계산해서 LEFT JOIN + GROUP BY로 인한 페이지네이션 카운트 왜곡(COUNT DISTINCT 필요 등)을 피합니다.
   private async findAllActiveByPopularity(query: ProductQueryDto): Promise<PaginatedProducts> {
     const soldQuantityExpr = `(
       SELECT COALESCE(SUM(item.quantity), 0)
       FROM order_items item
       INNER JOIN payments payment ON payment.order_id = item.order_id
-      WHERE item.product_id = product.id AND payment.status = :paymentStatus
+      WHERE item.product_id = product.id AND payment.status IN (:...paymentStatuses)
     )`;
 
     const qb = this.productRepository
       .createQueryBuilder('product')
       .where('product.isActive = :isActive', { isActive: true })
-      .setParameter('paymentStatus', PaymentStatus.CONFIRMED)
+      .setParameter('paymentStatuses', CAPTURED_PAYMENT_STATUSES)
       .orderBy(soldQuantityExpr, 'DESC')
       .addOrderBy('product.createdAt', 'DESC');
 
@@ -193,22 +197,23 @@ export class ProductService {
     const product = this.productRepository.create({ ...createFields, groupId });
     const saved = await this.productRepository.save(product);
     await this.auditLogService.record('product.create', actorEmail, saved.id, { ...dto });
+    await this.recordInitialStock(saved.id, null, saved.stock, actorEmail);
     return saved;
   }
 
+  // 재고는 이 메서드로 바꾸지 않습니다(UpdateProductDto에 stock이 없음). 아래 save()가
+  // 예전에 읽어둔 stock 값으로 덮어쓰지 않도록, 재고 컬럼을 뺀 나머지만 update합니다.
   async update(id: string, dto: UpdateProductDto, actorEmail: string): Promise<Product> {
     const product = await this.findByIdOrFail(id);
-    const stockBefore = product.stock;
     const priceBefore = Number(product.price);
     const costPriceBefore = Number(product.costPrice);
-    Object.assign(product, dto);
-    const saved = await this.productRepository.save(product);
+    if (Object.keys(dto).length > 0) {
+      await this.productRepository.update(id, { ...dto });
+    }
     await this.auditLogService.record('product.update', actorEmail, id, { ...dto });
-
-    await this.recordManualStockAdjustment(id, null, stockBefore, dto.stock, actorEmail);
     await this.recordPriceChange(id, priceBefore, costPriceBefore, dto, actorEmail);
 
-    return saved;
+    return this.findByIdOrFail(id);
   }
 
   // 주문 이력이 있는 상품은 FK 제약으로 하드 삭제가 불가능하므로 비활성화 처리합니다.
@@ -239,6 +244,7 @@ export class ProductService {
       productId,
       ...dto,
     });
+    await this.recordInitialStock(productId, saved.id, saved.stock, actorEmail);
     return saved;
   }
 
@@ -248,18 +254,16 @@ export class ProductService {
     dto: UpdateProductOptionDto,
     actorEmail: string,
   ): Promise<ProductOption> {
-    const option = await this.findOptionByIdOrFail(productId, optionId);
-    const stockBefore = option.stock;
-    Object.assign(option, dto);
-    const saved = await this.productOptionRepository.save(option);
+    await this.findOptionByIdOrFail(productId, optionId);
+    if (Object.keys(dto).length > 0) {
+      await this.productOptionRepository.update(optionId, { ...dto });
+    }
     await this.auditLogService.record('product_option.update', actorEmail, optionId, {
       productId,
       ...dto,
     });
 
-    await this.recordManualStockAdjustment(productId, optionId, stockBefore, dto.stock, actorEmail);
-
-    return saved;
+    return this.findOptionByIdOrFail(productId, optionId);
   }
 
   // 주문 이력이 있는 옵션은 FK 제약으로 하드 삭제가 불가능하므로 비활성화 처리합니다.
@@ -272,31 +276,118 @@ export class ProductService {
     });
   }
 
-  // 상품/옵션 수정 모두 "재고 값이 실제로 바뀐 경우에만" 관리자 조정 이력을 남기는
-  // 동일한 규칙을 따르므로 한 곳에 모아둡니다.
-  private async recordManualStockAdjustment(
+  // 재고를 변동량만큼 더하거나 뺍니다. 주문 생성/취소와 같은 행을 같은 방식(비관적 잠금)
+  // 으로 잡기 때문에, 조정하는 사이에 들어온 주문 차감분이 덮어써져 사라지지 않습니다.
+  // 재고 값 변경과 이력 기록도 한 트랜잭션이라 둘 중 하나만 남는 일이 없습니다.
+  async adjustStock(
     productId: string,
     productOptionId: string | null,
-    stockBefore: number,
-    newStock: number | undefined,
+    dto: AdjustStockDto,
+    actorEmail: string,
+  ): Promise<{ stockBefore: number; stockAfter: number }> {
+    const direction = ADJUSTMENT_REASON_DIRECTION[dto.reason];
+    if (!direction) {
+      throw new BadRequestException('재고 조정 사유를 선택해주세요.');
+    }
+    if (direction === 'increase' && dto.delta < 0) {
+      throw new BadRequestException('입고/반품 입고는 수량을 늘리는 조정만 가능합니다.');
+    }
+    if (direction === 'decrease' && dto.delta > 0) {
+      throw new BadRequestException('폐기/파손은 수량을 줄이는 조정만 가능합니다.');
+    }
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      const holder = productOptionId
+        ? await manager
+            .createQueryBuilder(ProductOption, 'option')
+            .setLock('pessimistic_write')
+            .where('option.id = :optionId AND option.product_id = :productId', {
+              optionId: productOptionId,
+              productId,
+            })
+            .getOne()
+        : await manager
+            .createQueryBuilder(Product, 'product')
+            .setLock('pessimistic_write')
+            .where('product.id = :productId', { productId })
+            .getOne();
+      if (!holder) {
+        throw new NotFoundException(
+          productOptionId ? '상품 옵션을 찾을 수 없습니다.' : '상품을 찾을 수 없습니다.',
+        );
+      }
+
+      const stockBefore = holder.stock;
+      const stockAfter = stockBefore + dto.delta;
+      if (stockAfter < 0) {
+        throw new BadRequestException(
+          `현재 재고(${stockBefore}개)보다 많이 뺄 수 없습니다. 최신 재고를 확인해주세요.`,
+        );
+      }
+
+      if (productOptionId) {
+        await manager.update(ProductOption, productOptionId, { stock: stockAfter });
+      } else {
+        await manager.update(Product, productId, { stock: stockAfter });
+      }
+      await this.stockMovementService.record(
+        {
+          productId,
+          productOptionId,
+          reason: dto.reason,
+          quantityChange: dto.delta,
+          stockAfter,
+          actorEmail,
+          memo: dto.memo ?? null,
+        },
+        manager,
+      );
+      return { stockBefore, stockAfter };
+    });
+
+    await this.auditLogService.record(
+      'product.stock_adjust',
+      actorEmail,
+      productOptionId ?? productId,
+      {
+        productId,
+        productOptionId,
+        reason: dto.reason,
+        delta: dto.delta,
+        memo: dto.memo ?? null,
+        stockBefore: result.stockBefore,
+        stockAfter: result.stockAfter,
+      },
+    );
+
+    // 품절(0)이었다가 다시 구매 가능(1 이상)해진 경우에만 재입고 알림을 신청자에게 보냅니다.
+    if (result.stockBefore === 0 && result.stockAfter > 0) {
+      void this.restockSubscriptionService
+        .notifySubscribers(productId, productOptionId)
+        .catch((error) => Sentry.captureException(error));
+    }
+    return result;
+  }
+
+  // 등록 시점의 재고도 이력에 남겨야 "이력을 다 더하면 현재 재고"가 성립합니다.
+  private async recordInitialStock(
+    productId: string,
+    productOptionId: string | null,
+    stock: number,
     actorEmail: string,
   ): Promise<void> {
-    if (newStock === undefined || newStock === stockBefore) {
+    if (stock <= 0) {
       return;
     }
     await this.stockMovementService.record({
       productId,
       productOptionId,
-      reason: StockMovementReason.ADMIN_ADJUSTMENT,
-      quantityChange: newStock - stockBefore,
-      stockAfter: newStock,
+      reason: StockMovementReason.RESTOCK,
+      quantityChange: stock,
+      stockAfter: stock,
       actorEmail,
+      memo: '등록 시 초기 재고',
     });
-
-    // 품절(0)이었다가 다시 구매 가능(1 이상)해진 경우에만 재입고 알림을 신청자에게 보냅니다.
-    if (stockBefore === 0 && newStock > 0) {
-      await this.restockSubscriptionService.notifySubscribers(productId, productOptionId);
-    }
   }
 
   // 가격/원가 중 하나라도 실제로 바뀐 경우에만 이력을 남깁니다(dto에 값이 왔지만

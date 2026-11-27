@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -92,6 +93,19 @@ import { LoggingInterceptor } from './core/logging/logging.interceptor';
         database: configService.get<string>('database.name'),
         autoLoadEntities: true,
         synchronize: configService.get<string>('app.nodeEnv') !== 'production',
+        // 운영은 synchronize가 꺼져 있어, 스키마 변경을 마이그레이션으로 반영합니다. 앱이 뜰 때
+        // 아직 적용되지 않은 마이그레이션을 자동으로 실행하므로 운영 DB에 수동 작업이 필요
+        // 없습니다. 마이그레이션은 이미 적용된 변경을 건너뛰도록(멱등) 작성합니다.
+        // 빌드 결과(dist)에는 .d.ts도 생기므로 실행 환경의 확장자만 고릅니다.
+        migrations: [
+          join(
+            __dirname,
+            'database',
+            'migrations',
+            `*.${__filename.endsWith('.ts') ? 'ts' : 'js'}`,
+          ),
+        ],
+        migrationsRun: true,
         // 컨테이너/서버의 시스템 타임존이 보통 UTC라, 이 값이 없으면 날짜/시간 컬럼이
         // UTC 기준으로 저장·조회됩니다. 매출 집계(DATE_FORMAT)와 주문번호 날짜 접두어가
         // 한국 자정 기준이 아니라 UTC 자정 기준으로 계산되는 문제가 있었습니다.

@@ -1,44 +1,55 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Payment } from './domain/payment.entity';
-import { PAYMENT_STRATEGIES } from './domain/payment-strategy.interface';
-import { BankTransferStrategy } from './infrastructure/strategies/bank-transfer.strategy';
-import { CardStrategy } from './infrastructure/strategies/card.strategy';
-import { TossStrategy } from './infrastructure/strategies/toss.strategy';
-import { KakaoPayStrategy } from './infrastructure/strategies/kakao-pay.strategy';
+import { PaymentCancellation } from './domain/payment-cancellation.entity';
+import { TossPaymentsClient } from './infrastructure/toss/toss-payments.client';
 import { PaymentService } from './application/payment.service';
+import { PaymentStateService } from './application/payment-state.service';
+import { PaymentRefundService } from './application/payment-refund.service';
+import { PaymentReconcileService } from './application/payment-reconcile.service';
+import { PaymentAlertService } from './application/payment-alert.service';
+import { OrderCancellationService } from './application/order-cancellation.service';
+import { TossWebhookService } from './application/toss-webhook.service';
+import { PaymentMaintenanceTask } from './application/payment-maintenance.task';
 import { PaymentController } from './presentation/public/payment.controller';
 import { GuestPaymentController } from './presentation/public/guest-payment.controller';
-import { CardPaymentController } from './presentation/public/card-payment.controller';
+import { TossPaymentController } from './presentation/public/toss-payment.controller';
+import { OrderCancellationController } from './presentation/public/order-cancellation.controller';
 import { PaymentAdminController } from './presentation/admin/payment.controller';
+import { OrderCancellationAdminController } from './presentation/admin/order-cancellation-admin.controller';
 import { OrderModule } from '../order/order.module';
 import { NotificationModule } from '../../core/notification/notification.module';
+import { EmailModule } from '../../core/email/email.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Payment]), OrderModule, NotificationModule, AuditLogModule],
+  imports: [
+    TypeOrmModule.forFeature([Payment, PaymentCancellation]),
+    OrderModule,
+    NotificationModule,
+    EmailModule,
+    AuditLogModule,
+  ],
   controllers: [
-    PaymentController,
+    // 비회원 경로(api/payments/guest, api/payments/toss)를 회원용 api/payments 컨트롤러보다
+    // 먼저 등록합니다.
     GuestPaymentController,
-    CardPaymentController,
+    TossPaymentController,
+    PaymentController,
+    OrderCancellationController,
     PaymentAdminController,
+    OrderCancellationAdminController,
   ],
   providers: [
-    BankTransferStrategy,
-    CardStrategy,
-    TossStrategy,
-    KakaoPayStrategy,
-    {
-      provide: PAYMENT_STRATEGIES,
-      useFactory: (
-        bankTransferStrategy: BankTransferStrategy,
-        cardStrategy: CardStrategy,
-        tossStrategy: TossStrategy,
-        kakaoPayStrategy: KakaoPayStrategy,
-      ) => [bankTransferStrategy, cardStrategy, tossStrategy, kakaoPayStrategy],
-      inject: [BankTransferStrategy, CardStrategy, TossStrategy, KakaoPayStrategy],
-    },
+    TossPaymentsClient,
+    PaymentAlertService,
+    PaymentStateService,
+    PaymentRefundService,
+    PaymentReconcileService,
+    OrderCancellationService,
     PaymentService,
+    TossWebhookService,
+    PaymentMaintenanceTask,
   ],
 })
 export class PaymentModule {}

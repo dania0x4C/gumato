@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { Payment } from '../payment/domain/payment.entity';
-import { PaymentStatus } from '../payment/domain/payment-status.enum';
+import { CAPTURED_PAYMENT_STATUSES, PaymentStatus } from '../payment/domain/payment-status.enum';
 import { OrderItem } from '../order/domain/order-item.entity';
 import { Product } from '../product/domain/product.entity';
 import { AnalyticsGranularity, RevenueQueryDto } from './dto/revenue-query.dto';
@@ -49,8 +49,9 @@ interface CategoryRawRow {
   orderCount: string;
 }
 
-// "매출"은 실제로 입금이 확인된(payment.status = CONFIRMED) 결제 기준으로만 집계합니다.
-// 환불(REFUNDED)되면 이 조건에서 자동으로 빠지므로 별도 차감 로직이 필요 없습니다.
+// "매출"은 실제로 입금이 확인된(CONFIRMED, 일부만 환불된 PARTIALLY_REFUNDED 포함) 결제
+// 기준으로 집계합니다. 전액 환불(REFUNDED)되면 이 조건에서 빠지고, 부분 환불 금액은 매출과
+// 상계하지 않고 환불 지표(refundAmount)로 따로 보여줍니다.
 @Injectable()
 export class AnalyticsService {
   constructor(
@@ -95,7 +96,9 @@ export class AnalyticsService {
       this.paymentRepository
         .createQueryBuilder('payment')
         .innerJoin('payment.order', 'order')
-        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED }),
+        .where('payment.status IN (:...capturedStatuses)', {
+          capturedStatuses: CAPTURED_PAYMENT_STATUSES,
+        }),
       query,
     );
 
@@ -140,7 +143,9 @@ export class AnalyticsService {
   ): Promise<Map<string, { count: number; amount: number }>> {
     const qb = this.paymentRepository
       .createQueryBuilder('payment')
-      .where('payment.status = :status', { status: PaymentStatus.REFUNDED });
+      .where('payment.status IN (:...refundStatuses)', {
+        refundStatuses: [PaymentStatus.REFUNDED, PaymentStatus.PARTIALLY_REFUNDED],
+      });
 
     if (query.from) {
       qb.andWhere('payment.refundedAt >= :from', { from: query.from });
@@ -152,7 +157,7 @@ export class AnalyticsService {
     const rows = await qb
       .select(`DATE_FORMAT(payment.refundedAt, '${format}')`, 'period')
       .addSelect('COUNT(*)', 'refundCount')
-      .addSelect('SUM(payment.amount)', 'refundAmount')
+      .addSelect('SUM(payment.refundedAmount)', 'refundAmount')
       .groupBy('period')
       .getRawMany<RefundRawRow>();
 
@@ -173,7 +178,9 @@ export class AnalyticsService {
         .createQueryBuilder('item')
         .innerJoin('item.order', 'order')
         .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED }),
+        .where('payment.status IN (:...capturedStatuses)', {
+          capturedStatuses: CAPTURED_PAYMENT_STATUSES,
+        }),
       query,
     );
 
@@ -192,7 +199,9 @@ export class AnalyticsService {
       .innerJoin('item.order', 'order')
       .innerJoin('item.product', 'product')
       .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+      .where('payment.status IN (:...capturedStatuses)', {
+        capturedStatuses: CAPTURED_PAYMENT_STATUSES,
+      })
       .select('COALESCE(product.groupId, product.id)', 'groupKey')
       .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
       .addSelect('SUM(item.unitCostPrice * item.quantity)', 'cost')
@@ -232,7 +241,9 @@ export class AnalyticsService {
       .innerJoin('item.order', 'order')
       .innerJoin('item.product', 'product')
       .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-      .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+      .where('payment.status IN (:...capturedStatuses)', {
+        capturedStatuses: CAPTURED_PAYMENT_STATUSES,
+      })
       .select('product.category', 'category')
       .addSelect('SUM(item.unitPrice * item.quantity)', 'revenue')
       .addSelect('SUM(item.unitCostPrice * item.quantity)', 'cost')
@@ -276,7 +287,9 @@ export class AnalyticsService {
         .createQueryBuilder('item')
         .innerJoin('item.order', 'order')
         .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+        .where('payment.status IN (:...capturedStatuses)', {
+          capturedStatuses: CAPTURED_PAYMENT_STATUSES,
+        })
         .andWhere('item.product_id IN (:...productIds)', { productIds }),
       query,
     )
@@ -295,7 +308,9 @@ export class AnalyticsService {
         .createQueryBuilder('item')
         .innerJoin('item.order', 'order')
         .innerJoin(Payment, 'payment', 'payment.order_id = order.id')
-        .where('payment.status = :status', { status: PaymentStatus.CONFIRMED })
+        .where('payment.status IN (:...capturedStatuses)', {
+          capturedStatuses: CAPTURED_PAYMENT_STATUSES,
+        })
         .andWhere('item.product_id IN (:...productIds)', { productIds }),
       query,
     )

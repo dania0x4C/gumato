@@ -1,27 +1,42 @@
-// 토스페이먼츠 결제창(v1 SDK): https://docs.tosspayments.com/guides/v1/payment-window/integration
-// 카드번호는 이 스크립트가 토스 서버로 직접 전달하므로, 우리 서버/프론트 코드는
-// 카드 정보를 절대 다루지 않습니다.
+// 토스페이먼츠 결제창 v2 SDK: https://docs.tosspayments.com/sdk/v2/js
+// 카드번호 등 결제수단 정보는 토스 결제창이 토스 서버로 직접 전달하므로, 우리 서버/프론트
+// 코드는 카드 정보를 절대 다루지 않습니다. 키는 "API 개별 연동 키"의 클라이언트 키
+// (test_ck_/live_ck_)를 씁니다(결제위젯 연동 키 gck와 다름).
 
-interface RequestPaymentParams {
-  amount: number;
+export type TossPaymentMethod = 'CARD' | 'VIRTUAL_ACCOUNT';
+
+// 서버(POST /api/payments)가 정해서 내려주는 결제창 값입니다. 금액·주문 ID를 프론트에서
+// 계산하지 않으므로 화면에서 조작된 값으로 결제가 시작되지 않습니다.
+export interface TossCheckout {
   orderId: string;
+  amount: number;
   orderName: string;
-  customerName?: string;
-  successUrl: string;
-  failUrl: string;
+  customerName: string;
+  customerEmail: string | null;
+  customerMobilePhone: string;
+  virtualAccountValidHours: number;
+}
+
+interface TossPaymentInstance {
+  requestPayment(params: Record<string, unknown>): Promise<void>;
 }
 
 interface TossPaymentsInstance {
-  requestPayment(method: string, params: RequestPaymentParams): Promise<void>;
+  payment(options: { customerKey: string }): TossPaymentInstance;
+}
+
+interface TossPaymentsFactory {
+  (clientKey: string): TossPaymentsInstance;
+  ANONYMOUS: string;
 }
 
 declare global {
   interface Window {
-    TossPayments?: (clientKey: string) => TossPaymentsInstance;
+    TossPayments?: TossPaymentsFactory;
   }
 }
 
-const SCRIPT_SRC = 'https://js.tosspayments.com/v1/payment';
+const SCRIPT_SRC = 'https://js.tosspayments.com/v2/standard';
 
 let loadPromise: Promise<void> | null = null;
 
@@ -43,7 +58,7 @@ function loadTossPaymentsScript(): Promise<void> {
     script.onload = () => resolve();
     script.onerror = () => {
       loadPromise = null;
-      reject(new Error('카드 결제 서비스를 불러오지 못했습니다.'));
+      reject(new Error('결제 서비스를 불러오지 못했습니다.'));
     };
     document.head.appendChild(script);
   });
@@ -51,18 +66,55 @@ function loadTossPaymentsScript(): Promise<void> {
   return loadPromise;
 }
 
-export function isCardPaymentAvailable(): boolean {
+export function isOnlinePaymentAvailable(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY);
 }
 
-// 성공 시 토스 결제창으로 브라우저가 이동하므로(리다이렉트) 이 함수는 정상 흐름에서는
-// 반환되지 않습니다. 팝업 차단 등으로 결제창을 열지 못했을 때만 에러가 발생합니다.
-export async function requestCardPayment(params: RequestPaymentParams): Promise<void> {
+// 토스 결제창을 엽니다. 결제를 마치면 successUrl(/payments/toss/success)로, 고객이 닫거나
+// 실패하면 failUrl로 브라우저가 이동하므로 정상 흐름에서는 이 함수가 반환되지 않습니다.
+// 결제창을 열지 못했을 때(스크립트 로드 실패 등)만 에러가 발생합니다.
+export async function requestTossPayment(
+  method: TossPaymentMethod,
+  checkout: TossCheckout,
+): Promise<void> {
   const clientKey = process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY;
   if (!clientKey) {
-    throw new Error('카드 결제가 아직 설정되지 않았습니다.');
+    throw new Error('온라인 결제가 아직 설정되지 않았습니다.');
   }
   await loadTossPaymentsScript();
-  const tossPayments = window.TossPayments!(clientKey);
-  await tossPayments.requestPayment('카드', params);
+  const factory = window.TossPayments!;
+  // 저장된 카드(빌링) 기능을 쓰지 않으므로 고객 식별키 대신 비회원(ANONYMOUS)으로 엽니다.
+  const payment = factory(clientKey).payment({ customerKey: factory.ANONYMOUS });
+
+  const origin = window.location.origin;
+  const common = {
+    amount: { currency: 'KRW', value: checkout.amount },
+    orderId: checkout.orderId,
+    orderName: checkout.orderName,
+    customerName: checkout.customerName,
+    customerEmail: checkout.customerEmail ?? undefined,
+    customerMobilePhone: checkout.customerMobilePhone || undefined,
+    successUrl: `${origin}/payments/toss/success`,
+    failUrl: `${origin}/payments/toss/fail`,
+  };
+
+  if (method === 'VIRTUAL_ACCOUNT') {
+    await payment.requestPayment({
+      ...common,
+      method: 'VIRTUAL_ACCOUNT',
+      virtualAccount: {
+        // 가상계좌(현금) 결제는 현금영수증 발급 대상이라 결제창에서 고객이 신청할 수 있게 둡니다.
+        cashReceipt: { type: '소득공제' },
+        useEscrow: false,
+        validHours: checkout.virtualAccountValidHours,
+      },
+    });
+    return;
+  }
+
+  await payment.requestPayment({
+    ...common,
+    method: 'CARD',
+    card: { useEscrow: false, flowMode: 'DEFAULT' },
+  });
 }

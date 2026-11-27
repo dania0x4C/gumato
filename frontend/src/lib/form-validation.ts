@@ -70,8 +70,7 @@ export interface OrderFormInput {
   zonecode: string;
   baseAddress: string;
   detailAddress: string;
-  paymentMethod: 'BANK_TRANSFER' | 'CARD';
-  depositorName: string;
+  paymentMethod: 'VIRTUAL_ACCOUNT' | 'CARD';
   agreedToPolicy: boolean;
 }
 
@@ -86,7 +85,6 @@ export type OrderFormField =
   | 'recipientName'
   | 'recipientPhone'
   | 'address'
-  | 'depositorName'
   | 'agreedToPolicy';
 
 // 어떤 입력칸의 문제인지 함께 돌려줘서, 화면이 폼 맨 아래가 아니라 해당 칸 바로 아래에
@@ -127,9 +125,6 @@ export const validateOrderForm = (input: OrderFormInput): FieldError<OrderFormFi
     ADDRESS_MAX_LENGTH
   ) {
     return { field: 'address', message: '배송지 주소가 너무 깁니다. 상세주소를 줄여주세요.' };
-  }
-  if (input.paymentMethod === 'BANK_TRANSFER' && !input.depositorName.trim()) {
-    return { field: 'depositorName', message: '무통장 입금자명을 입력해주세요.' };
   }
   if (!input.agreedToPolicy) {
     return { field: 'agreedToPolicy', message: '환불정책(청약철회 제한 안내)에 동의해주세요.' };

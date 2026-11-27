@@ -1,27 +1,36 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { randomUUID } from 'crypto';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { Payment } from '../domain/payment.entity';
-import { PaymentMethod } from '../domain/payment-method.enum';
-import { PaymentStatus } from '../domain/payment-status.enum';
+import { PaymentMethod, TOSS_PAYMENT_METHODS } from '../domain/payment-method.enum';
+import { CAPTURED_PAYMENT_STATUSES, PaymentStatus } from '../domain/payment-status.enum';
 import { Order } from '../../order/domain/order.entity';
 import { OrderStatus } from '../../order/domain/order-status.enum';
 import { OrderService } from '../../order/order.service';
-import { GuestRequestRefundDto } from '../dto/guest-request-refund.dto';
+import { AuditLogService } from '../../audit-log/audit-log.service';
 import { CancellationReasonCategory } from '../../../core/enums/cancellation-reason-category.enum';
+import {
+  TossApiError,
+  TossPaymentsClient,
+  TossUnknownResultError,
+} from '../infrastructure/toss/toss-payments.client';
+import { TossPayment } from '../infrastructure/toss/toss-payment.types';
+import { PaymentReconcileService } from './payment-reconcile.service';
+import { PaymentStateService } from './payment-state.service';
+import { RefundAccountInput } from './payment-refund.service';
+import { TossCheckoutDto } from '../dto/payment-response.dto';
 
-// 이 상태들은 아직 발송 전이라, 환불되면 자동으로 주문을 취소하고 재고를 복구해도 안전합니다.
-// 발송/배송완료 이후에는 실물 반품 확인이 필요한 영역이라 자동으로 건드리지 않습니다.
-const CANCELABLE_ON_REFUND: OrderStatus[] = [
-  OrderStatus.PENDING_PAYMENT,
-  OrderStatus.PAID,
-  OrderStatus.PREPARING,
-];
-
-// 발송 전(PENDING_PAYMENT/PAID/PREPARING)에는 고객이 사유 제한 없이 주문취소를 쓸 수
-// 있으므로, 이 "환불 요청"은 발송 이후에만 씁니다. 신선식품 특성상 단순변심 청약철회는
-// 체크아웃 동의로 이미 제한해뒀지만, 하자·오배송은 전자상거래법상 그 제한의 예외라
-// 발송 후에도 이 두 사유에 한해 소비자가 환불을 요청할 수 있어야 합니다.
+// 발송 전(PENDING_PAYMENT/PAID/PREPARING)에는 주문취소가 바로 환불까지 처리하므로, 이
+// "환불 요청"은 발송 이후에만 씁니다. 신선식품 특성상 단순변심 청약철회는 체크아웃 동의로
+// 제한해뒀지만, 하자·오배송은 전자상거래법상 그 제한의 예외라 발송 후에도 이 두 사유에
+// 한해 소비자가 환불을 요청할 수 있어야 합니다.
 const REFUNDABLE_AFTER_SHIPMENT: OrderStatus[] = [OrderStatus.SHIPPED, OrderStatus.DELIVERED];
 const REFUND_REQUEST_ALLOWED_REASONS: CancellationReasonCategory[] = [
   CancellationReasonCategory.DAMAGED_OR_DEFECTIVE,
@@ -30,100 +39,276 @@ const REFUND_REQUEST_ALLOWED_REASONS: CancellationReasonCategory[] = [
 // 전자상거래법(하자 등에 의한 청약철회, 재화를 공급받은 날부터 3개월/그 사실을 안 날부터
 // 30일 중 먼저 도래하는 기간)보다 보수적으로, 발송일 기준 30일로 운영합니다.
 const REFUND_REQUEST_WINDOW_DAYS = 30;
-import { PAYMENT_STRATEGIES, PaymentStrategy } from '../domain/payment-strategy.interface';
-import { InitiatePaymentDto } from '../dto/initiate-payment.dto';
-import { GuestInitiatePaymentDto } from '../dto/guest-initiate-payment.dto';
-import { AuditLogService } from '../../audit-log/audit-log.service';
+
+export interface InitiatedPayment {
+  payment: Payment;
+  checkout?: TossCheckoutDto;
+}
 
 @Injectable()
 export class PaymentService {
   constructor(
-    @Inject(PAYMENT_STRATEGIES)
-    private readonly strategies: PaymentStrategy[],
     @InjectRepository(Payment)
     private readonly paymentRepository: Repository<Payment>,
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
     private readonly orderService: OrderService,
     private readonly auditLogService: AuditLogService,
+    private readonly configService: ConfigService,
+    private readonly tossClient: TossPaymentsClient,
+    private readonly stateService: PaymentStateService,
+    private readonly reconcileService: PaymentReconcileService,
   ) {}
 
-  async initiate(userId: string, dto: InitiatePaymentDto): Promise<Payment> {
-    const order = await this.orderService.findByIdForUser(userId, dto.orderId);
-    return this.initiateForOrder(order, dto.depositorName, dto.method);
+  async initiate(
+    userId: string,
+    orderId: string,
+    method: PaymentMethod | undefined,
+    depositorName: string | undefined,
+  ): Promise<InitiatedPayment> {
+    const order = await this.orderService.findByIdForUser(userId, orderId);
+    return this.initiateForOrder(order, method, depositorName);
   }
 
-  async initiateForGuest(dto: GuestInitiatePaymentDto): Promise<Payment> {
-    const order = await this.orderService.findByOrderNumberForGuest({
-      orderNumber: dto.orderNumber,
-      recipientPhone: dto.recipientPhone,
-    });
-    return this.initiateForOrder(order, dto.depositorName, dto.method);
+  async initiateForGuest(
+    identity: { orderNumber: string; recipientPhone: string },
+    method: PaymentMethod | undefined,
+    depositorName: string | undefined,
+  ): Promise<InitiatedPayment> {
+    const order = await this.orderService.findByOrderNumberForGuest(identity);
+    return this.initiateForOrder(order, method, depositorName);
   }
 
+  // 결제를 시작합니다. 같은 주문으로 다시 부르면(결제창을 닫았다가 재시도, 결제수단 변경)
+  // 기존 결제 행을 재사용하되 토스 주문 ID(providerOrderId)는 새로 발급합니다.
   private async initiateForOrder(
     order: Order,
+    requestedMethod: PaymentMethod | undefined,
     depositorName: string | undefined,
-    method: PaymentMethod | undefined,
-  ): Promise<Payment> {
+  ): Promise<InitiatedPayment> {
     if (order.status !== OrderStatus.PENDING_PAYMENT) {
       throw new BadRequestException('결제 대기 상태의 주문이 아닙니다.');
     }
 
-    const resolvedMethod = method ?? PaymentMethod.BANK_TRANSFER;
-    // 무통장입금은 입금자명으로 실제 입금 여부를 대조해야 해서 필수지만, 카드 등
-    // PG를 거치는 결제수단은 입금자명 개념이 없어 요구하지 않습니다.
-    if (resolvedMethod === PaymentMethod.BANK_TRANSFER && !depositorName) {
-      throw new BadRequestException('입금자명을 입력해주세요.');
-    }
-
-    const existingPayment = await this.paymentRepository.findOne({
-      where: { order: { id: order.id } },
-    });
-    if (existingPayment) {
-      // 중복 클릭/재시도로 같은 주문에 대해 두 번 요청된 경우, 기존 결제 요청을 그대로 돌려줍니다.
-      if (existingPayment.status === PaymentStatus.PENDING) {
-        return existingPayment;
+    const method = requestedMethod ?? PaymentMethod.VIRTUAL_ACCOUNT;
+    if (method === PaymentMethod.BANK_TRANSFER) {
+      if (!this.configService.get<boolean>('payment.bankTransferEnabled')) {
+        throw new BadRequestException(
+          '무통장입금은 더 이상 지원하지 않습니다. 가상계좌 또는 카드로 결제해주세요.',
+        );
       }
-      throw new BadRequestException('이미 결제가 진행된 주문입니다.');
+      if (!depositorName) {
+        throw new BadRequestException('입금자명을 입력해주세요.');
+      }
+    } else if (!this.tossClient.isConfigured()) {
+      throw new ServiceUnavailableException('온라인 결제가 아직 설정되지 않았습니다.');
     }
 
-    const strategy = this.resolveStrategy(resolvedMethod);
+    let existing = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
+    if (existing && existing.status === PaymentStatus.PENDING && existing.providerPaymentKey) {
+      // 이전 시도가 토스에서 이미 승인/입금됐을 수 있으니 확인 후 진행합니다.
+      existing = (await this.reconcileService.syncFromToss(existing)).payment;
+    }
+
+    if (existing) {
+      if (CAPTURED_PAYMENT_STATUSES.includes(existing.status)) {
+        throw new BadRequestException('이미 결제가 완료된 주문입니다.');
+      }
+      if (existing.status !== PaymentStatus.PENDING) {
+        throw new BadRequestException('취소된 결제입니다. 새로 주문해주세요.');
+      }
+      if (existing.providerStatus === 'WAITING_FOR_DEPOSIT') {
+        if (method === PaymentMethod.VIRTUAL_ACCOUNT) {
+          return { payment: existing };
+        }
+        throw new BadRequestException(
+          '이미 가상계좌가 발급된 주문입니다. 발급된 계좌로 입금하시거나, 주문을 취소한 뒤 다시 주문해주세요.',
+        );
+      }
+      if (
+        existing.method === PaymentMethod.BANK_TRANSFER &&
+        method === PaymentMethod.BANK_TRANSFER
+      ) {
+        return { payment: existing };
+      }
+    }
+
+    const attempt = this.paymentRepository.create({
+      ...(existing ?? {}),
+      order,
+      method,
+      status: PaymentStatus.PENDING,
+      amount: order.totalAmount,
+      depositorName: depositorName || order.recipientName,
+      confirmedAt: null,
+      providerOrderId: TOSS_PAYMENT_METHODS.includes(method) ? randomUUID() : null,
+      providerPaymentKey: null,
+      providerStatus: null,
+      virtualAccountBankCode: null,
+      virtualAccountNumber: null,
+      virtualAccountHolder: null,
+      virtualAccountDueAt: null,
+    });
+
+    let saved: Payment;
     try {
-      return await strategy.initiate(order, {
-        depositorName: depositorName ?? order.recipientName,
-      });
+      saved = await this.paymentRepository.save(attempt);
     } catch (error) {
-      // 동시에 두 요청이 이 지점까지 함께 도달한 경우를 대비한 DB 유니크 제약 충돌 처리
-      if (this.isDuplicateOrderPaymentError(error)) {
+      // 동시에 두 요청이 이 지점까지 함께 도달한 경우(주문당 결제 1건 유니크 제약)
+      if (this.isDuplicateEntryError(error)) {
         const winner = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
         if (winner) {
-          return winner;
+          return { payment: winner, checkout: this.buildCheckout(order, winner) };
         }
       }
       throw error;
     }
+
+    // 결제수단별로 재고를 붙잡아둘 기한을 다시 잡습니다. 가상계좌는 발급되면 입금기한으로
+    // 한 번 더 바뀝니다.
+    const holdMinutes = this.configService.get<number>('payment.cardPaymentHoldMinutes') ?? 30;
+    const dueHours = this.configService.get<number>('order.paymentDueHours') ?? 24;
+    const dueAt =
+      method === PaymentMethod.BANK_TRANSFER
+        ? new Date(Date.now() + dueHours * 60 * 60 * 1000)
+        : new Date(Date.now() + holdMinutes * 60 * 1000);
+    await this.orderService.setPaymentDueAt(order.id, dueAt);
+
+    return { payment: saved, checkout: this.buildCheckout(order, saved) };
   }
 
-  private isDuplicateOrderPaymentError(error: unknown): boolean {
-    const code = (error as { code?: string; driverError?: { code?: string } })?.driverError?.code;
-    return code === 'ER_DUP_ENTRY';
-  }
-
-  async confirm(paymentId: string, actorEmail: string): Promise<Payment> {
-    const payment = await this.findByIdOrFail(paymentId);
-    if (payment.status !== PaymentStatus.PENDING) {
-      throw new BadRequestException('입금 대기 상태의 결제만 확인 처리할 수 있습니다.');
+  private buildCheckout(order: Order, payment: Payment): TossCheckoutDto | undefined {
+    if (!payment.providerOrderId) {
+      return undefined;
     }
-    // 자동만료 스케줄러가 아직 돌기 전이라도, 기한이 지난 주문은 확인 처리를 막습니다.
-    if (payment.order.paymentDueAt && payment.order.paymentDueAt.getTime() < Date.now()) {
-      throw new BadRequestException('입금 기한이 지난 주문입니다.');
-    }
-
-    const strategy = this.resolveStrategy(payment.method);
-    const confirmed = await strategy.confirm(payment);
-    // 환불(refund)과 동일하게, 관리자가 육안으로 확인하고 수동 승인하는 만큼 누가 언제
-    // 확인했는지 감사로그에 남깁니다.
-    await this.auditLogService.record('payment.confirm', actorEmail, paymentId, {
+    const items = order.items ?? [];
+    const orderName =
+      items.length > 1
+        ? `${items[0].productName} 외 ${items.length - 1}건`
+        : (items[0]?.productName ?? `주문 ${order.orderNumber}`);
+    return {
+      orderId: payment.providerOrderId,
       amount: Number(payment.amount),
+      orderName: orderName.slice(0, 100),
+      customerName: order.recipientName,
+      customerEmail: order.recipientEmail ?? order.user?.email ?? null,
+      customerMobilePhone: order.recipientPhone.replace(/[^0-9]/g, ''),
+      virtualAccountValidHours:
+        this.configService.get<number>('payment.virtualAccountValidHours') ?? 24,
+    };
+  }
+
+  // 토스 결제창이 successUrl로 돌려보낸 뒤 프론트가 호출합니다. 카드는 여기서 결제가 끝나고,
+  // 가상계좌는 계좌가 발급됩니다(입금은 웹훅으로 확인). 같은 요청이 여러 번 와도(새로고침)
+  // 이미 반영된 결과를 그대로 돌려줍니다.
+  async confirmTossPayment(
+    providerOrderId: string,
+    paymentKey: string,
+    amount: number,
+  ): Promise<Payment> {
+    const payment = await this.paymentRepository.findOne({ where: { providerOrderId } });
+    if (!payment) {
+      throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
+    }
+    // 브라우저 주소창의 금액은 조작될 수 있어, 서버에 저장된 주문 금액과 비교합니다.
+    if (Number(payment.amount) !== amount) {
+      throw new BadRequestException('결제 금액이 일치하지 않습니다.');
+    }
+    if (
+      payment.providerPaymentKey === paymentKey &&
+      (CAPTURED_PAYMENT_STATUSES.includes(payment.status) ||
+        payment.providerStatus === 'WAITING_FOR_DEPOSIT')
+    ) {
+      return payment;
+    }
+    if (payment.status !== PaymentStatus.PENDING) {
+      throw new BadRequestException('이미 처리된 결제입니다.');
+    }
+    // 결제창에 있는 사이 주문이 취소됐다면 승인하지 않습니다(돈이 빠져나가기 전에 멈춤).
+    if (payment.order.status !== OrderStatus.PENDING_PAYMENT) {
+      throw new BadRequestException(
+        '주문이 취소되어 결제를 진행할 수 없습니다. 다시 주문해주세요.',
+      );
+    }
+
+    // 승인 결과를 못 받더라도 대사 크론이 이 키로 토스에 물어볼 수 있게 먼저 저장합니다.
+    await this.paymentRepository.update(payment.id, { providerPaymentKey: paymentKey });
+
+    let toss: TossPayment;
+    try {
+      toss = await this.tossClient.confirm(
+        paymentKey,
+        providerOrderId,
+        Number(payment.amount),
+        `confirm-${providerOrderId}`,
+      );
+    } catch (error) {
+      toss = await this.recoverConfirm(error, paymentKey);
+    }
+
+    const { payment: synced, outcome } = await this.reconcileService.applyAndHandle(
+      payment.id,
+      toss,
+    );
+    if (outcome === 'CAPTURED_AFTER_CANCEL') {
+      throw new BadRequestException(
+        '주문이 이미 취소된 상태라 결제를 자동으로 취소했습니다. 다시 주문해주세요.',
+      );
+    }
+    if (
+      !CAPTURED_PAYMENT_STATUSES.includes(synced.status) &&
+      toss.status !== 'WAITING_FOR_DEPOSIT'
+    ) {
+      throw new BadRequestException('결제가 완료되지 않았습니다. 다시 시도해주세요.');
+    }
+    await this.auditLogService.record('payment.toss_confirm', 'customer', payment.id, {
+      method: payment.method,
+      tossStatus: toss.status,
+      amount: Number(payment.amount),
+    });
+    return synced;
+  }
+
+  private async recoverConfirm(error: unknown, paymentKey: string): Promise<TossPayment> {
+    if (error instanceof TossApiError && error.code === 'ALREADY_PROCESSED_PAYMENT') {
+      return this.tossClient.getPayment(paymentKey);
+    }
+    if (error instanceof TossUnknownResultError) {
+      // 승인이 됐는지 모르므로 실패로 단정하지 않고 조회로 확인합니다.
+      try {
+        return await this.tossClient.getPayment(paymentKey);
+      } catch {
+        throw new ServiceUnavailableException(
+          '결제 결과를 확인하고 있습니다. 잠시 후 주문내역에서 결제 상태를 확인해주세요.',
+        );
+      }
+    }
+    if (error instanceof TossApiError) {
+      throw new BadRequestException(error.message);
+    }
+    throw error;
+  }
+
+  // 수동 무통장입금(BANK_TRANSFER) 확인입니다. 관리자가 통장을 보고 직접 승인합니다.
+  async confirmBankTransfer(paymentId: string, actorEmail: string): Promise<Payment> {
+    const confirmed = await this.dataSource.transaction(async (manager) => {
+      const payment = await this.stateService.lockPayment(manager, paymentId);
+      if (payment.method !== PaymentMethod.BANK_TRANSFER) {
+        throw new BadRequestException('무통장입금 결제만 수동으로 입금 확인할 수 있습니다.');
+      }
+      if (payment.status !== PaymentStatus.PENDING) {
+        throw new BadRequestException('입금 대기 상태의 결제만 확인 처리할 수 있습니다.');
+      }
+      if (payment.order.paymentDueAt && payment.order.paymentDueAt.getTime() < Date.now()) {
+        throw new BadRequestException('입금 기한이 지난 주문입니다.');
+      }
+      await this.orderService.markPaidWithinTransaction(manager, payment.order.id, actorEmail);
+      payment.status = PaymentStatus.CONFIRMED;
+      payment.confirmedAt = new Date();
+      return manager.save(Payment, payment);
+    });
+    await this.auditLogService.record('payment.confirm', actorEmail, paymentId, {
+      amount: Number(confirmed.amount),
     });
     return confirmed;
   }
@@ -131,7 +316,7 @@ export class PaymentService {
   // 건별로 독립적으로 처리합니다(하나가 실패해도 나머지는 계속 진행) — 입금 확인은
   // 입금자명 등을 관리자가 육안으로 대조해 승인하는 작업이라, 여러 건을 한 번에
   // 선택했을 때 이미 처리된 건이나 기한이 지난 건이 섞여 있어도 나머지 정상 건까지
-  // 막히면 안 됩니다. 감사로그도 기존 confirm()과 동일하게 건당 하나씩 남습니다.
+  // 막히면 안 됩니다. 감사로그도 confirmBankTransfer()와 동일하게 건당 하나씩 남습니다.
   async confirmBulk(
     paymentIds: string[],
     actorEmail: string,
@@ -141,7 +326,7 @@ export class PaymentService {
 
     for (const paymentId of paymentIds) {
       try {
-        await this.confirm(paymentId, actorEmail);
+        await this.confirmBankTransfer(paymentId, actorEmail);
         confirmed.push(paymentId);
       } catch (error) {
         const reason = error instanceof Error ? error.message : '알 수 없는 오류';
@@ -152,96 +337,31 @@ export class PaymentService {
     return { confirmed, failed };
   }
 
-  // 카드(토스페이먼츠 위젯) 결제는 관리자가 아니라 결제위젯 리다이렉트 콜백에서
-  // paymentKey를 받아 승인합니다. 관리자 수동확인(confirm)과는 별도 경로입니다.
-  async confirmCardPayment(
-    paymentId: string,
-    paymentKey: string,
-    amount: number,
-  ): Promise<Payment> {
-    const payment = await this.findByIdOrFail(paymentId);
-    if (payment.method !== PaymentMethod.CARD) {
-      throw new BadRequestException('카드 결제가 아닙니다.');
-    }
-    if (payment.status !== PaymentStatus.PENDING) {
-      throw new BadRequestException('이미 처리된 결제입니다.');
-    }
-
-    const strategy = this.resolveStrategy(PaymentMethod.CARD);
-    return strategy.confirm(payment, { paymentKey, amount });
-  }
-
-  async refund(
-    paymentId: string,
-    reason: string,
-    actorEmail: string,
-    reasonCategory: CancellationReasonCategory,
-    refundAccount?: string,
-  ): Promise<Payment> {
-    const payment = await this.findByIdOrFail(paymentId);
-    if (payment.status !== PaymentStatus.CONFIRMED) {
-      throw new BadRequestException('입금 확인이 완료된 결제만 환불 처리할 수 있습니다.');
-    }
-
-    const strategy = this.resolveStrategy(payment.method);
-    const refunded = await strategy.refund(payment, reason, refundAccount);
-    // strategy.refund()는 환불 자체(상태/금액/계좌)만 책임지므로, 분류값은 여기서
-    // 별도로 갱신합니다(전략 인터페이스를 굳이 늘리지 않기 위함).
-    refunded.refundReasonCategory = reasonCategory;
-    await this.paymentRepository.update(paymentId, { refundReasonCategory: reasonCategory });
-    await this.auditLogService.record('payment.refund', actorEmail, paymentId, {
-      reason,
-      reasonCategory,
-      amount: Number(payment.amount),
-      refundAccount: refundAccount ?? null,
-    });
-
-    // 아직 발송 전인 주문이 환불되면, 그대로 두면 매출/재고가 계속 잘못된 채로 남으므로
-    // 기존 취소 로직(재고 복구 포함)을 그대로 재사용해 주문도 함께 취소합니다.
-    if (CANCELABLE_ON_REFUND.includes(payment.order.status)) {
-      await this.orderService.cancelOrderAsAdmin(
-        payment.order.id,
-        '결제 환불로 인한 자동 취소',
-        actorEmail,
-        reasonCategory,
-      );
-    }
-
-    return refunded;
-  }
-
   async requestRefundForUser(
     userId: string,
     orderId: string,
-    reason: string,
-    reasonCategory: CancellationReasonCategory,
+    input: RefundRequestInput,
   ): Promise<Payment> {
     const order = await this.orderService.findByIdForUser(userId, orderId);
-    return this.requestRefund(order, reason, reasonCategory);
+    return this.requestRefund(order, input);
   }
 
-  async requestRefundForGuest(dto: GuestRequestRefundDto): Promise<Payment> {
-    const order = await this.orderService.findByOrderNumberForGuest({
-      orderNumber: dto.orderNumber,
-      recipientPhone: dto.recipientPhone,
-    });
-    return this.requestRefund(order, dto.reason, dto.reasonCategory);
-  }
-
-  // 고객이 직접 접수하는 환불 요청입니다. 관리자가 사유/증빙을 확인한 뒤 기존
-  // refund()로 승인하거나 rejectRefundRequest()로 반려합니다(자동 환불되지 않음 —
-  // 무통장입금은 PG가 없어 계좌이체를 사람이 직접 해야 하고, 카드도 오남용 방지를
-  // 위해 관리자 확인을 거칩니다).
-  private async requestRefund(
-    order: Order,
-    reason: string,
-    reasonCategory: CancellationReasonCategory,
+  async requestRefundForGuest(
+    identity: { orderNumber: string; recipientPhone: string },
+    input: RefundRequestInput,
   ): Promise<Payment> {
+    const order = await this.orderService.findByOrderNumberForGuest(identity);
+    return this.requestRefund(order, input);
+  }
+
+  // 고객이 직접 접수하는 발송 후 환불 요청입니다. 관리자가 사유/증빙을 확인한 뒤 환불(승인)
+  // 하거나 반려합니다(오남용 방지를 위해 자동 환불하지 않음).
+  private async requestRefund(order: Order, input: RefundRequestInput): Promise<Payment> {
     const payment = await this.paymentRepository.findOne({ where: { order: { id: order.id } } });
     if (!payment) {
       throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
     }
-    if (payment.status !== PaymentStatus.CONFIRMED) {
+    if (!CAPTURED_PAYMENT_STATUSES.includes(payment.status)) {
       throw new BadRequestException('결제가 확인된 주문만 환불을 요청할 수 있습니다.');
     }
     if (payment.refundRequestedAt) {
@@ -251,7 +371,7 @@ export class PaymentService {
     if (!REFUNDABLE_AFTER_SHIPMENT.includes(order.status)) {
       throw new BadRequestException('발송 전 주문은 환불 요청 대신 주문취소를 이용해주세요.');
     }
-    if (!REFUND_REQUEST_ALLOWED_REASONS.includes(reasonCategory)) {
+    if (!REFUND_REQUEST_ALLOWED_REASONS.includes(input.reasonCategory)) {
       throw new BadRequestException(
         '발송 후에는 파손/불량 또는 오배송으로 받은 경우에만 환불을 요청할 수 있습니다.',
       );
@@ -268,15 +388,23 @@ export class PaymentService {
         `환불 요청 가능 기간(발송 후 ${REFUND_REQUEST_WINDOW_DAYS}일)이 지났습니다. 고객센터로 문의해주세요.`,
       );
     }
+    if (payment.method === PaymentMethod.VIRTUAL_ACCOUNT && !input.refundAccount) {
+      throw new BadRequestException('가상계좌 결제는 환불받을 계좌를 함께 입력해주세요.');
+    }
 
     payment.refundRequestedAt = new Date();
-    payment.refundRequestReason = reason;
-    payment.refundRequestReasonCategory = reasonCategory;
+    payment.refundRequestReason = input.reason;
+    payment.refundRequestReasonCategory = input.reasonCategory;
+    payment.refundRequestBankCode = input.refundAccount?.bankCode ?? null;
+    payment.refundRequestAccountNumber = input.refundAccount?.accountNumber ?? null;
+    payment.refundRequestAccountHolder = input.refundAccount?.holderName ?? null;
+    payment.refundRequestRejectedAt = null;
+    payment.refundRequestRejectNote = null;
     return this.paymentRepository.save(payment);
   }
 
-  // 관리자가 고객의 환불 요청을 반려합니다. 승인은 기존 refund()를 그대로 재사용합니다
-  // (반려와 승인의 절차가 다를 이유가 없고, refund()가 이미 감사로그·주문취소까지 처리함).
+  // 관리자가 고객의 환불 요청을 반려합니다. 반려 사실과 메모는 결제에 남기고(고객 화면에
+  // 표시), 받아둔 환불계좌는 지웁니다.
   async rejectRefundRequest(
     paymentId: string,
     actorEmail: string,
@@ -290,6 +418,11 @@ export class PaymentService {
     payment.refundRequestedAt = null;
     payment.refundRequestReason = null;
     payment.refundRequestReasonCategory = null;
+    payment.refundRequestBankCode = null;
+    payment.refundRequestAccountNumber = null;
+    payment.refundRequestAccountHolder = null;
+    payment.refundRequestRejectedAt = new Date();
+    payment.refundRequestRejectNote = adminNote ?? null;
     const saved = await this.paymentRepository.save(payment);
 
     await this.auditLogService.record('payment.refund_request_reject', actorEmail, paymentId, {
@@ -298,7 +431,22 @@ export class PaymentService {
     return saved;
   }
 
-  private async findByIdOrFail(paymentId: string): Promise<Payment> {
+  async findForUserOrders(userId: string): Promise<Payment[]> {
+    return this.paymentRepository.find({
+      where: { order: { user: { id: userId } } },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findForGuestOrder(identity: {
+    orderNumber: string;
+    recipientPhone: string;
+  }): Promise<Payment | null> {
+    const order = await this.orderService.findByOrderNumberForGuest(identity);
+    return this.paymentRepository.findOne({ where: { order: { id: order.id } } });
+  }
+
+  async findByIdOrFail(paymentId: string): Promise<Payment> {
     const payment = await this.paymentRepository.findOne({ where: { id: paymentId } });
     if (!payment) {
       throw new NotFoundException('결제 정보를 찾을 수 없습니다.');
@@ -314,15 +462,19 @@ export class PaymentService {
     }
     return this.paymentRepository.find({
       where: { order: { id: In(orderIds) } },
+      relations: { cancellations: true },
       order: { createdAt: 'DESC' },
     });
   }
 
-  private resolveStrategy(method: PaymentMethod): PaymentStrategy {
-    const strategy = this.strategies.find((candidate) => candidate.method === method);
-    if (!strategy) {
-      throw new BadRequestException(`지원하지 않는 결제 수단입니다: ${method}`);
-    }
-    return strategy;
+  private isDuplicateEntryError(error: unknown): boolean {
+    const code = (error as { code?: string; driverError?: { code?: string } })?.driverError?.code;
+    return code === 'ER_DUP_ENTRY';
   }
+}
+
+export interface RefundRequestInput {
+  reason: string;
+  reasonCategory: CancellationReasonCategory;
+  refundAccount?: RefundAccountInput;
 }

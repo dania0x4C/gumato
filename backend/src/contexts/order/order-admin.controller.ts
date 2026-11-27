@@ -1,7 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
-import { AdminCancelOrderDto } from './dto/admin-cancel-order.dto';
 import { RegisterShipmentDto } from './dto/register-shipment.dto';
 import { OrderResponseDto, toOrderResponseDto } from './dto/order-response.dto';
 import { AdminOrderQueryDto } from './dto/admin-order-query.dto';
@@ -82,20 +81,8 @@ export class OrderAdminController {
     return toOrderResponseDto(order);
   }
 
-  @Patch(':id/cancel')
-  async cancel(
-    @CurrentUser() currentUser: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() dto: AdminCancelOrderDto,
-  ): Promise<OrderResponseDto> {
-    const order = await this.orderService.cancelOrderAsAdmin(
-      id,
-      dto.reason,
-      currentUser.email,
-      dto.reasonCategory,
-    );
-    return toOrderResponseDto(order);
-  }
+  // 관리자 주문 취소(PATCH :id/cancel)는 결제 모듈의 OrderCancellationAdminController가
+  // 같은 경로로 제공합니다(취소와 환불을 함께 처리해야 하므로).
 
   @Patch(':id/shipment')
   async registerShipment(

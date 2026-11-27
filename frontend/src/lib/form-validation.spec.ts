@@ -41,8 +41,7 @@ describe('validateOrderForm', () => {
     zonecode: '06236',
     baseAddress: '서울 강남구 테헤란로 152',
     detailAddress: '101동 202호',
-    paymentMethod: 'BANK_TRANSFER',
-    depositorName: '홍길동',
+    paymentMethod: 'VIRTUAL_ACCOUNT',
     agreedToPolicy: true,
   };
 
@@ -60,9 +59,9 @@ describe('validateOrderForm', () => {
     expect(validateOrderForm({ ...valid, recipientName: '   ' })?.message).toContain('받는 분 이름');
   });
 
-  it('무통장입금인데 입금자명이 공백뿐이면 막고, 카드 결제면 입금자명 없이도 통과한다', () => {
-    expect(validateOrderForm({ ...valid, depositorName: '  ' })?.message).toContain('입금자명');
-    expect(validateOrderForm({ ...valid, depositorName: '', paymentMethod: 'CARD' })).toBeNull();
+  it('가상계좌·카드 모두 입금자명 없이 통과한다(가상계좌는 발급 계좌로 입금하면 자동 확인)', () => {
+    expect(validateOrderForm({ ...valid, paymentMethod: 'VIRTUAL_ACCOUNT' })).toBeNull();
+    expect(validateOrderForm({ ...valid, paymentMethod: 'CARD' })).toBeNull();
   });
 
   it('환불정책에 동의하지 않으면 막는다', () => {
