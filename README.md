@@ -1,5 +1,7 @@
 # 규마토 (Gumato)
 
+<p align="center"><img src="docs/images/preview.png" width="720" alt="규마토 서비스 화면"></p>
+
 산지 농가에서 소비자에게 바로 배송하는 신선 농산물 직거래 커머스 플랫폼입니다. NestJS + Next.js로 만든 MVP이며, 실제 결제·배송·법적 고지 요건까지 고려해서 설계했습니다.
 ## 남은 것
 3. 택배 관련 데이터 연결
